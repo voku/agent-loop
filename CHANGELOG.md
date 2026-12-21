@@ -10,7 +10,7 @@
 
 ### Fixed
 
-- A search on the HTML review page that matches a review stage by its name, summary or observations shows the findings of that stage again (#1868). It kept the stage but hid its findings. The "Stage findings" heading is hidden when a filter leaves none of its findings visible.
+- A search on the HTML review page that matches a review stage by its name, summary or observations shows the findings of that stage again (#1868). It kept the stage but hid its findings. If the search also matches findings of the stage, only those are shown. The "Stage findings" heading is hidden when a filter leaves none of its findings visible.
 
 ## [0.21.68] - 2026-12-21
 

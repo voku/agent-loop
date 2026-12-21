@@ -82,6 +82,7 @@ final class HumanReviewPageFilterTest extends TestCase
         yield 'and an observation' => ['all', 'no test covers', ['correctness-review', 'Observations', 'Stage findings'], ['C1', 'C2'], '2 findings visible'];
         yield 'a severity still applies to them' => ['fail', 'correctness', ['correctness-review', 'Observations', 'Stage findings'], ['C1'], '1 finding visible'];
         yield 'the text of one finding shows only that finding' => ['all', 'constant', ['correctness-review', 'Observations', 'Stage findings'], ['C2'], '1 finding visible'];
+        yield 'also when the stage mentions it' => ['all', 'c1', ['correctness-review', 'Observations', 'Stage findings'], ['C1'], '1 finding visible'];
         yield 'a list without a visible finding loses its heading' => ['fail', '', ['correctness-review', 'Observations', 'Stage findings', 'scope-review'], ['C1'], '1 finding visible'];
         yield 'a search only the audit matches' => ['all', 'audit message', ['A1'], ['A1'], '1 finding visible'];
     }
@@ -109,7 +110,7 @@ final class HumanReviewPageFilterTest extends TestCase
             HumanReviewDiff::unavailable(null, 'No diff.'),
             [
                 [
-                    ...$stage, 'stage_id' => 'correctness-review', 'summary' => 'The limit is wrong.',
+                    ...$stage, 'stage_id' => 'correctness-review', 'summary' => 'The limit is wrong, see C1.',
                     'observations' => [['attempt' => 1, 'text' => 'No test covers it.']],
                     'findings' => [
                         ['attempt' => 1, 'outcome' => 'pass', 'finding' => self::finding('C1', 'FAIL', 'Use 20.')],

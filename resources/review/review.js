@@ -6,7 +6,8 @@
     const search = document.querySelector('[data-review-search]');
     const searchable = Array.from(document.querySelectorAll('[data-searchable]'));
     const resultCount = document.querySelector('[data-result-count]');
-    // A search that matches a stage itself (its name, summary or observations) keeps the findings listed under it.
+    // A search that matches a stage itself (its name, summary or observations), but none of the findings listed under
+    // it, keeps all of them.
     const lists = Array.from(document.querySelectorAll('[data-finding-list]')).map((list) => ({
         list,
         findings: Array.from(list.querySelectorAll('[data-finding]')),
@@ -18,11 +19,13 @@
 
     const refresh = () => {
         let visible = 0;
-        const ofMatchingStage = new Set(lists.filter(({ stageText }) => stageText.some((text) => text.includes(query))).flatMap((entry) => entry.findings));
+        const matches = (finding) => finding.textContent.toLowerCase().includes(query);
+        const ofMatchingStage = new Set(lists.filter(({ findings: listed, stageText }) => !listed.some(matches)
+            && stageText.some((text) => text.includes(query))).flatMap((entry) => entry.findings));
 
         for (const finding of findings) {
             const severityMatch = severity === 'all' || finding.dataset.severity === severity;
-            const searchMatch = query === '' || ofMatchingStage.has(finding) || finding.textContent.toLowerCase().includes(query);
+            const searchMatch = query === '' || ofMatchingStage.has(finding) || matches(finding);
             finding.classList.toggle('hidden', !(severityMatch && searchMatch));
             if (severityMatch && searchMatch) {
                 visible++;
