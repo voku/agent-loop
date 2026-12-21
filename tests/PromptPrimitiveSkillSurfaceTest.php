@@ -57,6 +57,10 @@ final class PromptPrimitiveSkillSurfaceTest extends TestCase
         self::assertStringContainsString('When there is no valid governed task id, route directly', $reviewClose);
         self::assertStringContainsString('For a governed task, resolve current state first:', $reviewClose);
 
+        $l2Context = (string) file_get_contents($root . '/agent-loop-l2-context/SKILL.md');
+        self::assertStringContainsString('when every pipeline review stage passed on the accepted candidate, that is the review', $reviewClose);
+        self::assertStringContainsString('Skip both when every pipeline review stage passed on the accepted candidate', $l2Context);
+
         self::assertStringContainsString('agent-loop review code <task-id>', $codeReview);
         self::assertStringContainsString('agent-loop review first-draft', $codeReview);
         self::assertStringContainsString('STATUS: clean', $codeReview);

@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- The `agent-loop-review-close` and `agent-loop-l2-context` skills no longer ask for a second correctness review after the pipeline's review stages passed on the accepted candidate. The guidance for every other Run is unchanged. Re-run `init install-assets` to refresh installed skills.
 - Review and validation repair prompts distinguish an in-scope repair in the current Run from a change that needs the existing Contract decision path (#1868). The approval and scope rules are unchanged.
 - `workflow status` returns a JSON error for case-insensitive or whitespace-padded JSON format values that it accepts on successful requests.
 - `workflow status` selects JSON errors according to the final recognised format when format options are repeated, matching the successful-output precedence.
