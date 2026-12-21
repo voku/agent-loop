@@ -92,7 +92,7 @@ These limits stay as they are; they protect a workflow invariant rather than exp
 - An unknown key under `review` is refused, so a misspelled review policy is never silently ignored.
 - An unreadable `contract.workspace` keeps the Run in the owner checkout (`workspace_error` on the approval card); it never creates a worktree nobody approved.
 - An absent, uncommitted, unreadable or unknown `contract.approval` is `human`; only the exact string `delegated`, committed at the Contract base commit and at HEAD, lets the agent approve.
-- An invalid `contract.validation.remote_acceptance`, including `covers` keys that differ from the Contract's acceptance list, refuses the plan (`REMOTE_ACCEPTANCE_CONFIG`). Without it, verify runs the acceptance list locally, as before.
+- An invalid `contract.validation.remote_acceptance` refuses the plan (`REMOTE_ACCEPTANCE_CONFIG`). A valid one whose `covers` keys differ from the Contract's acceptance list is not used for that Contract: verify runs the complete list locally, as without a declaration, and the approval card says so (`remote_acceptance_error`).
 
 The audit found no hard-coded default with a concrete, reported project need for a new setting. A candidate needs that evidence before it is added.
 

@@ -939,13 +939,15 @@ changes.
 
 Loop reads that declaration from the file as committed at the plan's base
 commit, which no later edit can change, wherever verify needs it; the plan
-stores no copy, and a pre-review list is not needed. Its `covers` must name
-exactly the Contract's acceptance commands; an invalid declaration refuses the
-plan with `REMOTE_ACCEPTANCE_CONFIG`. The Contract approval card shows it as
-`subject.remote_acceptance` (and a declaration the plan would refuse), so the
-approval is the human authority for the coverage. Plans written by 0.21.35 hold
-a copy in `validation_policy.remote_acceptance`; they still load unchanged, and
-the copy is the same declaration.
+stores no copy, and a pre-review list is not needed. It applies to a Contract
+whose acceptance commands are exactly the keys of `covers`. For any other
+Contract `verify` runs the complete acceptance list locally, as without a
+declaration, and the approval card says so. A declaration that is malformed in
+itself refuses the plan with `REMOTE_ACCEPTANCE_CONFIG`. The Contract approval
+card shows the coverage as `subject.remote_acceptance` (and a declaration the
+plan would refuse), so the approval is the human authority for the coverage.
+Plans written by 0.21.35 hold a copy in `validation_policy.remote_acceptance`;
+they still load unchanged, and the copy is the same declaration.
 
 The flow is: build, pre-review validation (the focused list, or the acceptance
 list when the Contract declares none), the reviews, then:
@@ -955,6 +957,8 @@ list when the Contract declares none), the reviews, then:
    exactly the candidate tree with the base as its only parent, push that
    commit fast-forward, without force, to the branch the host is authorized to
    push, wait until the trusted workflow completes on it, then attach the run.
+   A workflow that runs on `pull_request` only starts for an open pull request;
+   the host opens one only where the project or the developer allows it.
    While the Run waits there with no pending Attention and the workspace holds
    the candidate, `commit_authority` (in `pipeline status <task-id>` and
    `pipeline status --all`) is `publish_candidate_only` with reason
