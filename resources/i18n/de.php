@@ -492,7 +492,7 @@ return [
     'Observations' => 'Beobachtungen',
     '(attempt %d)' => '(Versuch %d)',
     '(attempt %d, %s)' => '(Versuch %d, %s)',
-    'Findings' => 'Befunde',
+    'Stage findings' => 'Stage-Befunde',
     '… (+%d more findings; the full report lists them)' => '… (+%d weitere Befunde; der vollständige Bericht führt sie auf)',
     'Run history' => 'Run-Verlauf',
     'Changed files' => 'Geänderte Dateien',
