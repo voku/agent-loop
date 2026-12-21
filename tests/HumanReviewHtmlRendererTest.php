@@ -147,6 +147,9 @@ final class HumanReviewHtmlRendererTest extends TestCase
         self::assertIsInt($label);
         self::assertGreaterThan($label, strpos($with, '<h3>correctness-review</h3>'));
         self::assertGreaterThan(strpos($with, '<h3>architecture-review</h3>'), strpos($with, '<h2>Review hotspots</h2>'));
+        // The filter bar stands before everything it filters.
+        self::assertSame(1, substr_count($with, 'data-review-search'));
+        self::assertLessThan(strpos($with, '<h2>Reviewer results</h2>'), strpos($with, 'data-review-search'));
         self::assertStringContainsString(
             '<div class="panel" data-searchable><h3>correctness-review</h3><div class="badges"><span class="badge pass">pass</span></div>'
             . '<p class="meta">attempt 2 · on the accepted candidate</p>'
