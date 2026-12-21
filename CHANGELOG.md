@@ -7,6 +7,7 @@
 ### Changed
 
 - `contract.validation.remote_acceptance` no longer blocks Contracts with another acceptance list (#1974). When its `covers` keys are not exactly a Contract's acceptance commands, `verify` runs the complete list locally and the approval card says why; before, `enter` refused the Contract with `REMOTE_ACCEPTANCE_CONFIG`. A malformed declaration is still refused. The reference now says that matrix jobs need their full GitHub name, such as `tests (8.3)`.
+- The compatibility document says what 1.0 promises: the documented commands with their JSON output and exit codes, the settings and the durable state (#1868). PHP classes are internal; the services it listed as stable candidates are no longer listed. agent-ui and agent-loop-runner, which use them, require one minor version from 1.0 on. A pull request that changes `src/` now runs agent-ui's PHPStan and tests and warns when it breaks them.
 
 ## [0.21.68] - 2026-12-21
 
