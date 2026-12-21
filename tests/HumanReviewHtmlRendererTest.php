@@ -147,6 +147,9 @@ final class HumanReviewHtmlRendererTest extends TestCase
         self::assertIsInt($label);
         self::assertGreaterThan($label, strpos($with, '<h3>correctness-review</h3>'));
         self::assertGreaterThan(strpos($with, '<h3>architecture-review</h3>'), strpos($with, '<h2>Review hotspots</h2>'));
+        // The filter bar stands before everything it filters.
+        self::assertSame(1, substr_count($with, 'data-review-search'));
+        self::assertLessThan(strpos($with, '<h2>Reviewer results</h2>'), strpos($with, 'data-review-search'));
         self::assertStringContainsString(
             '<div class="panel" data-searchable><h3>correctness-review</h3><div class="badges"><span class="badge pass">pass</span></div>'
             . '<p class="meta">attempt 2 · on the accepted candidate</p>'
@@ -158,9 +161,9 @@ final class HumanReviewHtmlRendererTest extends TestCase
         self::assertStringContainsString('<span class="badge changes_required">changes_required</span></div><p class="meta">attempt 1 · on an earlier candidate</p><p>Wrong limit.</p></div>', $with);
         self::assertStringContainsString('<h3>architecture-review</h3><p class="empty">No result recorded.</p></div>', $with);
         self::assertStringContainsString(
-            '<h3>Stage findings</h3><ul><li data-finding data-severity="fail"><span class="badge fail">FAIL</span> <code>B1</code> LIMIT must be &lt;b&gt;20&lt;/b&gt;.'
+            '<div data-finding-list><h3>Stage findings</h3><ul><li data-finding data-severity="fail"><span class="badge fail">FAIL</span> <code>B1</code> LIMIT must be &lt;b&gt;20&lt;/b&gt;.'
             . ' <span class="meta">src/Foo.php:3, src/Bar.php</span> <span class="meta">(attempt 1, changes_required)</span></li>'
-            . '<li data-finding data-severity="info"><span class="badge info">INFO</span> <code>B2</code> Name the constant.</li></ul></div>',
+            . '<li data-finding data-severity="info"><span class="badge info">INFO</span> <code>B2</code> Name the constant.</li></ul></div></div>',
             $with,
         );
         // The counter covers the audit finding and both stage findings; the hotspot totals stay those of the audit.
