@@ -111,6 +111,39 @@ final class InitInstallAssetsCommandTest extends TestCase
         self::assertStringContainsString('without downloading remote code', $result['output']);
     }
 
+    public function testCodexInstallNamesTheSettingThatShowsSkillDescriptionsWithoutWritingIt(): void
+    {
+        $result = $this->runCommand(['--agent=codex']);
+
+        self::assertSame(0, $result['exit'], $result['output']);
+        self::assertStringContainsString('set `omit_skill_descriptions = false` under `[features]`', $result['output']);
+        self::assertFileDoesNotExist($this->root . '/.codex/config.toml');
+    }
+
+    public function testCodexInstallStaysSilentOnceTheProjectDecidedAboutSkillDescriptions(): void
+    {
+        mkdir($this->root . '/.codex', 0o775, true);
+        foreach (['true', 'false'] as $value) {
+            $config = "[features]\nomit_skill_descriptions = " . $value . "\n";
+            file_put_contents($this->root . '/.codex/config.toml', $config);
+
+            $result = $this->runCommand(['--agent=codex']);
+
+            self::assertSame(0, $result['exit'], $result['output']);
+            self::assertStringNotContainsString('omit_skill_descriptions', $result['output']);
+            self::assertStringEqualsFile($this->root . '/.codex/config.toml', $config);
+        }
+    }
+
+    public function testSkillDescriptionNoteIsLimitedToCodex(): void
+    {
+        $claude = $this->runCommand(['--agent=claude', '--dry-run']);
+        $all = $this->runCommand(['--agent=all', '--dry-run']);
+
+        self::assertStringNotContainsString('omit_skill_descriptions', $claude['output']);
+        self::assertSame(1, substr_count($all['output'], 'omit_skill_descriptions'), $all['output']);
+    }
+
     public function testConfigIncludesRepositoryConfiguredSkillsAndSubagents(): void
     {
         mkdir($this->root . '/custom-skills/my-custom-skill', 0o775, true);

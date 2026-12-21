@@ -76,6 +76,15 @@ Configured extra skill roots may be project-relative or absolute local paths. Th
 
 `--agent=all` projects workflow skills and package roles for Codex, Claude Code, OpenCode, Copilot, Gemini CLI, Antigravity, and Cursor. Claude Code 2.1.277+ has built-in `agents-md` plugin support, but its default `claude-md-or-agents-md` mode loads `AGENTS.md` only when the project has no Claude instruction file. agent-loop therefore keeps `CLAUDE.md` with `@AGENTS.md` as the deterministic repository-level import shim instead of depending on per-user plugin options or fallback behavior. Cursor reuses the managed root `AGENTS.md` instruction router, projects skills to `.cursor/skills/<name>/SKILL.md`, and projects subagents to `.cursor/agents/<name>.md`. Executable workflow/bootstrap hook bundles remain an explicit opt-in for Codex and Claude Code. Cursor authority policy is a separate `init sync-policy --agent=cursor` projection into `.cursor/hooks.json`, not a generic hook-bundle install.
 
+Codex 0.176.0 and later list skills to the model by name only: the Codex feature `omit_skill_descriptions` is on by default, so the model sees a skill's description only after it opens the skill. To show the descriptions, set this in the project's `.codex/config.toml` (Codex reads project configuration in trusted projects only) or in the user's own Codex configuration:
+
+```toml
+[features]
+omit_skill_descriptions = false
+```
+
+The descriptions then take room in every Codex request. `install-assets` prints a note for Codex until `.codex/config.toml` names the key with either value. It does not read the user's configuration and never writes the setting.
+
 When `host-status` recommends `setup install-assets`, its `next_action_effects` explains that the command can update managed project instructions, host instruction imports, skills, subagents and configured Git integration. It names the matching `--dry-run` command for inspecting proposed changes. The field is null for other actions. The advice does not add a confirmation or change authority.
 
 `host-status` distinguishes repository convergence from host/user authority:
