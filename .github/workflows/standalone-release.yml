@@ -386,7 +386,18 @@ jobs:
       - name: Acceptance in a container without PHP or Composer
         if: runner.os == 'Linux'
         run: |
-          docker run --rm -v "$RUNNER_TEMP/accept:/accept" public.ecr.aws/docker/library/debian:bookworm-slim bash -euo pipefail -c '
+          image=public.ecr.aws/docker/library/debian:bookworm-slim
+          for attempt in 1 2 3; do
+            if timeout --kill-after=5s 60s docker image pull "$image"; then
+              break
+            fi
+            if (( attempt == 3 )); then
+              echo "Could not pull the standalone acceptance image after $attempt attempts." >&2
+              exit 1
+            fi
+            sleep "$((attempt * 10))"
+          done
+          docker run --pull=never --rm -v "$RUNNER_TEMP/accept:/accept" "$image" bash -euo pipefail -c '
             apt-get update -qq
             apt-get install -qq -y --no-install-recommends git ca-certificates >/dev/null
             ACCEPTANCE_PATH_DIR=/usr/local/bin /accept/tools/acceptance.sh /accept/agent-loop /accept/parity-project /accept/reference-php-symbols.json'
