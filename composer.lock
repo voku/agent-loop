@@ -930,16 +930,16 @@
         },
         {
             "name": "voku/agent-edit",
-            "version": "0.8.8",
+            "version": "0.8.9",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-edit.git",
-                "reference": "8a8bc0aa4a1b4f1da1b30a29b75835e8bc171e80"
+                "reference": "f447aaca3413215a7b8f0240f18347d6b4e7a11d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-edit/zipball/8a8bc0aa4a1b4f1da1b30a29b75835e8bc171e80",
-                "reference": "8a8bc0aa4a1b4f1da1b30a29b75835e8bc171e80",
+                "url": "https://api.github.com/repos/voku/agent-edit/zipball/f447aaca3413215a7b8f0240f18347d6b4e7a11d",
+                "reference": "f447aaca3413215a7b8f0240f18347d6b4e7a11d",
                 "shasum": ""
             },
             "require": {
@@ -947,7 +947,7 @@
                 "nikic/php-parser": "^5.2",
                 "php": "^8.3",
                 "voku/agent-map": "^0.20.0 || ^0.21.0 || ^0.22.0 || ^0.23.0 || ^0.24.0 || ^0.25.0 || ^0.26.0",
-                "voku/simple-php-code-parser": "^0.22.14"
+                "voku/simple-php-code-parser": "^0.22.17"
             },
             "require-dev": {
                 "phpstan/phpstan": "^2.1",
@@ -990,8 +990,8 @@
                 "issues": "https://github.com/voku/agent-edit/issues",
                 "source": "https://github.com/voku/agent-edit"
             },
-            "time": "2026-12-20T16:15:55+00:00",
-            "published-time": "2026-12-20T16:19:38+00:00"
+            "time": "2026-12-22T12:09:41+00:00",
+            "published-time": "2026-12-22T12:29:14+00:00"
         },
         {
             "name": "voku/agent-graph",
