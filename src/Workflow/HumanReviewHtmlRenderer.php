@@ -208,12 +208,6 @@ final readonly class HumanReviewHtmlRenderer
             . '<p><strong>' . self::escape($this->t('Goal:')) . '</strong> ' . self::escape($goal) . '</p>'
             . $contractHtml
             . '</div></section>'
-            . self::section($this->t('Reviewer results')) . '<span class="meta">'
-            . self::escape($this->t('Run history, outside the acknowledged digest')) . '</span></div><div class="section-body">'
-            . $this->reviewerResults($reviewStages, $reviewerResultsNote)
-            . '</div></section>'
-            . self::section($this->t('Review hotspots')) . '<span class="meta">'
-            . self::escape(sprintf($this->t('%d fail · %d warn'), $failCount, $warnCount)) . '</span></div><div class="section-body">'
             . '<div class="toolbar">'
             . '<button type="button" data-severity-filter="all" aria-pressed="true">' . self::escape($this->t('All')) . '</button>'
             . '<button type="button" data-severity-filter="fail" aria-pressed="false">' . self::escape($this->t('Fail')) . '</button>'
@@ -223,6 +217,12 @@ final readonly class HumanReviewHtmlRenderer
             . '" placeholder="' . self::escape($this->t('Search findings and changed files')) . '">'
             . '<span class="meta" data-result-count>' . self::escape($this->findingCounter($findingCount)) . '</span>'
             . '</div>'
+            . self::section($this->t('Reviewer results')) . '<span class="meta">'
+            . self::escape($this->t('Run history, outside the acknowledged digest')) . '</span></div><div class="section-body">'
+            . $this->reviewerResults($reviewStages, $reviewerResultsNote)
+            . '</div></section>'
+            . self::section($this->t('Review hotspots')) . '<span class="meta">'
+            . self::escape(sprintf($this->t('%d fail · %d warn'), $failCount, $warnCount)) . '</span></div><div class="section-body">'
             . $findingHtml
             . '</div></section>'
             . self::section($this->t('Validation evidence')) . '<span class="meta">'
@@ -346,7 +346,7 @@ final readonly class HumanReviewHtmlRenderer
                 $html .= '</ul>';
             }
             if (($stage['findings'] ?? []) !== []) {
-                $html .= '<h3>' . self::escape($this->t('Stage findings')) . '</h3><ul>';
+                $html .= '<div data-finding-list><h3>' . self::escape($this->t('Stage findings')) . '</h3><ul>';
                 foreach ($stage['findings'] as $entry) {
                     $finding = $entry['finding'];
                     // A finding of an earlier attempt names that attempt's outcome: a FAIL there blocked an earlier candidate.
@@ -357,7 +357,7 @@ final readonly class HumanReviewHtmlRenderer
                             . self::escape(sprintf($this->t('(attempt %d, %s)'), $entry['attempt'], $entry['outcome'])) . '</span>')
                         . '</li>';
                 }
-                $html .= '</ul>';
+                $html .= '</ul></div>';
             }
             $html .= '</div>';
         }

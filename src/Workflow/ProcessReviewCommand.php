@@ -66,13 +66,7 @@ final readonly class ProcessReviewCommand
      */
     public static function cost(array $rows): ?array
     {
-        $entries = [];
-        foreach ($rows as $row) {
-            $execution = $row['execution'] ?? null;
-            if (is_array($execution) && is_array($execution['stages'] ?? null) && $execution['stages'] !== []) {
-                $entries = $execution['stages'];
-            }
-        }
+        $entries = self::currentRunStages($rows);
 
         // Per stage: [accepted results, changes_required, seconds, whether every counted time could be read, results timed].
         $stages = [];
@@ -130,8 +124,6 @@ final readonly class ProcessReviewCommand
         $choices = 0;
         $linked = 0;
         $scopeGrowth = 0;
-        $retries = null;
-        $changes = null;
         foreach ($rows as $row) {
             if (in_array($row['outcome'], ['approved', 'rejection', 'change_request'], true)) {
                 ++$choices;
@@ -143,26 +135,24 @@ final readonly class ProcessReviewCommand
             if (is_array($delta) && is_array($delta['scope'] ?? null) && !empty($delta['scope']['added'])) {
                 ++$scopeGrowth;
             }
-            $execution = $row['execution'];
-            if (!is_array($execution) || !is_array($execution['stages'] ?? null) || $execution['stages'] === []) {
+        }
+
+        $stages = self::currentRunStages($rows);
+        $retries = $stages === [] ? null : 0;
+        $changes = $stages === [] ? null : 0;
+        $seen = [];
+        foreach ($stages as $entry) {
+            if (!is_array($entry) || !is_string($entry['stage']) || !is_string($entry['candidate'])) {
                 continue;
             }
-            $retries = 0;
-            $changes = 0;
-            $seen = [];
-            foreach ($execution['stages'] as $entry) {
-                if (!is_array($entry) || !is_string($entry['stage']) || !is_string($entry['candidate'])) {
-                    continue;
+            if ($entry['outcome'] === 'changes_required') {
+                ++$changes;
+            }
+            if (in_array($entry['stage'], ['pre-review-validation', 'verify'], true)) {
+                if (isset($seen[$entry['stage']][$entry['candidate']])) {
+                    ++$retries;
                 }
-                if ($entry['outcome'] === 'changes_required') {
-                    ++$changes;
-                }
-                if (in_array($entry['stage'], ['pre-review-validation', 'verify'], true)) {
-                    if (isset($seen[$entry['stage']][$entry['candidate']])) {
-                        ++$retries;
-                    }
-                    $seen[$entry['stage']][$entry['candidate']] = true;
-                }
+                $seen[$entry['stage']][$entry['candidate']] = true;
             }
         }
 
@@ -174,5 +164,19 @@ final readonly class ProcessReviewCommand
             'current_run_changes_required' => $changes,
             'current_run_same_stage_candidate_validation_repeats' => $retries,
         ];
+    }
+
+    /**
+     * The accepted results of the current revision's Run, the last row. The rows before it may hold those of the
+     * Runs it replaced, which are no result of the current one.
+     *
+     * @param list<array<string, mixed>> $rows
+     * @return array<mixed>
+     */
+    private static function currentRunStages(array $rows): array
+    {
+        $execution = $rows === [] ? null : $rows[array_key_last($rows)]['execution'] ?? null;
+
+        return is_array($execution) && is_array($execution['stages'] ?? null) ? $execution['stages'] : [];
     }
 }

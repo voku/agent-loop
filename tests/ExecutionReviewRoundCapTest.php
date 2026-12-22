@@ -14,10 +14,14 @@ use voku\AgentLoop\Execution\AttentionResolutionStore;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\CanonicalJson;
+use voku\AgentLoop\Workflow\DecisionHistory;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\ProcessReviewCommand;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
+use voku\AgentLoop\Workflow\WorkflowHistoryCommand;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
@@ -534,6 +538,127 @@ final class ExecutionReviewRoundCapTest extends TestCase
         self::assertCount(count($before->history), $after->history);
         self::assertNull($this->projection()->attention);
         self::assertSame('build', $this->projection()->currentStageId);
+    }
+
+    /**
+     * #1991: a task whose first revision needed three review rounds and a human decision read as if it had passed at
+     * once, because the history showed the Run of the current revision only.
+     */
+    public function testTheHistoryKeepsTheReviewRoundsOfAReplacedRevision(): void
+    {
+        $this->changeWorkspace();
+        for ($round = 1; $round <= ExecutionStateStore::MAX_REVIEW_ROUNDS; ++$round) {
+            $this->buildAndRequestChanges($round);
+        }
+        $attention = $this->projection()->attention;
+        self::assertNotNull($attention);
+        $resolution = (new AttentionResolutionStore($this->root))->record(
+            (new ExecutionPlanStore($this->root))->load('SUB-1'),
+            $attention,
+            $this->projection()->currentAttempt,
+            'lars',
+            'Split the change.',
+        );
+        (new ExecutionGateway($this->root))->resolveAttention('SUB-1', $attention->id);
+
+        $history = new DecisionHistory($this->root);
+        $asCurrent = $history->revisions('SUB-1')[0]['execution'];
+        self::assertIsArray($asCurrent);
+        self::assertSame(3, $asCurrent['changes_requested']);
+        self::assertSame([[
+            'stage' => 'review',
+            'attempt' => $resolution->attempt,
+            'kind' => 'review_changes_required',
+            'route' => null,
+            'resolved_by' => 'lars',
+            'resolved_at' => $resolution->resolvedAt,
+        ]], $asCurrent['attention_resolutions']);
+
+        ob_start();
+        try {
+            $planned = (new WorkflowPlanCommand($this->root))->run([
+                'SUB-1', '--supersede', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change less of Foo.',
+                '--validation', 'php -l src/Foo.php', '--base-commit', $this->base,
+            ]);
+            $approved = (new WorkflowApproveCommand($this->root))->run(['SUB-1', '--revision', '2', '--by', 'approver']);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+        self::assertSame([0, 0], [$planned, $approved], $output);
+        // The replaced Run stays in place until the new revision is entered.
+        self::assertSame([$asCurrent, null], array_column($history->revisions('SUB-1'), 'execution'));
+
+        ob_start();
+        try {
+            (new WorkflowExecutionProfileCommand($this->root))->run(['SUB-1', '--profile', 'surgical', '--by', 'approver']);
+            $entered = (new HostFrontDoorCommand($this->root))->run('enter', ['SUB-1', '--format=json']);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+        self::assertSame(0, $entered, $output);
+        $archives = glob((new ProjectLayout($this->root))->runHistoryRoot('SUB-1') . '/*', GLOB_ONLYDIR) ?: [];
+        self::assertCount(1, $archives);
+
+        $rows = $history->revisions('SUB-1');
+        self::assertSame($asCurrent, $rows[0]['execution'], 'Archiving a Run must not change what its revision shows.');
+        self::assertIsArray($rows[1]['execution']);
+        self::assertSame([], $rows[1]['execution']['stages']);
+        // The numbers of the current Run stay those of the current Run.
+        self::assertNull(ProcessReviewCommand::summarize($rows)['current_run_changes_required']);
+        self::assertNull(ProcessReviewCommand::cost($rows));
+
+        $text = $this->history();
+        self::assertSame(3, substr_count($text, '|   review · changes_required'));
+        self::assertStringContainsString('|   review · Attention resolved by lars at ' . $resolution->resolvedAt, $text);
+        self::assertStringNotContainsString('Split the change.', $text);
+        $bundle = $this->history('bundle');
+        self::assertStringContainsString('changes_required', $bundle);
+        self::assertStringNotContainsString('lars', $bundle);
+        self::assertStringNotContainsString('attention_resolutions', $bundle);
+
+        $record = $archives[0] . '/attention-resolutions/' . hash('sha256', $attention->id) . '.json';
+        $this->whileDamaged($record, function () use ($history, $asCurrent): void {
+            $unavailable = ['status' => 'unavailable'];
+            self::assertSame(array_replace($asCurrent, ['attention_resolutions' => $unavailable]), $history->revisions('SUB-1')[0]['execution']);
+            self::assertStringContainsString('"attention_resolutions": { "status": "unavailable" }', $this->history());
+        });
+        foreach (['run.json', 'execution-state.json'] as $name) {
+            $this->whileDamaged($archives[0] . '/' . $name, function () use ($history, $rows): void {
+                $damaged = $history->revisions('SUB-1');
+                self::assertSame(['status' => 'unavailable'], $damaged[0]['execution']);
+                self::assertSame($rows[1], $damaged[1], 'A damaged archive must not hide another revision.');
+            });
+        }
+        self::assertSame($rows, $history->revisions('SUB-1'));
+
+        // An archive that must not be read is not the same as a revision that never had a Run.
+        $archive = dirname($archives[0]);
+        rename($archive, $archive . '-moved');
+        symlink($archive . '-moved', $archive);
+        self::assertSame([['status' => 'unavailable'], $rows[1]['execution']], array_column($history->revisions('SUB-1'), 'execution'));
+    }
+
+    private function history(string $format = 'text'): string
+    {
+        ob_start();
+        try {
+            $exit = (new WorkflowHistoryCommand($this->root))->run(['SUB-1', '--format', $format]);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+        self::assertSame(0, $exit, $output);
+
+        return $output;
+    }
+
+    /** @param callable(): void $check */
+    private function whileDamaged(string $path, callable $check): void
+    {
+        $contents = file_get_contents($path);
+        self::assertIsString($contents);
+        file_put_contents($path, '{');
+        $check();
+        file_put_contents($path, $contents);
     }
 
     private function buildAndRequestChanges(int $round): void

@@ -831,6 +831,51 @@ final class GovernedRunStore
     }
 
     /**
+     * The Run that ended with a Contract revision: from the archive, or still in place, where a newer revision
+     * leaves it until it is entered. Null when none is recorded.
+     *
+     * @throws RuntimeException when the Run of that revision cannot be read
+     */
+    public function findForRevision(string $taskId, int $revision): ?GovernedRun
+    {
+        $archive = (new ProjectLayout($this->rootPath))->runHistoryRoot($taskId);
+        foreach (is_dir($archive) ? (scandir($archive) ?: []) : [] as $entry) {
+            $directory = $archive . '/' . $entry;
+            if (str_starts_with($entry, '.') || is_link($directory) || !is_dir($directory)) {
+                continue;
+            }
+            $path = $directory . '/run.json';
+            try {
+                if (!is_file($path) || is_link($path)) {
+                    throw new RuntimeException('Archived governed Run artifact is missing or a symbolic link: ' . $path);
+                }
+                $run = $this->readAt($path, $taskId);
+            } catch (RuntimeException $damage) {
+                if ($this->supersededRevision($directory . '/supersession.json') === $revision) {
+                    throw $damage;
+                }
+                continue;
+            }
+            if ($run->contractRevision === $revision) {
+                return $run;
+            }
+        }
+        $current = $this->find($taskId);
+
+        return $current?->contractRevision === $revision ? $current : null;
+    }
+
+    /** The Contract revision an archived Run was replaced at, as its supersession record names it. */
+    private function supersededRevision(string $path): ?int
+    {
+        $contents = is_file($path) && !is_link($path) ? file_get_contents($path) : null;
+        $record = is_string($contents) ? json_decode($contents, true) : null;
+        $revision = is_array($record) ? ($record['superseded_contract_revision'] ?? null) : null;
+
+        return is_int($revision) ? $revision : null;
+    }
+
+    /**
      * Read the run.json at $path - a current or an archived Run - with the same checks find() applies, so a
      * read-only consumer such as RunRetentionInventory accepts exactly what the store loads.
      */

@@ -987,7 +987,7 @@ final readonly class ExecutionGateway
         $bundle = $this->prepareStageForSubmission($taskId, $stageId);
         $coverage = $stageId === 'verify' ? (new ExecutionPlanStore($this->rootPath))->remoteAcceptance($this->current($taskId)[2]) : null;
         if ($coverage === null || $bundle->baseCommit === null) {
-            throw new RuntimeException('Remote validation must be attested by a named human (--by): only verify of a plan whose base declares contract.validation.remote_acceptance takes a CI run on its approved coverage.');
+            throw new RuntimeException('Remote validation must be attested by a named human (--by): only verify of a plan whose base declares contract.validation.remote_acceptance for exactly its acceptance commands takes a CI run on its approved coverage.');
         }
         $baseCommit = $bundle->baseCommit;
         if ($remote->status !== 'completed') {

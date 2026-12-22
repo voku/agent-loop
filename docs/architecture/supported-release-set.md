@@ -150,7 +150,7 @@ Use these terms precisely:
 “Composer installed it” does not itself mean “the lifecycle works.” Dependency
 solvers remain tragically uninterested in epistemology.
 
-## Downstream consumers with committed projections
+## Downstream check against agent-ui
 
 The release-set gate installs assets into a clean consumer, so it cannot see a
 consumer that commits the managed projections and tests them for drift.
@@ -161,12 +161,20 @@ passed, and the 0.21.11 changelog only recorded that agent-ui can install the
 release.
 
 The report-only workflow `.github/workflows/downstream-agent-ui-projection.yml`
-covers that gap. It runs on pull requests that change projection inputs. It
-installs the candidate into agent-ui `main` and runs that test. When the test
-fails, the workflow writes a warning and the planned asset changes to the job
-summary. The release then needs an agent-ui follow-up that raises its agent-loop
-floor and runs `init install-assets`. The workflow cannot block: agent-ui can
-only refresh against a released version.
+covers that gap. It runs on pull requests that change `src/**` or another
+projection input. It installs the candidate into agent-ui `main` and runs that
+test. When the test fails, the workflow writes a warning and the planned asset
+changes to the job summary. The release then needs an agent-ui follow-up that
+raises its agent-loop floor and runs `init install-assets`.
+
+agent-ui also calls internal PHP classes of agent-loop (see
+[PHP classes are internal](../compatibility.md#php-classes-are-internal)). The
+same workflow therefore runs agent-ui's PHPStan and the rest of its PHPUnit suite
+against the candidate. When one of them fails, it writes a warning and the output
+to the job summary. The change then ships in a minor release, and agent-ui
+follows.
+
+The workflow cannot block: agent-ui can only adapt to a released version.
 
 ## Historical evidence
 
