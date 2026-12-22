@@ -41,15 +41,15 @@
         "exit_code": 0,
         "commit": "e05cf7d25261bf629b5ae389418399e9c51c228d",
         "target_source_ref": "MEMORY.md",
-        "target_content_hash": "b8d503c9fd432588549912ba3af5a09fb6e526bc67584ce371f56b7e124a8231",
+        "target_content_hash": "dcd01cbdf58c6c700609c996348adfeeca60835c6f430c77bb7866a8014e8343",
         "summary": "481 tests, PHPStan level 8 clean, nine project rule fixtures asserted out of process, context validate and discipline dogfood. composer review:slop reported 0 new findings and php tools/self-shape-dogfood.php governed this diff to PASSED.",
         "evidence": [
             "composer ci",
             "composer review:slop",
             "php tools/self-shape-dogfood.php"
         ],
-        "reanchored_by": "Lars Moelleken",
-        "reanchored_at": "2026-11-29T14:59:02+00:00",
-        "reanchor_reason": "MEMORY.md row for proposal.2026-08-14.d7d793 rewritten to its corrected wording"
+        "reanchored_by": "auto-reanchor",
+        "reanchored_at": "2026-12-22T13:12:42+00:00",
+        "reanchor_reason": "Automated re-anchor: target file changed, anchored guidance content demonstrably identical"
     }
 }
