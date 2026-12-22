@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.73] - 2026-12-22
+
 ### Changed
 
 - One governed review reads the triage rule once (#1868). The stage prompt, the review skill and the reviewer subagent each repeated it. The stage prompt keeps it, and the review skills hold it in `references/triage.md` for reviews outside a pipeline.
