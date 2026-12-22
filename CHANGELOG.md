@@ -2,7 +2,14 @@
 
 ### Changed
 
-- Require `voku/agent-map` `^0.26.15`, up from `^0.26.5`. A map no longer contains the files of agent-map's own PHPStan cache, which made it grow with every PHPStan-backed build. A search result no longer names a map snapshot that its line numbers do not belong to, for example after an interrupted index refresh. agent-map now refuses a symbols file and a relations file from different builds. The five refactoring workflows test this version instead of 0.26.5.
+- Require `voku/agent-map` `^0.26.15`, up from `^0.26.5`. A map no longer contains the files of agent-map's own PHPStan cache, which made it grow with every PHPStan-backed build; an existing map loses them at its next full build. A search result no longer names a map snapshot that its line numbers do not belong to, for example after an interrupted index refresh; an index that an earlier version left in that state needs one `agent-loop map search-index build`. agent-map now refuses a symbols file and a relations file from different builds. The five refactoring workflows test this version instead of 0.26.5.
+
+## [0.22.0] - 2026-12-22
+
+This release has breaking changes for scripts: the JSON answers of `enter`, `finish`, `quick`, `workflow plan` and `workflow status` are shorter, and two steps of the workflow are gone. [UPGRADING.md](UPGRADING.md) names what to change. Whoever follows `next_action` changes nothing.
+
+### Changed
+
 - The JSON of `enter`, `finish`, `quick`, `workflow plan` and `workflow status <task-id>` is short (#1868). An agent reads every answer, and most of each one was the whole run manifest and the decision card, which the next step does not need. The answer now has the next step, the warnings and blockers, the pending decision with its brief, `state`, `run_id`, one state per owner (`states`, with `reasons`) and `verification` with what the open close gate asks for. `--details` adds `manifest`, the complete `context`, `human_decision.card`, the brief's `blocks` and the storage details. While a decision is pending the context is left out, as in text output. Breaking for scripts that read these fields: add `--details`, also to `workflow status`, which knows the option now.
 - `enter` leads straight to the first pipeline stage (#1868). It named `pipeline status`, whose only answer was `pipeline stage`. `finish`, `workflow status` and `workflow close` name `pipeline stage` too while a stage is open. `pipeline status` stays the next step where something else comes first, for example a changed candidate.
 - `finish` asks for the review acknowledgement and the Learning conclusion in one step when nothing else is open (#1868). The template has `--reviewed-report-sha256` and `--learning`, and the answer has what both need. Two calls close a task instead of three. The separate calls still work.
