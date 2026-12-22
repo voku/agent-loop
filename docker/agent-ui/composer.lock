@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "62173c0a3c40d119c1f23517be818328",
+    "content-hash": "42e1417800296da7fe46dfd66e8f6c9d",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1551,23 +1551,23 @@
         },
         {
             "name": "voku/agent-ui",
-            "version": "0.30.5",
+            "version": "0.31.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-ui.git",
-                "reference": "7b31650425d924f074b6dc0e7444a503012c07fe"
+                "reference": "13c8ea72ec84dc96c5550dea37c2e869f4cbf71d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-ui/zipball/7b31650425d924f074b6dc0e7444a503012c07fe",
-                "reference": "7b31650425d924f074b6dc0e7444a503012c07fe",
+                "url": "https://api.github.com/repos/voku/agent-ui/zipball/13c8ea72ec84dc96c5550dea37c2e869f4cbf71d",
+                "reference": "13c8ea72ec84dc96c5550dea37c2e869f4cbf71d",
                 "shasum": ""
             },
             "require": {
                 "php": "^8.3",
                 "voku/agent-kanban": "^0.5.5",
                 "voku/agent-learning": "^0.27.1",
-                "voku/agent-loop": "^0.21.73",
+                "voku/agent-loop": "^0.21.74",
                 "voku/agent-map": "^0.22.3 || ^0.23.0 || ^0.24.0 || ^0.25.0 || ^0.26.0",
                 "voku/agent-recall-compiler": "^0.31.2"
             },
@@ -1579,7 +1579,7 @@
                 "friendsofphp/php-cs-fixer": "^3.75",
                 "phpstan/phpstan": "^2.1.56",
                 "phpunit/phpunit": "^12.0",
-                "voku/agent-loop-runner": "^0.1.20"
+                "voku/agent-loop-runner": "^0.1.21"
             },
             "suggest": {
                 "voku/agent-loop-runner": "Install to enable the optional managed execution surface."
@@ -1629,8 +1629,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-22T09:35:13+00:00",
-            "published-time": "2026-12-22T09:43:22+00:00"
+            "time": "2026-12-22T11:17:17+00:00"
         },
         {
             "name": "voku/portable-ascii",
