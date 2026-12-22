@@ -160,6 +160,7 @@ final class GitActionPolicyTest extends TestCase
     {
         $policy = GitActionPolicy::fromConfig($this->load(['git_actions' => ['commit' => 'permitted']]));
         $restrictions = [
+            'denied until the reviewed candidate is adopted (candidate_not_adopted; project: permitted)' => CommitAuthority::candidateNotAdopted(),
             'limited by the active pipeline to publishing its exact candidate (remote_acceptance_publication; project: permitted)' => CommitAuthority::remoteAcceptancePublication(str_repeat('a', 40), str_repeat('b', 40)),
             'not to be run while the pipeline state is unreadable (pipeline_state_unreadable; project: permitted)' => CommitAuthority::unreadable(),
         ];

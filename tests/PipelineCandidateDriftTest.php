@@ -23,6 +23,7 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowContextCommand;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 use voku\AgentLoop\Workflow\WorkflowLearningRoot;
 use voku\AgentLoop\Workflow\WorkflowCloseReadinessInspector;
@@ -495,6 +496,27 @@ final class PipelineCandidateDriftTest extends TestCase
         [, $changed] = $this->pipeline(['status', 'VER-1']);
         self::assertSame('candidate_changed', $changed['status']);
         self::assertSame(CommitAuthority::activePipeline()->toArray('VER-1', $changed['commit_authority']['run_id']), $changed['commit_authority'], 'Other drift keeps pipeline_owns_candidate.');
+    }
+
+    public function testTheContextGitActionsLineNamesTheSameReasonAsPipelineStatus(): void
+    {
+        // #2011: both views describe one state, so they must give one reason for the denied commit.
+        self::assertTrue((new ExecutionGateway($this->run->root))->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
+        $line = function (): string {
+            $lines = (new WorkflowContextCommand($this->run->root))->build('VER-1', 120, 12000)['lines'];
+
+            return implode("\n", array_filter($lines, static fn (string $line): bool => str_starts_with(ltrim($line), 'Git actions: ')));
+        };
+
+        $notAdopted = $line();
+        self::assertStringContainsString('commit denied until the reviewed candidate is adopted (candidate_not_adopted; project: ', $notAdopted);
+        self::assertStringNotContainsString('active pipeline', $notAdopted, 'The pipeline is complete.');
+
+        copy($this->run->workspace . '/src/Foo.php', $this->run->root . '/src/Foo.php');
+        self::assertStringNotContainsString('commit denied', $line(), 'An adopted candidate lifts the restriction.');
+
+        file_put_contents($this->run->root . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 3; }\n");
+        self::assertStringContainsString('commit denied by the active pipeline (pipeline_owns_candidate; project: ', $line());
     }
 
     public function testNamingTheUntouchedOwnerCheckoutAsWorkspaceNeverRecoversToTheBase(): void

@@ -496,7 +496,8 @@ final readonly class WorkflowContextCommand
      * The task's pipeline commit authority for the Git actions line (#1868), read like `pipeline status --all` reads it:
      * from the Run and its projected execution plan, plus the remote-acceptance publication of an in-progress pipeline.
      * A complete pipeline whose candidate changed since (any drift but none or unchanged, as `pipeline status` routes it)
-     * reads as candidate_changed. A failure reads as unreadable, which the line treats as a restriction.
+     * reads as candidate_changed; when the checkout still holds the base, the denial names the missing adoption (#2011).
+     * A failure reads as unreadable, which the line treats as a restriction.
      */
     private function commitAuthority(string $taskId, RunManifest $manifest): CommitAuthority
     {
@@ -516,8 +517,13 @@ final readonly class WorkflowContextCommand
                 default => 'unreadable',
             };
             $gateway = new ExecutionGateway($this->rootPath);
-            if ($state === 'complete' && !$runEnded && !in_array($gateway->observeCandidateDrift($taskId)[0], ['none', 'unchanged'], true)) {
-                $state = 'candidate_changed';
+            $notAdopted = false;
+            if ($state === 'complete' && !$runEnded) {
+                $drift = $gateway->observeCandidateDrift($taskId)[0];
+                $notAdopted = $drift === 'awaiting_adoption';
+                if (!in_array($drift, ['none', 'unchanged'], true)) {
+                    $state = 'candidate_changed';
+                }
             }
             $publication = null;
             if ($state === 'in_progress' && !$runEnded) {
@@ -528,7 +534,7 @@ final readonly class WorkflowContextCommand
                 $publication = $observed === null ? null : $gateway->remoteAcceptancePublication($observed[0], $observed[1]);
             }
 
-            return CommitAuthority::forPipelineState($state, $runEnded, $publication);
+            return CommitAuthority::forPipelineState($state, $runEnded, $publication, $notAdopted);
         } catch (Throwable) {
             return CommitAuthority::unreadable();
         }
