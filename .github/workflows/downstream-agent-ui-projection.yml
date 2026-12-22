@@ -51,7 +51,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="$(jq -r '.extra."branch-alias"."dev-main"' ../loop/composer.json | sed 's/x-dev$/999/')"
+          # The series agent-ui requires, not the candidate's own: a new minor version must still be tested here.
+          version="$(jq -er '.require."voku/agent-loop"' composer.json | sed -E 's/^[~^]?([0-9]+\.[0-9]+)\..*$/\1.999/')"
           composer config repositories.loop-candidate "{\"type\":\"path\",\"url\":\"../loop\",\"options\":{\"symlink\":false,\"versions\":{\"voku/agent-loop\":\"$version\"}}}"
           composer update --no-interaction --prefer-dist
           for package in voku/agent-loop voku/agent-skills voku/agent-learning voku/agent-recall-compiler; do
