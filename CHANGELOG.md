@@ -12,6 +12,7 @@
 - The 1.0 promise leaves out `board`, `learn`, `recall`, `session`, `map`, `review` and `edit` (#1868). They may change in any 1.x release, with a release note. The first six show the output of packages that are still 0.x, and `edit` is not frozen yet. [docs/compatibility.md](docs/compatibility.md) has the exact text.
 - `setup install-assets` works for a project that switches the package skills or roles off and has none of its own (#1868). It stopped with "No subagents roots configured or found". Now it warns, installs the other kind and removes package copies that are no longer wanted.
 - The Make include has one target for skills, roles and instructions, `install_client_assets` (#1868). `AGENT=codex` limits it to one client. It replaces 16 targets.
+- Require `voku/agent-recall-compiler` `^0.31.3` (#1868). Its `agent-recall-consumer` skill calls `setup paths`; the version before still told agents to run the removed `init paths`.
 
 ## [0.22.1] - 2026-12-22
 
