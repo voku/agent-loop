@@ -40,6 +40,7 @@ use voku\AgentLoop\Run\RunPolicyEvaluation;
  *     audit_status: string|null,
  *     review_stages: list<ReviewStage>|null,
  *     validation: ValidationCounts,
+ *     external_ci?: array<array-key, mixed>,
  *     changed_files: ChangedFiles
  * }
  * @phpstan-type ReviewSummary array{
@@ -48,6 +49,7 @@ use voku\AgentLoop\Run\RunPolicyEvaluation;
  *     audit_status: string|null,
  *     review_stages: list<ReviewStage>|null,
  *     validation: ValidationCounts,
+ *     external_ci?: array<array-key, mixed>,
  *     changed_files: ChangedFiles,
  *     language: string,
  *     width: int,
@@ -245,6 +247,8 @@ final readonly class ReviewResultSummary
             'audit_status' => is_string($review['report_status'] ?? null) ? $review['report_status'] : null,
             'review_stages' => $stages,
             'validation' => $validation,
+            // Left to external CI: never counted above, because Loop neither ran nor verified it.
+            ...(is_array($report['external_ci'] ?? null) ? ['external_ci' => $report['external_ci']] : []),
             'changed_files' => [
                 'available' => $diff->available,
                 'unavailable_reason' => $diff->unavailableReason,
@@ -326,6 +330,7 @@ final readonly class ReviewResultSummary
                 . ($validation['reused'] === 0 ? '' : sprintf($this->t(' (%d reused from earlier evidence, not run again)'), $validation['reused'])));
         $this->entry($lines, $this->t('Failed'), $validation['failed']);
         $this->entry($lines, $this->t('Not run'), $validation['not_run']);
+        $this->entry($lines, $this->t(ContractValidationGuidance::EXTERNAL_CI_LABEL), ContractValidationGuidance::externalCiEntries($summary));
 
         $files = $summary['changed_files'];
         $outside = $files['available'] ? $files['outside_contract_scope'] : [];

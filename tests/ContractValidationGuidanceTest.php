@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Init\InitConfigLoader;
@@ -14,6 +15,9 @@ use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 /** GH-1208 slice B: a Contract's validation compared with the project's declared guidance before approval. */
 final class ContractValidationGuidanceTest extends TestCase
 {
+    /** #1974: the full suite is left to external CI, the focused check stays with Loop. */
+    private const string EXTERNAL = '{"contract": {"validation": {"checks": ["composer test", "composer ci"], "external_ci": {"composer ci": "ci.yml"}}}}';
+
     private const string GUIDANCE = '{"contract": {"validation": {"prepare": ["composer install"], "checks": ["composer ci"]}}}';
 
     private string $root;
@@ -165,7 +169,7 @@ final class ContractValidationGuidanceTest extends TestCase
         self::assertSame([], $result['checks']);
         self::assertSame(['composer install'], $result['prepare']);
         self::assertSame([
-            '[WARN] init config: contract.validation.extra is not supported (prepare, checks, pre_review, remote_acceptance)',
+            '[WARN] init config: contract.validation.extra is not supported (prepare, checks, pre_review, remote_acceptance, external_ci)',
             '[WARN] init config: contract.validation.prepare entries must be non-empty one-line commands; one ignored',
             '[WARN] init config: contract.validation.checks must be a list of commands; ignored',
         ], $result['warnings']);
@@ -246,6 +250,67 @@ final class ContractValidationGuidanceTest extends TestCase
         $guidance = array_values(array_filter($payload['warnings'], static fn (array $warning): bool => $warning['code'] === 'quick.validation_guidance'));
         self::assertSame('validation omits the project check declared in contract.validation.checks: composer ci', $guidance[0]['message'] ?? null);
         self::assertSame('agent-loop', $guidance[0]['owner']);
+    }
+
+    public function testACheckLeftToExternalCiIsNamedAsNotVerifiedAndNeverAsMissing(): void
+    {
+        file_put_contents($this->root . '/ci.yml', "on: push\n");
+        $base = $this->commit(self::EXTERNAL);
+        $plan = static fn (string $task, string ...$validation): array => [
+            $task, '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--base-commit', $base,
+            ...array_merge(...array_map(static fn (string $command): array => ['--validation', $command], $validation)),
+        ];
+
+        $json = $this->plan([...$plan('EXT-1', 'composer test'), '--format', 'json']);
+        $subject = $json['human_decision']['card']['subject'];
+        self::assertSame([['command' => 'composer ci', 'ci_file' => 'ci.yml', 'verified_by_loop' => false]], $subject['external_ci']);
+        self::assertSame([], $subject['validation_guidance']['findings'], 'A check left to external CI is not a missing check.');
+        self::assertStringContainsString('Left to external CI, not verified by agent-loop: composer ci (ci.yml)', implode(' ', $json['human_decision']['brief']['lines']));
+
+        $text = $this->planText([...$plan('EXT-2', 'composer test'), '--details']);
+        self::assertStringContainsString("\nLeft to external CI, not verified by agent-loop:\n  - composer ci (ci.yml)\n", $text);
+
+        // A command the Contract lists, before review or for acceptance, is a Loop check and not left to CI.
+        foreach ([['EXT-3', ['composer test', 'CI=1 composer ci'], []], ['EXT-4', ['composer test'], ['--pre-review-validation', 'composer ci']]] as [$task, $validation, $extra]) {
+            $listed = $this->plan([...$plan($task, ...$validation), ...$extra, '--format', 'json']);
+            self::assertArrayNotHasKey('external_ci', $listed['human_decision']['card']['subject'], $task);
+        }
+    }
+
+    public function testTheGermanCardNamesTheCheckLeftToExternalCi(): void
+    {
+        file_put_contents($this->root . '/ci.yml', "on: push\n");
+        $base = $this->commit('{"prompting": {"language": "de"}, ' . substr(self::EXTERNAL, 1));
+
+        $text = $this->planText(['EXT-DE', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--validation', 'composer test', '--base-commit', $base, '--details']);
+
+        self::assertStringContainsString("\nDer externen CI überlassen, von agent-loop nicht geprüft:\n  - composer ci (ci.yml)\n", $text);
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function unusableExternalCi(): iterable
+    {
+        yield 'a missing file' => ['{"composer ci": "nope.yml"}', 'which is not a tracked file'];
+        yield 'a file that is not committed' => ['{"composer ci": "uncommitted.yml"}', 'which is not a tracked file'];
+        yield 'a directory' => ['{"composer ci": "src"}', 'which is not a tracked file'];
+        yield 'a path outside the project' => ['{"composer ci": "../ci.yml"}', 'must be an object that maps each check to the CI file'];
+        yield 'a list' => ['["composer ci"]', 'must be an object that maps each check to the CI file'];
+        yield 'an empty object' => ['{}', 'must be an object that maps each check to the CI file'];
+        yield 'one entry without a file' => ['{"composer ci": "ci.yml", "composer all": true}', 'must be an object that maps each check to the CI file'];
+    }
+
+    #[DataProvider('unusableExternalCi')]
+    public function testAnUnusableExternalCiEntryIsAWarningAndNoExternalCheck(string $externalCi, string $reason): void
+    {
+        file_put_contents($this->root . '/ci.yml', "on: push\n");
+        $base = $this->commit('{"contract": {"validation": {"checks": ["composer ci"], "external_ci": ' . $externalCi . '}}}');
+        file_put_contents($this->root . '/uncommitted.yml', "on: push\n");
+
+        $text = $this->planText(['EXT-BAD', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--validation', 'true', '--base-commit', $base, '--details']);
+
+        self::assertMatchesRegularExpression('/^\[WARN\] workflow plan: init config: contract\.validation\.external_ci .*' . preg_quote($reason, '/') . '.*committed at the Contract base commit\)$/m', $text);
+        self::assertStringContainsString('  - The Contract omits the project check: composer ci', $text);
+        self::assertStringNotContainsString('Left to external CI', $text);
     }
 
     private function guidance(): ContractValidationGuidance

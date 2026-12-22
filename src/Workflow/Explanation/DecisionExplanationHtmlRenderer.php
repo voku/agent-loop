@@ -112,7 +112,8 @@ final readonly class DecisionExplanationHtmlRenderer
         }
         $subject = $binding->pending['card']['subject'] ?? null;
         if (is_array($subject)) {
-            $coverage = WorkflowHumanDecisionTextRenderer::remoteAcceptanceLines($subject, MessageCatalog::forLanguage($card->text('language')));
+            $catalog = MessageCatalog::forLanguage($card->text('language'));
+            $coverage = [...WorkflowHumanDecisionTextRenderer::remoteAcceptanceLines($subject, $catalog), ...WorkflowHumanDecisionTextRenderer::externalCiLines($subject, $catalog)];
             if ($coverage !== []) {
                 $html .= '<pre>' . self::e(implode("\n", $coverage)) . '</pre>';
             }

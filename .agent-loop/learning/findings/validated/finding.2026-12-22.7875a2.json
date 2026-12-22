@@ -1,0 +1,37 @@
+{
+    "id": "finding.2026-12-22.7875a2",
+    "task_id": "GH-1974-external-ci-handoff",
+    "session": "contract-planning-2026-12-22",
+    "created_at": "2026-12-22T00:12:41+00:00",
+    "created_by": "claude",
+    "scope": [
+        "resources/skills",
+        "resources/subagents",
+        "src/Init/ManagedAssetTargetCatalog.php"
+    ],
+    "observation": "Revision 1 of Contract GH-1974-external-ci-handoff listed .claude/skills in its scope for a change to agent guidance. That directory is a Git-ignored projection for one host, so an edit there would reach no other agent and no commit. workflow plan returned no warning. The agent removed the path in revision 2 before approval; the maintainer pointed out that improving skills for one agent only is the wrong place.",
+    "evidence": [
+        {
+            "type": "file_reference",
+            "path": ".gitignore",
+            "line": 33,
+            "sha256": "1890e63e1510d08ca5e0032f5677f9cdd89019006474a9f4b8ab5905c9520063"
+        },
+        {
+            "type": "file_reference",
+            "path": "resources/skills/agent-guidance-maintenance/SKILL.md",
+            "line": 14,
+            "sha256": "04673d28320b26af222b867079cc2ca95bc877f5ae536ef2ed7adbd142d21202"
+        },
+        {
+            "type": "manual_verification",
+            "summary": "workflow plan for revision 1 returned warnings [] with .claude/skills in scope; the revision 2 decision brief lists the removal of .claude/skills from the scope."
+        }
+    ],
+    "hypothesis": "The rule is written in the agent-guidance-maintenance skill, but an agent that plans a feature Contract does not load that skill, so the rule was not in front of it when it chose the scope.",
+    "validated_conclusion": "Put a guidance improvement where every agent gets it: first in the deterministic output or check of agent-loop (enter, finish, plan), otherwise in the canonical source under resources/skills or resources/subagents, which install-assets projects to each host. Never plan or edit a host directory such as .claude/skills, .codex, .agents or .gemini: it is a generated copy and Git ignores it.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "public"
+}

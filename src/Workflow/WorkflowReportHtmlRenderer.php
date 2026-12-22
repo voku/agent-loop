@@ -61,6 +61,7 @@ final readonly class WorkflowReportHtmlRenderer
         }
         $html .= '<section class="section"><h2>' . self::e($this->t('Validation')) . '</h2>'
             . ($checks === [] ? '<p>' . self::e($this->t('No validation obligations recorded.')) . '</p>' : self::table([$this->t('Command'), $this->t('Status'), $this->t('Source'), $this->t('Reused'), $this->t('Duration'), $this->t('Note')], $checks))
+            . implode('', array_map(fn (string $entry): string => '<p>' . self::e($this->t(ContractValidationGuidance::EXTERNAL_CI_LABEL) . ': ' . $entry) . '</p>', ContractValidationGuidance::externalCiEntries($report)))
             . '<p>' . self::e($this->t('Latest evidence per command. Durations may belong to earlier executions. Total runtime, token usage and cost are unknown.')) . '</p></section>'
             . $this->remoteEvidence(array_key_exists('remote_verification', $report) ? $report['remote_verification'] : [])
             . $this->history($history)

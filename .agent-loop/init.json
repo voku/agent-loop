@@ -31,8 +31,12 @@
         "composer install"
       ],
       "checks": [
-        "composer ci"
+        "composer ci:pre-review-static",
+        "vendor/bin/paratest --functional --exclude-group slow --fail-on-warning"
       ],
+      "external_ci": {
+        "composer ci": ".github/workflows/ci.yml"
+      },
       "pre_review": [
         "composer install --no-interaction --no-progress",
         "composer ci:pre-review-static",

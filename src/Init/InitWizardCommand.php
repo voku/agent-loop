@@ -69,7 +69,7 @@ final readonly class InitWizardCommand
         'workflow.future_work.mode' => 'After completion, focus stops, discover reports opportunities and invest may prepare candidates. No mode authorizes execution.',
         'contract.interview' => 'Once committed at the Contract base, required means a human must answer or waive each interview question before approval. Invalid values require the interview.',
         'contract.workspace' => 'Shared uses your checkout. Isolated creates a separate Git worktree at the Contract base and needs preparation. Approval covers the committed policy and prepare commands.',
-        'contract.validation' => 'Focused local checks give early feedback. Trusted CI must cover full acceptance on the exact candidate. Review each changed key and commit before planning. No commands run or gain approval here.',
+        'contract.validation' => 'Focused local checks give early feedback. remote_acceptance waits for trusted CI on the exact candidate. external_ci does not: Loop finishes without that check and says it did not verify it. Review each changed key and commit before planning. No commands run or gain approval here.',
         'workflow.future_work.max_follow_up_slices' => 'Only invest uses this limit. Preparing candidates grants no execution authority.',
         'contract.interview_context' => 'Replaces the Markdown sources searched for project rules during interviews. An empty list clears them.',
         'contract.focused_test_paths' => 'After maintainer review and commit, matching test files may enter approved scope without another approval. Use narrow test globs.',
@@ -93,6 +93,8 @@ final readonly class InitWizardCommand
         'runtime.container' => 'Advanced: change the hook runtime? Enter a JSON object with %s. Omit unchanged keys.',
         'project.advanced' => 'Advanced: change individual settings as a JSON object with dotted keys. Omit unchanged settings. agents replaces the alias map (status, maps_to). Null defaults mean inherited or unset. Defaults: %s. Git-independent commands committed at HEAD: %s',
         'planning.review_stages' => 'Review stages after applying the committed project policy: %s.',
+        'contract.validation.external_ci' => 'External CI: this project tracks %s. Recommended: focused checks in Loop (checks, pre_review), the full suite in external CI (external_ci maps each command to the file that runs it). Read the file first; Loop proposes no command from it.',
+        'contract.validation.no_external_ci' => 'External CI: no tracked GitHub or GitLab CI file found, so no handoff is recommended. Keep the full suite in checks.',
     ];
 
     /** The review.reviewers answer that removes the key, so each profile keeps its own reviewers. */
@@ -1548,6 +1550,35 @@ final readonly class InitWizardCommand
         return $this->question($id, 'project', 'single_choice', false, $prompt, $fields);
     }
 
+    /**
+     * The CI configuration files HEAD tracks, and the advice that follows from them (#1974). It names no command: which
+     * check a file runs takes reading it.
+     *
+     * @return array{files: list<string>, advice: string}
+     */
+    private function externalCiAdvice(?string $head): array
+    {
+        $files = [];
+        $candidates = [
+            ...(glob($this->rootPath . '/.github/workflows/*.yml') ?: []),
+            ...(glob($this->rootPath . '/.github/workflows/*.yaml') ?: []),
+            ...(glob($this->rootPath . '/.gitlab-ci.yml') ?: []),
+        ];
+        foreach ($candidates as $path) {
+            $file = substr($path, strlen($this->rootPath) + 1);
+            if (GitWorkTree::fileAt($this->rootPath, $head ?? '', $file) !== null) {
+                $files[] = $file;
+            }
+        }
+
+        return [
+            'files' => $files,
+            'advice' => $files === []
+                ? self::PROMPT_TEMPLATES['contract.validation.no_external_ci']
+                : sprintf(self::PROMPT_TEMPLATES['contract.validation.external_ci'], implode(', ', $files)),
+        ];
+    }
+
     /** @return list<array<string, mixed>> */
     private function policyQuestions(bool $unreadable, ?string $head): array
     {
@@ -1603,11 +1634,12 @@ final readonly class InitWizardCommand
 
         $validation = $root->contract->validation ?? null;
         $invalid = $unreadable || ($validation !== null && !$validation instanceof stdClass);
-        $questions[] = $this->question('contract.validation', 'project', 'validation_json', false, 'Which existing checks should Loop run before review and before completion? Enter a JSON object with prepare, checks or pre_review command lists or a remote_acceptance object. Omit unchanged keys.', [
+        $questions[] = $this->question('contract.validation', 'project', 'validation_json', false, 'Which existing checks should Loop run before review and before completion, and which should external CI run without Loop waiting? Enter a JSON object with prepare, checks or pre_review command lists or a remote_acceptance or external_ci object. Omit unchanged keys.', [
             'current' => $validation instanceof stdClass ? json_encode($validation, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) : null,
             'current_source' => $invalid ? 'invalid_config' : ($validation === null ? 'not_configured' : ProjectLayout::CONFIG_RELATIVE),
             'default' => '{}',
             'default_source' => 'no changes',
+            'external_ci' => $this->externalCiAdvice($head),
         ]);
 
         foreach ([

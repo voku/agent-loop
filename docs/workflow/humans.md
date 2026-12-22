@@ -285,6 +285,10 @@ worktree is the default); the repair's first
 decides the route when an interrupted resolution is completed; a later call
 cannot change it.
 
+With `contract.validation.external_ci` (#1974), the card names each check the
+project's external CI runs instead of Loop. Approving the Contract accepts that
+the task finishes without its result; the merge and release rules still apply.
+
 With remote acceptance (#1724, `contract.validation.remote_acceptance` in
 `.agent-loop/init.json`), the Contract approval card shows, under
 `remote_acceptance`, the trusted workflow, its events and the CI jobs and steps

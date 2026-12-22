@@ -159,7 +159,7 @@ final readonly class WorkflowDecisionCardFactory
                 'focused_test_paths' => $this->focusedTestPaths($presentation),
                 'validation_guidance' => (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit),
                 'review_budget' => $reviewPolicy,
-            ] + $this->validationPolicy($contract) + $this->workspacePolicy($contract) + ($contract->surfaces === [] ? [] : ['surfaces' => $contract->surfaces]) + $developerInterview + $presentation->delegatedApproval,
+            ] + $this->validationPolicy($contract) + $this->externalCi($contract) + $this->workspacePolicy($contract) + ($contract->surfaces === [] ? [] : ['surfaces' => $contract->surfaces]) + $developerInterview + $presentation->delegatedApproval,
             $whyNow,
             $contract->scope,
             $contract->nonGoals,
@@ -1051,6 +1051,18 @@ final readonly class WorkflowDecisionCardFactory
             ],
             'validation_policy_source' => $source,
         ] + $remote;
+    }
+
+    /**
+     * The checks the Contract leaves to external CI (#1974); a card without one keeps its bytes.
+     *
+     * @return array{}|array{external_ci: non-empty-list<array{command: string, ci_file: string, verified_by_loop: false}>}
+     */
+    private function externalCi(TaskContract $contract): array
+    {
+        $external = (new ContractValidationGuidance($this->rootPath))->leftToExternalCi($contract);
+
+        return $external === [] ? [] : ['external_ci' => $external];
     }
 
     /**

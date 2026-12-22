@@ -289,6 +289,35 @@ final class ProjectPlanningRecommendationsTest extends TestCase
         }
     }
 
+    public function testEnterTellsThePlannerWhichChecksExternalCiRuns(): void
+    {
+        $root = $this->project('{"contract":{"validation":{"external_ci":{"composer ci":"composer.json","make all":"missing.yml"}}}}');
+        try {
+            [, $stdout] = $this->cli($root, ['enter', 'PLAN-1', '--format=json']);
+            $data = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame([['command' => 'composer ci', 'ci_file' => 'composer.json']], $data['references']['external_ci']['checks']);
+            self::assertStringContainsString('Leave them out of --validation', $data['references']['external_ci']['instruction']);
+            self::assertStringContainsString('missing.yml', array_column($data['warnings'], 'message', 'code')['enter.external_ci_invalid']);
+
+            [, $text] = $this->cli($root, ['enter', 'PLAN-1']);
+            self::assertStringContainsString("\nChecks the project leaves to external CI:\n  - composer ci (composer.json)\n  The project's external CI runs these checks", $text);
+            self::assertStringNotContainsString('[WARN] [WARN]', $text);
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
+    public function testEnterNamesNoExternalCiWithoutTheSetting(): void
+    {
+        $root = $this->project('{}');
+        try {
+            [, $stdout] = $this->cli($root, ['enter', 'PLAN-1', '--format=json']);
+            self::assertArrayNotHasKey('external_ci', json_decode($stdout, true, 512, JSON_THROW_ON_ERROR)['references']);
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
     /** A committed one-class PHP project with this init.json. */
     private function project(string $config): string
     {

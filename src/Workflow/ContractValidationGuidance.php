@@ -15,7 +15,8 @@ use voku\AgentLoop\PathResolver;
  * Findings are deterministic facts, never authority: nothing is executed, refused or approved because of them,
  * and the Contract keeps its exact commands. They are:
  *
- * - `declared_check_missing`: a `contract.validation.checks` command is not one of the Contract's commands;
+ * - `declared_check_missing`: a `contract.validation.checks` command is neither one of the Contract's commands nor left
+ *   to external CI (`contract.validation.external_ci`, #1974);
  * - `preparation_missing`: an entry runs an executable from a Git-ignored path (such as `vendor/bin/…`)
  *   while no declared `contract.validation.prepare` command comes before it. A Run that validates a
  *   tracked-files export has no ignored files, so that entry would exit 127 there;
@@ -36,6 +37,9 @@ final readonly class ContractValidationGuidance
     public const string DECLARED_CHECK_MISSING = 'declared_check_missing';
     public const string PREPARATION_MISSING = 'preparation_missing';
     public const string NOT_RUNNABLE = 'not_runnable';
+
+    /** The label every surface prints before externalCiEntries(). */
+    public const string EXTERNAL_CI_LABEL = 'Left to external CI, not verified by agent-loop';
 
     /** Shell builtins and keywords that may start a validation entry; they are never looked up on PATH. */
     private const array SHELL_WORDS = [
@@ -64,13 +68,16 @@ final readonly class ContractValidationGuidance
      */
     public function evaluate(array $validation, ?string $baseCommit): array
     {
-        $declared = (new InitContractSettings($this->rootPath))->committedValidation($baseCommit);
+        $settings = new InitContractSettings($this->rootPath);
+        $declared = $settings->committedValidation($baseCommit);
+        $external = $settings->committedExternalChecks($baseCommit);
+        $externalCommands = array_map(self::comparable(...), array_column($external['checks'], 'command'));
         $commands = array_map(trim(...), $validation);
         $comparable = array_map(self::comparable(...), $commands);
         $prepare = array_map(self::comparable(...), $declared['prepare']);
         $findings = [];
         foreach ($declared['checks'] as $check) {
-            if (!in_array(self::comparable($check), $comparable, true)) {
+            if (!in_array(self::comparable($check), [...$comparable, ...$externalCommands], true)) {
                 $findings[] = ['code' => self::DECLARED_CHECK_MISSING, 'entry' => null, 'command' => $check, 'executable' => null];
             }
         }
@@ -91,9 +98,47 @@ final readonly class ContractValidationGuidance
             'base_commit' => $baseCommit,
             'prepare' => $declared['prepare'],
             'checks' => $declared['checks'],
-            'warnings' => $declared['warnings'],
+            'warnings' => [...$declared['warnings'], ...$external['warnings']],
             'findings' => $findings,
         ];
+    }
+
+    /**
+     * The checks this Contract leaves to the project's external CI (#1974): declared in `contract.validation.external_ci`
+     * at its base commit and run by neither of its command lists. A command the Contract lists stays a Loop check.
+     *
+     * @return list<array{command: string, ci_file: string, verified_by_loop: false}>
+     */
+    public function leftToExternalCi(TaskContract $contract): array
+    {
+        $own = array_map(self::comparable(...), [...$contract->validation, ...$contract->preReviewValidation]);
+        $left = [];
+        foreach ((new InitContractSettings($this->rootPath))->committedExternalChecks($contract->baseCommit)['checks'] as $check) {
+            if (!in_array(self::comparable($check['command']), $own, true)) {
+                $left[] = [...$check, 'verified_by_loop' => false];
+            }
+        }
+
+        return $left;
+    }
+
+    /**
+     * One `command (CI file)` text per check, from a report, summary or card subject; [] when it carries none.
+     *
+     * @param array<array-key, mixed> $source
+     *
+     * @return list<string>
+     */
+    public static function externalCiEntries(array $source): array
+    {
+        $entries = [];
+        foreach (is_array($source['external_ci'] ?? null) ? $source['external_ci'] : [] as $check) {
+            if (is_array($check) && is_string($check['command'] ?? null) && is_string($check['ci_file'] ?? null)) {
+                $entries[] = $check['command'] . ' (' . $check['ci_file'] . ')';
+            }
+        }
+
+        return $entries;
     }
 
     /**

@@ -221,6 +221,33 @@ Without the key, nothing changes: no Contract gets a pre-review list unless it d
 - **Fails closed.** A declaration that is not valid in itself (an unknown key, another provider, a workflow outside `.github/workflows/`, an empty event, job or step list) refuses `enter` with `REMOTE_ACCEPTANCE_CONFIG` before any execution plan is written, and the card shows the error as `remote_acceptance_error` in its subject. A committed `init.json` at the base that is not a JSON object (or whose `contract` or `contract.validation` is not one) is not taken for an unconfigured project: `verify` runs locally, and the card names the problem as `remote_acceptance_error`.
 - **What it changes.** `pipeline run` and `pipeline submit --auto-verify` stop at `verify` with host work to publish the candidate and attach the run; `commit_authority` becomes `publish_candidate_only`. `pipeline remote-validation <task-id> --run <url>` then needs no `--by`. `pipeline run <task-id> --local-verify` runs the list locally instead. The evidence rule and the full flow are in [Remote acceptance](../workflow/lifecycle.md#remote-acceptance).
 
+## External CI
+
+`contract.validation.external_ci` leaves a check to the project's external CI, and the task does not wait for it (#1974). It maps the check to the CI file that runs it:
+
+```json
+{
+  "contract": {
+    "validation": {
+      "checks": ["composer test:focused"],
+      "external_ci": {"composer ci": ".github/workflows/ci.yml"}
+    }
+  }
+}
+```
+
+- **The task finishes without it.** A Contract that does not list the check completes after its own validation and required reviews. Loop does not run the check, ask for a commit, push or pull request, contact the CI provider or wait. It needs no `gh`.
+- **A listed check still blocks.** A command in the Contract's validation is an ordinary Loop check, also when it is declared here. Loop runs it, or takes the trusted CI run when [remote acceptance](#remote-acceptance) covers it.
+- **The result says what Loop did not verify.** The approval card, the `finish` result, `workflow report` and the review page name each such check with its CI file as left to external CI and not verified by agent-loop (JSON: `external_ci`, each entry with `verified_by_loop: false`). It is never counted among the declared, passed or reused commands.
+- **Read at the Contract base only.** Loop reads the setting from `.agent-loop/init.json` as committed at the base commit. The CI file must be a tracked file there, relative to the project root; any CI provider works, because Loop does not read the file. An invalid value or a missing file is a warning, and that check does not count as left to external CI.
+- **Merging and releasing stay your rules.** A later red CI run does not reopen the finished task: fixing it is new work. Keep CI required for merges and releases.
+
+| | Loop runs the check | `remote_acceptance` | `external_ci` |
+| --- | --- | --- | --- |
+| Who runs it | the host | trusted GitHub Actions | any CI |
+| The task waits for it | yes | yes | no |
+| Loop verified it | yes | yes, on the exact candidate | no |
+
 ## Isolated Run workspace
 
 `init recommend` never proposes `contract.workspace`. A maintainer may set it to `isolated` (#1724) so that each Run works in its own worktree instead of the owner checkout:
