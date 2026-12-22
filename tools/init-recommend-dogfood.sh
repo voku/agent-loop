@@ -45,7 +45,7 @@ cat > "$work/phpstan/.php-cs-fixer.dist.php" <<'PHP'
 file_put_contents(__DIR__ . '/EXECUTED_UNEXPECTEDLY', 'bad');
 return [];
 PHP
-(cd "$work/phpstan" && php "$root/bin/agent-loop" init recommend --format=json > "$evidence/phpstan.json")
+(cd "$work/phpstan" && php "$root/bin/agent-loop" setup recommend --format=json > "$evidence/phpstan.json")
 jq -e '
   .schema_version == 1
   and .map.paths == ["src","tests"]
@@ -61,16 +61,16 @@ jq -e '
 test ! -e "$work/phpstan/EXECUTED_UNEXPECTEDLY"
 
 # Real CLI: accepted single-field mutation only after a reviewed evidence SHA.
-(cd "$work/phpstan" && php "$root/bin/agent-loop" init plan --format=json --language=fr-FR) > "$evidence/approved-language-plan.json"
+(cd "$work/phpstan" && php "$root/bin/agent-loop" setup plan --format=json --language=fr-FR) > "$evidence/approved-language-plan.json"
 review_sha="$(jq -er '.evidence_sha256' "$evidence/approved-language-plan.json")"
 cp "$work/phpstan/.agent-loop/init.json" "$evidence/original-language-config.json"
 (
   cd "$work/phpstan"
-  php "$root/bin/agent-loop" init apply --language=fr-FR --evidence-sha256="$review_sha" --accept=prompting.language --dry-run > "$evidence/language-dry-run.json"
+  php "$root/bin/agent-loop" setup apply --language=fr-FR --evidence-sha256="$review_sha" --accept=prompting.language --dry-run > "$evidence/language-dry-run.json"
   cmp .agent-loop/init.json "$evidence/original-language-config.json"
-  php "$root/bin/agent-loop" init apply --language=fr-FR --evidence-sha256="$review_sha" --accept=prompting.language --yes > "$evidence/language-applied.json"
+  php "$root/bin/agent-loop" setup apply --language=fr-FR --evidence-sha256="$review_sha" --accept=prompting.language --yes > "$evidence/language-applied.json"
   jq -e '.prompting.language == "fr-fr"' .agent-loop/init.json >/dev/null
-  if php "$root/bin/agent-loop" init apply --language=de-DE --evidence-sha256="$review_sha" --accept=prompting.language --yes > "$evidence/stale-stdout.txt" 2> "$evidence/stale-stderr.txt"; then
+  if php "$root/bin/agent-loop" setup apply --language=de-DE --evidence-sha256="$review_sha" --accept=prompting.language --yes > "$evidence/stale-stdout.txt" 2> "$evidence/stale-stderr.txt"; then
     echo 'FAIL: stale reviewed evidence was accepted' >&2
     exit 1
   fi
@@ -82,12 +82,12 @@ test ! -e "$work/phpstan/EXECUTED_UNEXPECTEDLY"
 
 # Install the *real* Slop Scan tooling in the disposable consumer using the
 # existing owner command, then run the installed scanner. Composer is an
-# explicit CI opt-in, never an implicit action of init recommend.
+# explicit CI opt-in, never an implicit action of setup recommend.
 (
   cd "$work/phpstan"
-  php "$root/bin/agent-loop" init sync-tools --dry-run > "$evidence/install-preview.txt"
+  php "$root/bin/agent-loop" setup sync-tools --dry-run > "$evidence/install-preview.txt"
   test ! -e tools/slop-scan/composer.json
-  php "$root/bin/agent-loop" init sync-tools > "$evidence/install-tools.txt"
+  php "$root/bin/agent-loop" setup sync-tools > "$evidence/install-tools.txt"
   test -f tools/slop-scan/composer.json
   test -f tools/slop-scan/composer.lock
   cmp tools/slop-scan/composer.lock "$root/resources/tools/slop-scan/composer.lock"
@@ -103,7 +103,7 @@ test ! -e "$work/phpstan/EXECUTED_UNEXPECTEDLY"
 mkdir -p "$work/nested/src" "$work/nested/app"
 printf 'parameters:\n  paths:\n    unexpected:\n      - src\n' > "$work/nested/phpstan.neon"
 printf '{"name":"setup/dogfood","autoload":{"psr-4":{"Demo\\\\":"app/"}}}\n' > "$work/nested/composer.json"
-(cd "$work/nested" && php "$root/bin/agent-loop" init recommend --format=json > "$evidence/nested.json")
+(cd "$work/nested" && php "$root/bin/agent-loop" setup recommend --format=json > "$evidence/nested.json")
 jq -e '.map.paths == ["app"] and .map.source == "composer.json"' "$evidence/nested.json" >/dev/null
 
 # B2. A development-only PHP library with nonconventional scope must not be invisible.
@@ -116,8 +116,8 @@ cat > "$work/dev-only/.php-cs-fixer.dist.php" <<'PHP'
 <?php file_put_contents(__DIR__ . '/EXECUTED_UNEXPECTEDLY', 'bad'); return [];
 PHP
 sha256sum "$work/dev-only/composer.json" "$work/dev-only/.php-cs-fixer.dist.php" > "$evidence/dev-only-input-sha256-before.txt"
-(cd "$work/dev-only" && php "$root/bin/agent-loop" init recommend --format=json) > "$evidence/dev-only-recommend.json"
-(cd "$work/dev-only" && php "$root/bin/agent-loop" init plan --format=json) > "$evidence/dev-only-plan.json"
+(cd "$work/dev-only" && php "$root/bin/agent-loop" setup recommend --format=json) > "$evidence/dev-only-recommend.json"
+(cd "$work/dev-only" && php "$root/bin/agent-loop" setup plan --format=json) > "$evidence/dev-only-plan.json"
 jq -e '
   .schema_version == 1
   and .map.paths == ["spec"]
@@ -151,8 +151,8 @@ mkdir -p "$work/fixer-only"
 cat > "$work/fixer-only/.php-cs-fixer.php" <<'PHP'
 <?php file_put_contents(__DIR__ . '/EXECUTED_UNEXPECTEDLY', 'bad'); return [];
 PHP
-(cd "$work/fixer-only" && php "$root/bin/agent-loop" init recommend --format=json) > "$evidence/fixer-only-recommend.json"
-(cd "$work/fixer-only" && php "$root/bin/agent-loop" init plan --format=json) > "$evidence/fixer-only-plan.json"
+(cd "$work/fixer-only" && php "$root/bin/agent-loop" setup recommend --format=json) > "$evidence/fixer-only-recommend.json"
+(cd "$work/fixer-only" && php "$root/bin/agent-loop" setup plan --format=json) > "$evidence/fixer-only-plan.json"
 jq -e '
   .sources.php_cs_fixer == ".php-cs-fixer.php"
   and .sources.phpstan == null
@@ -175,8 +175,8 @@ test ! -e "$work/fixer-only/.agent-loop"
 
 # B4. An empty repository produces evidence, not guessed PHP setup actions.
 mkdir -p "$work/empty-project"
-(cd "$work/empty-project" && php "$root/bin/agent-loop" init recommend --format=json) > "$evidence/empty-recommend.json"
-(cd "$work/empty-project" && php "$root/bin/agent-loop" init plan --format=json) > "$evidence/empty-plan.json"
+(cd "$work/empty-project" && php "$root/bin/agent-loop" setup recommend --format=json) > "$evidence/empty-recommend.json"
+(cd "$work/empty-project" && php "$root/bin/agent-loop" setup plan --format=json) > "$evidence/empty-plan.json"
 jq -e '
   (.sources | all(.[]; . == null))
   and .map.paths == []
@@ -199,8 +199,8 @@ cat > "$work/slop-policy/slop-scan.config.json" <<'JSON'
 {"ignores":["**/vendor/**"],"scan":{"pathFilters":["src/**","tests/**"]},"rules":{"php.magic-numbers":{"enabled":false}},"overrides":[{"path":"tests/**","rules":{"php.magic-numbers":{"enabled":true}}}],"ignoreErrors":[{"ruleId":"php.magic-numbers","path":"tests/Example.php","count":1}]}
 JSON
 sha256sum "$work/slop-policy/slop-scan.config.json" > "$evidence/slop-policy-before.sha256"
-(cd "$work/slop-policy" && php "$root/bin/agent-loop" init recommend --format=json) > "$evidence/slop-policy-recommend.json"
-(cd "$work/slop-policy" && php "$root/bin/agent-loop" init plan --format=json) > "$evidence/slop-policy-plan.json"
+(cd "$work/slop-policy" && php "$root/bin/agent-loop" setup recommend --format=json) > "$evidence/slop-policy-recommend.json"
+(cd "$work/slop-policy" && php "$root/bin/agent-loop" setup plan --format=json) > "$evidence/slop-policy-plan.json"
 jq -e '
   .sources.slop == "slop-scan.config.json"
   and .slop_policy.source == "slop-scan.config.json"
@@ -231,8 +231,8 @@ cat > "$work/slop-json-shapes/slop-scan.config.json" <<'JSON'
 {"ignores":{},"scan":[],"rules":[],"overrides":[[]],"ignoreErrors":[[]]}
 JSON
 sha256sum "$work/slop-json-shapes/slop-scan.config.json" > "$evidence/slop-json-shapes-before.sha256"
-(cd "$work/slop-json-shapes" && php "$root/bin/agent-loop" init recommend --format=json) > "$evidence/slop-json-shapes-recommend.json"
-(cd "$work/slop-json-shapes" && php "$root/bin/agent-loop" init plan --format=json) > "$evidence/slop-json-shapes-plan.json"
+(cd "$work/slop-json-shapes" && php "$root/bin/agent-loop" setup recommend --format=json) > "$evidence/slop-json-shapes-recommend.json"
+(cd "$work/slop-json-shapes" && php "$root/bin/agent-loop" setup plan --format=json) > "$evidence/slop-json-shapes-plan.json"
 jq -e '
   .slop_policy.source == "slop-scan.config.json"
   and .exclusions.slop == []
@@ -258,7 +258,7 @@ test ! -e "$work/slop-json-shapes/.agent-loop"
 printf 'parameters:\n  paths:\n    - .\n' > "$work/outside.neon"
 mkdir -p "$work/escape"
 ln -s "$work/outside.neon" "$work/escape/phpstan.neon"
-if (cd "$work/escape" && php "$root/bin/agent-loop" init recommend --format=json > "$evidence/symlink-stdout.txt" 2> "$evidence/symlink-stderr.txt"); then
+if (cd "$work/escape" && php "$root/bin/agent-loop" setup recommend --format=json > "$evidence/symlink-stdout.txt" 2> "$evidence/symlink-stderr.txt"); then
   echo 'FAIL: external symlink was accepted' >&2
   exit 1
 fi
@@ -266,7 +266,7 @@ grep -q 'Symlinked project config' "$evidence/symlink-stderr.txt"
 test ! -s "$evidence/symlink-stdout.txt"
 
 # D. Real repository: assess the configs under review.
-(cd "$root" && php bin/agent-loop init recommend --format=json > "$evidence/self.json")
+(cd "$root" && php bin/agent-loop setup recommend --format=json > "$evidence/self.json")
 jq -e '.schema_version == 1 and (.map.paths | index("src") != null) and .sources.phpstan != null and .sources.slop == "slop-scan.config.json"' "$evidence/self.json" >/dev/null
 
 # E. Real Composer-installed consumer, not merely the source checkout.
@@ -290,16 +290,16 @@ composer update --working-dir="$work/installed" --no-interaction --prefer-dist -
   test -f vendor/voku/agent-loop/resources/tools/slop-scan/composer.json
   test -f vendor/voku/agent-loop/resources/tools/slop-scan/composer.lock
   cmp vendor/voku/agent-loop/src/Init/InitSyncToolsCommand.php "$root/src/Init/InitSyncToolsCommand.php"
-  php vendor/bin/agent-loop init recommend --format=json > "$evidence/installed-consumer-recommend.json"
+  php vendor/bin/agent-loop setup recommend --format=json > "$evidence/installed-consumer-recommend.json"
   cmp vendor/voku/agent-loop/src/Init/InitLanguageConfigWriter.php "$root/src/Init/InitLanguageConfigWriter.php"
   mkdir -p .agent-loop
-  php vendor/bin/agent-loop init plan --format=json --language=de-DE > "$evidence/installed-language-plan.json"
+  php vendor/bin/agent-loop setup plan --format=json --language=de-DE > "$evidence/installed-language-plan.json"
   installed_evidence="$(jq -er '.evidence_sha256' "$evidence/installed-language-plan.json")"
-  php vendor/bin/agent-loop init apply --language=de-DE --evidence-sha256="$installed_evidence" --accept=prompting.language --yes > "$evidence/installed-language-apply.json"
+  php vendor/bin/agent-loop setup apply --language=de-DE --evidence-sha256="$installed_evidence" --accept=prompting.language --yes > "$evidence/installed-language-apply.json"
   jq -e '.version == 1 and .prompting.language == "de-de"' .agent-loop/init.json >/dev/null
-  php vendor/bin/agent-loop init sync-tools --dry-run > "$evidence/installed-consumer-preview.txt"
+  php vendor/bin/agent-loop setup sync-tools --dry-run > "$evidence/installed-consumer-preview.txt"
   test ! -e tools/slop-scan/composer.json
-  php vendor/bin/agent-loop init sync-tools > "$evidence/installed-consumer-tools.txt"
+  php vendor/bin/agent-loop setup sync-tools > "$evidence/installed-consumer-tools.txt"
   test -f tools/slop-scan/composer.json
   cmp tools/slop-scan/composer.json vendor/voku/agent-loop/resources/tools/slop-scan/composer.json
   cmp tools/slop-scan/composer.lock vendor/voku/agent-loop/resources/tools/slop-scan/composer.lock

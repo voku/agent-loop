@@ -88,7 +88,7 @@ jobs:
           (cd "$consumer" && find . -path ./vendor -prune -o -type f -print0 | sort -z | xargs -0 sha256sum) > "$proof/before.sha256"
           (
             cd "$consumer"
-            php vendor/bin/agent-loop init recommend --format=json > "$proof/recommend.json"
+            php vendor/bin/agent-loop setup recommend --format=json > "$proof/recommend.json"
           )
           jq -e '
             .schema_version == 1
@@ -108,7 +108,7 @@ jobs:
           ' "$proof/recommend.json" >/dev/null
           (
             cd "$consumer"
-            php vendor/bin/agent-loop init install-assets --agent=codex --dry-run > "$proof/install-preview.log"
+            php vendor/bin/agent-loop setup install-assets --agent=codex --dry-run > "$proof/install-preview.log"
           )
           grep -F 'install agent-loop-php-setup' "$proof/install-preview.log"
           # Exercise the output in the installed PHP consumer without a global CLI.
@@ -123,7 +123,7 @@ jobs:
           diff -u "$proof/before.sha256" "$proof/after-preview.sha256"
           (
             cd "$consumer"
-            php vendor/bin/agent-loop init install-assets --agent=codex > "$proof/install.log"
+            php vendor/bin/agent-loop setup install-assets --agent=codex > "$proof/install.log"
           )
           test -f "$consumer/.codex/skills/agent-loop-php-setup/SKILL.md"
           cmp "$consumer/vendor/voku/agent-loop/resources/skills/agent-loop-php-setup/SKILL.md" "$consumer/.codex/skills/agent-loop-php-setup/SKILL.md"

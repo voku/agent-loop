@@ -10,7 +10,7 @@ use voku\AgentLoop\PackageResources;
 /**
  * The shipped Make include is the host-facing surface for asset installation
  * and reusable lifecycle entrypoints. A host that includes it must never call
- * an `init` subcommand this package does not implement, and must not lose a
+ * a `setup` subcommand this package does not implement, and must not lose a
  * declared target or its host-runner boundary on a refactor.
  *
  * @internal
@@ -31,7 +31,6 @@ final class MakeIncludeContractTest extends TestCase
 
         $expectedTargets = [
             'agent_init_doctor',
-            'agent_init_install_plan',
             'agent_init_status',
             'agent_init_host_status',
             'agent_init_tools',
@@ -40,17 +39,7 @@ final class MakeIncludeContractTest extends TestCase
             'validate_codex_hooks',
             'validate_claude_hooks',
             'validate_agent_assets',
-            'install_codex_skills',
-            'install_claude_skills',
-            'install_copilot_skills',
-            'install_antigravity_skills',
-            'install_cursor_skills',
-            'install_agent_skills',
-            'install_codex_agents',
-            'install_copilot_agents',
-            'install_antigravity_agents',
-            'install_cursor_agents',
-            'install_agent_subagents',
+            'install_client_assets',
             'install_codex_hooks',
             'install_claude_hooks',
             'install_agent_hooks',
@@ -71,7 +60,6 @@ final class MakeIncludeContractTest extends TestCase
             'agent_workflow_manifest',
             'agent_workflow_context',
             'agent_workflow_report',
-            'agent_workflow_transparency',
             'agent_workflow_review',
             'agent_workflow_reflect',
             'agent_workflow_handoff',
@@ -85,9 +73,9 @@ final class MakeIncludeContractTest extends TestCase
         }
     }
 
-    public function testEveryInvokedInitSubcommandExists(): void
+    public function testEveryInvokedSetupSubcommandExists(): void
     {
-        $implemented = $this->implementedInitSubcommands();
+        $implemented = $this->implementedSetupSubcommands();
         self::assertNotSame([], $implemented);
 
         $invoked = [];
@@ -99,7 +87,7 @@ final class MakeIncludeContractTest extends TestCase
 
         self::assertNotSame([], $invoked);
         foreach ($invoked as $subcommand) {
-            self::assertContains($subcommand, $implemented, 'Make include calls unknown init subcommand: ' . $subcommand);
+            self::assertContains($subcommand, $implemented, 'Make include calls unknown setup subcommand: ' . $subcommand);
         }
     }
 
@@ -137,7 +125,6 @@ final class MakeIncludeContractTest extends TestCase
             'agent_workflow_manifest',
             'agent_workflow_context',
             'agent_workflow_report',
-            'agent_workflow_transparency',
             'agent_workflow_review',
             'agent_workflow_reflect',
             'agent_workflow_handoff',
@@ -182,6 +169,19 @@ MAKE;
             self::assertStringContainsString('target=agent_workflow_enter', $result['stdout']);
         } finally {
             unlink($makefile);
+        }
+    }
+
+    public function testClientAssetsAreInstalledForEveryClientOrForTheNamedOne(): void
+    {
+        foreach ([[[], 'all'], [['AGENT=codex'], 'codex']] as [$arguments, $agent]) {
+            $result = $this->runProcess(['make', '--no-print-directory', '--dry-run', '--file', self::INCLUDE_PATH, 'install_client_assets', ...$arguments]);
+
+            self::assertSame(0, $result['exit'], $result['stderr']);
+            self::assertSame(
+                'vendor/bin/agent-loop setup install-assets --agent=' . $agent . ' --skip-git-config --config ".agent-loop/init.json" --force' . "\n",
+                $result['stdout'],
+            );
         }
     }
 
@@ -330,7 +330,7 @@ MAKE;
     /**
      * @return list<string>
      */
-    private function implementedInitSubcommands(): array
+    private function implementedSetupSubcommands(): array
     {
         $cli = file_get_contents(__DIR__ . '/../src/Init/InitCli.php');
         self::assertIsString($cli);

@@ -18,9 +18,9 @@ Add `map.languages` to `.agent-loop/init.json`:
 - The default is `["php"]`. A project that does not declare the setting behaves exactly as before.
 - Use `["php", "typescript"]` for a mixed project.
 - The allowed values are agent-map's languages. `typescript` covers `.ts .tsx .mts .cts .js .jsx .mjs .cjs`; `.d.ts` files are never indexed.
-- An unknown value, an empty list or a non-list is refused: `init status` shows the warning, and `enter`, Run preparation and `map build` stop with the reason instead of indexing the default.
+- An unknown value, an empty list or a non-list is refused: `setup status` shows the warning, and `enter`, Run preparation and `map build` stop with the reason instead of indexing the default.
 
-`agent-loop init recommend --format=json` proposes the setting (`map.init_config`), the map paths and the `package.json` validation scripts for a Node project; see [Project-aware init recommendations](project-aware-init.md). It never writes the setting. Add it by hand after review.
+`agent-loop setup recommend --format=json` proposes the setting (`map.init_config`), the map paths and the `package.json` validation scripts for a Node project; see [Project-aware setup recommendations](project-aware-init.md). It never writes the setting. Add it by hand after review.
 
 ## Persist the map scope
 
@@ -36,7 +36,7 @@ Add the project-relative directories that should be indexed to the same `map` ob
 }
 ```
 
-`map.paths` must be a non-empty list of existing directories inside the checkout. Absolute paths, traversal, missing directories, symlinks that resolve outside the project, and scopes under Agent Map's default-excluded `vendor`, `.git`, `node_modules` and `var/cache` subtrees are refused. With no setting, map commands keep agent-map's existing default. A regular `agent-loop map build` uses the configured paths unless that invocation supplies `--paths` explicitly. The setup wizard and `init recommend` expose a reviewable fragment; neither writes `.agent-loop/init.json`.
+`map.paths` must be a non-empty list of existing directories inside the checkout. Absolute paths, traversal, missing directories, symlinks that resolve outside the project, and scopes under Agent Map's default-excluded `vendor`, `.git`, `node_modules` and `var/cache` subtrees are refused. With no setting, map commands keep agent-map's existing default. A regular `agent-loop map build` uses the configured paths unless that invocation supplies `--paths` explicitly. The setup wizard and `setup recommend` expose a reviewable fragment; neither writes `.agent-loop/init.json`.
 
 ## Select the PHPStan configuration
 

@@ -23,10 +23,12 @@ file_put_contents($skillRoot . '/SKILL.md', "# Managed drift fixture\n");
 try {
     runFixtureCommand($root, [
         'vendor/bin/agent-loop',
-        'init',
-        'sync-skills',
+        'setup',
+        'install-assets',
         '--agent=codex',
-        '--skills-root=managed-skills',
+        '--no-package-skills',
+        '--extra-skills-root=managed-skills',
+        '--skip-git-config',
         '--force',
     ]);
 
@@ -41,7 +43,7 @@ try {
         json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n",
     );
 
-    $statusCommand = ['vendor/bin/agent-loop', 'init', 'status', '--skills-root=managed-skills'];
+    $statusCommand = ['vendor/bin/agent-loop', 'setup', 'status', '--skills-root=managed-skills'];
     $mismatch = runFixtureCommand($root, $statusCommand);
     $incompatible = '[WARN] codex skills: incompatible with installed runtime capabilities: demo-skill';
     if (!str_contains($mismatch, $incompatible)) {
@@ -51,10 +53,12 @@ try {
 
     runFixtureCommand($root, [
         'vendor/bin/agent-loop',
-        'init',
-        'sync-skills',
+        'setup',
+        'install-assets',
         '--agent=codex',
-        '--skills-root=managed-skills',
+        '--no-package-skills',
+        '--extra-skills-root=managed-skills',
+        '--skip-git-config',
         '--force',
     ]);
     $repaired = runFixtureCommand($root, $statusCommand);

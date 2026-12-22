@@ -6,7 +6,6 @@ namespace voku\AgentLoop\Init;
 
 use InvalidArgumentException;
 use RuntimeException;
-use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\PackageResources;
 
 /**
@@ -26,30 +25,15 @@ final readonly class InitSyncInstructionsCommand
     {
     }
 
-    /** @param list<string> $tokens */
-    public function run(array $tokens): int
+    public function sync(InitAgent $agent, bool $dryRun): int
     {
-        $argumentError = $this->validateTokens($tokens);
-        if ($argumentError !== null) {
-            fwrite(\STDERR, $argumentError . "\n");
-
-            return 1;
-        }
-
         try {
-            $agent = InitAgent::parse(OptionTokens::value($tokens, 'agent'), InitAgent::canonicalNames(), true);
             $router = $this->routerSource();
-        } catch (InvalidArgumentException|RuntimeException $exception) {
+        } catch (RuntimeException $exception) {
             fwrite(\STDERR, $exception->getMessage() . "\n");
 
             return 1;
         }
-
-        foreach ($agent->messages() as $message) {
-            echo $message . "\n";
-        }
-
-        $dryRun = in_array('--dry-run', $tokens, true);
 
         try {
             $this->syncManagedFile('AGENTS.md', $router, $dryRun);
@@ -71,7 +55,7 @@ final readonly class InitSyncInstructionsCommand
     }
 
     /**
-     * Read-only counterpart to run(): true means rerunning sync-instructions for
+     * Read-only counterpart to sync(): true means another `setup install-assets` for
      * this host would leave every host-visible instruction file unchanged.
      *
      * Invalid host names, unreadable sources, and malformed managed markers are
@@ -163,7 +147,7 @@ final readonly class InitSyncInstructionsCommand
     {
         // A link to the router already resolves to the router's own content, so
         // there is nothing to repair. Reporting it as stale would make
-        // `init host-status` demand the same destructive write forever.
+        // `setup host-status` demand the same destructive write forever.
         if ($this->resolvesToRouter($relativePath)) {
             return true;
         }
@@ -260,34 +244,5 @@ final readonly class InitSyncInstructionsCommand
     private function hasManagedMarker(string $content): bool
     {
         return str_contains($content, self::BEGIN_MARKER) || str_contains($content, self::END_MARKER);
-    }
-
-    /** @param list<string> $tokens */
-    private function validateTokens(array $tokens): ?string
-    {
-        $count = count($tokens);
-        for ($index = 0; $index < $count; ++$index) {
-            $token = $tokens[$index];
-            if ($token === '--dry-run') {
-                continue;
-            }
-
-            if ($token === '--agent') {
-                $candidate = $tokens[$index + 1] ?? null;
-                if (!is_string($candidate) || str_starts_with($candidate, '--')) {
-                    return 'Missing value for setup sync-instructions option: --agent';
-                }
-                ++$index;
-                continue;
-            }
-
-            if (str_starts_with($token, '--agent=') && substr($token, strlen('--agent=')) !== '') {
-                continue;
-            }
-
-            return 'Unknown setup sync-instructions argument: ' . $token;
-        }
-
-        return null;
     }
 }

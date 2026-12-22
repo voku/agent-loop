@@ -15,8 +15,6 @@ use voku\AgentLoop\Init\InitHostStatusCommand;
 use voku\AgentLoop\Init\InitInstallAssetsCommand;
 use voku\AgentLoop\Init\InitStatusCommand;
 use voku\AgentLoop\Init\InitSyncManifest;
-use voku\AgentLoop\Init\InitSyncSkillsCommand;
-use voku\AgentLoop\Init\InitSyncSubagentsCommand;
 use voku\AgentLoop\Init\ManagedAssetDriftProjection;
 use voku\AgentLoop\Init\ManagedAssetDriftProjector;
 use voku\AgentLoop\Init\ManagedAssetKind;
@@ -27,10 +25,8 @@ use voku\AgentLoop\Init\RepositorySetupService;
 /**
  * One resolved init config yields one owner-computed desired managed asset set.
  *
- * install-assets materializes all of it. Default-mode sync materializes only the
- * configured project root, but never prunes or unrecords an entry that stays
- * desired. Explicit roots stay root-exact. status, doctor and host-status read
- * the same set.
+ * install-assets materializes all of it and prunes only what is no longer desired.
+ * status, doctor and host-status read the same set.
  *
  * @internal
  */
@@ -110,14 +106,11 @@ final class ManagedAssetDesiredSetParityTest extends TestCase
         }
     }
 
-    public function testDefaultModeSyncKeepsPackageCopiesInstalledForTheSameConfig(): void
+    public function testARepeatedInstallKeepsPackageAndProjectCopiesForTheSameConfig(): void
     {
         $this->installAssets();
 
-        $skills = $this->execute(new InitSyncSkillsCommand($this->root), ['--agent=claude']);
-        $subagents = $this->execute(new InitSyncSubagentsCommand($this->root), ['--agent=claude']);
-
-        self::assertStringNotContainsString('removed stale', $skills . $subagents);
+        self::assertStringNotContainsString('removed stale', $this->installAssets());
         self::assertFileExists($this->root . '/.claude/skills/agent-loop-workflow/SKILL.md');
         self::assertFileExists($this->root . '/.claude/skills/repository-skill/SKILL.md');
         self::assertFileExists($this->root . '/.claude/agents/agent-loop-investigator.md');
@@ -134,19 +127,10 @@ final class ManagedAssetDesiredSetParityTest extends TestCase
         self::assertStringNotContainsString('[WARN] claude skills: locally modified', $status);
     }
 
-    public function testDefaultModeSyncDoesNotRestoreAMissingPackageCopyAndDiagnosticsKeepReportingIt(): void
+    public function testAMissingPackageCopyIsReportedUntilTheNextInstallRestoresIt(): void
     {
         $this->installAssets();
         $this->removeDirectory($this->root . '/.claude/skills/agent-loop-workflow');
-
-        $sync = $this->execute(new InitSyncSkillsCommand($this->root), ['--agent=claude']);
-
-        self::assertStringNotContainsString('removed stale', $sync);
-        self::assertDirectoryDoesNotExist($this->root . '/.claude/skills/agent-loop-workflow');
-        self::assertTrue(
-            InitSyncManifest::load($this->root . '/.claude/skills', 'skills', 'claude')->isManaged('agent-loop-workflow'),
-            'A retained entry must keep its manifest record even when its copy is missing.',
-        );
 
         $status = $this->execute(new InitStatusCommand($this->root), []);
         self::assertMatchesRegularExpression('/\[WARN\] claude skills: locally modified: [^\n]*agent-loop-workflow/', $status);
@@ -156,18 +140,21 @@ final class ManagedAssetDesiredSetParityTest extends TestCase
         $hostStatus = $this->hostStatus();
         self::assertSame('missing', $hostStatus['integration']['skills'] ?? null);
         self::assertSame('vendor/bin/agent-loop setup install-assets --agent=claude', $hostStatus['next_action']);
+
+        $this->installAssets();
+        self::assertFileExists($this->root . '/.claude/skills/agent-loop-workflow/SKILL.md');
+        self::assertSame([], $this->claudeSkillDrift()->locallyModified);
     }
 
-    public function testDisablingPackageAssetsLetsDefaultModeSyncPruneTheirCopies(): void
+    public function testDisablingPackageAssetsPrunesTheirCopiesOnTheNextInstall(): void
     {
         $this->installAssets();
         $this->writeConfig(['package_skills' => false, 'package_subagents' => false]);
 
-        $skills = $this->execute(new InitSyncSkillsCommand($this->root), ['--agent=claude']);
-        $subagents = $this->execute(new InitSyncSubagentsCommand($this->root), ['--agent=claude']);
+        $output = $this->installAssets();
 
-        self::assertStringContainsString('removed stale', $skills);
-        self::assertStringContainsString('removed stale', $subagents);
+        self::assertStringContainsString('[OK] sync skills: removed stale', $output);
+        self::assertStringContainsString('[OK] sync subagents: removed stale', $output);
         self::assertDirectoryDoesNotExist($this->root . '/.claude/skills/agent-loop-workflow');
         self::assertFileDoesNotExist($this->root . '/.claude/agents/agent-loop-investigator.md');
         self::assertSame(
@@ -202,7 +189,6 @@ final class ManagedAssetDesiredSetParityTest extends TestCase
         self::assertSame(['repository-skill'], $plannedSkills);
 
         $this->installAssets();
-        $this->execute(new InitSyncSkillsCommand($this->root), ['--agent=claude']);
 
         self::assertDirectoryDoesNotExist($this->root . '/.claude/skills/agent-loop-workflow');
         self::assertFileDoesNotExist($this->root . '/.claude/agents/agent-loop-investigator.md');
@@ -236,10 +222,7 @@ final class ManagedAssetDesiredSetParityTest extends TestCase
         self::assertFileExists($this->root . '/.claude/skills/external-a/SKILL.md');
         self::assertFileExists($this->root . '/.claude/skills/external-b/SKILL.md');
 
-        $sync = $this->execute(
-            new InitSyncSkillsCommand($this->root),
-            ['--agent=claude'],
-        );
+        $sync = $this->installAssets();
         self::assertStringNotContainsString('removed stale', $sync);
         self::assertFileExists($this->root . '/.claude/skills/external-a/SKILL.md');
         self::assertFileExists($this->root . '/.claude/skills/external-b/SKILL.md');
@@ -249,10 +232,7 @@ final class ManagedAssetDesiredSetParityTest extends TestCase
         self::assertSame('ready', $this->hostStatus()['integration']['skills'] ?? null);
 
         $this->writeConfig([]);
-        $sync = $this->execute(
-            new InitSyncSkillsCommand($this->root),
-            ['--agent=claude'],
-        );
+        $sync = $this->installAssets();
 
         self::assertStringContainsString('removed stale', $sync);
         self::assertDirectoryDoesNotExist($this->root . '/.claude/skills/external-a');
@@ -318,41 +298,21 @@ final class ManagedAssetDesiredSetParityTest extends TestCase
         self::assertDirectoryDoesNotExist($this->root . '/.claude/skills');
     }
 
-    public function testExplicitRootSyncIgnoresConfiguredExtraRootAvailability(): void
+    /** The state `sync-skills` alone used to serve: a project that switched both package sets off and has no roles. */
+    public function testASwitchedOffSetWithoutAnOwnRootStillInstallsTheOtherKind(): void
     {
-        $this->writeConfig([
-            'extra_skills_roots' => ['missing-team-skills'],
-        ]);
+        $this->installAssets();
+        $this->removeDirectory($this->root . '/custom-subagents');
+        $this->writeConfig(['package_skills' => false, 'package_subagents' => false]);
 
-        $skills = $this->execute(
-            new InitSyncSkillsCommand($this->root),
-            ['--agent=claude', '--skills-root=custom-skills'],
-        );
+        $output = $this->installAssets();
 
-        self::assertStringContainsString('from 1 source root(s)', $skills);
+        self::assertStringContainsString('[WARN] sync subagents: no subagents found under custom-subagents', $output);
         self::assertFileExists($this->root . '/.claude/skills/repository-skill/SKILL.md');
-        self::assertDirectoryDoesNotExist($this->root . '/.claude/skills/agent-loop-workflow');
+        self::assertSame([], InitSyncManifest::load($this->root . '/.claude/agents', 'subagents', 'claude')->managedEntries());
     }
 
-    public function testExplicitRootsStayRootExactAndGainNoPackageEntries(): void
-    {
-        $skills = $this->execute(new InitSyncSkillsCommand($this->root), ['--agent=claude', '--skills-root=custom-skills']);
-        $subagents = $this->execute(new InitSyncSubagentsCommand($this->root), ['--agent=claude', '--subagents-root=custom-subagents']);
-
-        self::assertStringContainsString('from 1 source root(s)', $skills);
-        self::assertStringContainsString('synced 1 subagent file(s)', $subagents);
-        self::assertSame(
-            ['repository-skill'],
-            InitSyncManifest::load($this->root . '/.claude/skills', 'skills', 'claude')->managedEntries(),
-        );
-        self::assertSame(
-            ['repository-agent.md'],
-            InitSyncManifest::load($this->root . '/.claude/agents', 'subagents', 'claude')->managedEntries(),
-        );
-        self::assertDirectoryDoesNotExist($this->root . '/.claude/skills/agent-loop-workflow');
-    }
-
-    public function testStatusDoctorHostStatusAndSyncShareOneDesiredSet(): void
+    public function testStatusDoctorHostStatusAndInstallShareOneDesiredSet(): void
     {
         $paths = $this->configuredPaths();
         $desired = array_keys((new ManagedSkillSourceResolver($this->root))->resolve($paths));
@@ -363,7 +323,7 @@ final class ManagedAssetDesiredSetParityTest extends TestCase
         $manifestRoot = $this->root . '/.claude/skills';
         self::assertEquals($desired, InitSyncManifest::load($manifestRoot, 'skills', 'claude')->managedEntries());
 
-        $this->execute(new InitSyncSkillsCommand($this->root), ['--agent=claude']);
+        $this->installAssets();
         self::assertSame($desired, InitSyncManifest::load($manifestRoot, 'skills', 'claude')->managedEntries());
 
         $drift = $this->claudeSkillDrift();
@@ -398,11 +358,13 @@ final class ManagedAssetDesiredSetParityTest extends TestCase
         return AgentAssetSourcePaths::fromConfig($this->root, (new InitConfigLoader($this->root))->load(self::CONFIG));
     }
 
-    private function installAssets(): void
+    private function installAssets(): string
     {
         $output = $this->execute(new InitInstallAssetsCommand($this->root), ['--agent=claude']);
 
         self::assertStringContainsString('[OK] install assets:', $output);
+
+        return $output;
     }
 
     private function claudeSkillDrift(): ManagedAssetDriftProjection
@@ -435,7 +397,7 @@ final class ManagedAssetDesiredSetParityTest extends TestCase
     }
 
     /** @param list<string> $tokens */
-    private function execute(InitInstallAssetsCommand|InitSyncSkillsCommand|InitSyncSubagentsCommand|InitStatusCommand|InitHostStatusCommand $command, array $tokens): string
+    private function execute(InitInstallAssetsCommand|InitStatusCommand|InitHostStatusCommand $command, array $tokens): string
     {
         ob_start();
         try {

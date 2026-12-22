@@ -31,7 +31,7 @@ From the `agent-loop` checkout:
 
 ```sh
 ./docker/agent-loop help
-./docker/agent-loop init host-status --agent=codex --format=json
+./docker/agent-loop setup host-status --agent=codex --format=json
 ./docker/agent-loop enter MY-TASK --format=json
 ```
 
@@ -50,7 +50,7 @@ the project to work on:
 
 ```sh
 cd /path/to/my-project
-AGENT_LOOP_TARGET="$PWD" /path/to/agent-loop/docker/agent-loop init scaffold --prefix=MY --agent=codex
+AGENT_LOOP_TARGET="$PWD" /path/to/agent-loop/docker/agent-loop setup scaffold --prefix=MY --agent=codex
 AGENT_LOOP_TARGET="$PWD" /path/to/agent-loop/docker/agent-loop enter MY-123 --format=json
 ```
 
@@ -131,7 +131,7 @@ to its absolute path and provide the host UID and GID:
 AGENT_LOOP_TARGET=/path/to/my-project \
 AGENT_LOOP_UID="$(id -u)" \
 AGENT_LOOP_GID="$(id -g)" \
-docker compose run --rm --build agent-loop init host-status --agent=codex --format=json
+docker compose run --rm --build agent-loop setup host-status --agent=codex --format=json
 ```
 
 For a custom proxy CA, add `-f compose.proxy-ca.yaml` to the Compose command and

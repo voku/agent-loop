@@ -7,7 +7,7 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
-use voku\AgentLoop\Init\InitSyncSkillsCommand;
+use voku\AgentLoop\Tests\Support\ProjectAssets;
 
 /** @internal */
 final class IsolatedRecallSkillProjectionTest extends TestCase
@@ -58,14 +58,9 @@ MD,
 
     public function testRecallSkillUsesTheSameIsolatedComposerVendorRootAsAgentLoop(): void
     {
-        ob_start();
-        $exit = (new InitSyncSkillsCommand($this->root))->run([
-            '--agent=claude',
-            '--skills-root=recall-skills',
-        ]);
-        $output = (string) ob_get_clean();
+        $installed = ProjectAssets::install($this->root, ['--agent=claude', '--extra-skills-root=recall-skills']);
 
-        self::assertSame(0, $exit, $output);
+        self::assertSame(0, $installed['exit'], $installed['output']);
         $projected = file_get_contents($this->root . '/.claude/skills/agent-recall-consumer/SKILL.md');
         self::assertIsString($projected);
         self::assertStringContainsString('tools/agent-loop/vendor/bin/agent-loop recall compile', $projected);

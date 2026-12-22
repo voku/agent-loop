@@ -122,11 +122,6 @@ final readonly class InitInstallAssetsCommand
             ? []
             : ($agent->isAll() ? ['codex', 'claude'] : [$agent->canonicalName()]);
 
-        if ($skillRoots === []) {
-            fwrite(\STDERR, "No skills roots configured or found.\n");
-
-            return 1;
-        }
         foreach ($skillRoots as $skillRoot) {
             if (!is_dir($skillRoot)) {
                 fwrite(\STDERR, 'Skills root is missing: ' . $skillRoot . "\n");
@@ -139,7 +134,7 @@ final readonly class InitInstallAssetsCommand
                 return 1;
             }
         }
-        if ($installsSubagents && $subagentRoots === []) {
+        if ($installsSubagents && $includePackageSubagents && $subagentRoots === []) {
             fwrite(\STDERR, "No subagents roots configured or found.\n");
 
             return 1;
@@ -173,7 +168,8 @@ final readonly class InitInstallAssetsCommand
         $skillsExit = (new InitSyncSkillsCommand($this->rootPath))->syncResolved(
             $agents,
             $skillSources,
-            $skillRoots,
+            // A project may switch the package set off and own none itself; the step then only warns and prunes.
+            $skillRoots === [] ? [$configuredSkillsRoot] : $skillRoots,
             $dryRun,
             $force,
             $adoptExisting,
@@ -186,7 +182,7 @@ final readonly class InitInstallAssetsCommand
             $subagentsExit = (new InitSyncSubagentsCommand($this->rootPath))->syncResolved(
                 $agents,
                 $subagentSources,
-                $subagentRoots,
+                $subagentRoots === [] ? [$configuredSubagentsRoot] : $subagentRoots,
                 $dryRun,
                 $force,
                 $adoptExisting,
@@ -207,13 +203,7 @@ final readonly class InitInstallAssetsCommand
             }
         }
 
-        $instructionArguments = [
-            '--agent=' . ($agent->isAll() ? 'all' : $agent->canonicalName()),
-        ];
-        if ($dryRun) {
-            $instructionArguments[] = '--dry-run';
-        }
-        $instructionsExit = (new InitSyncInstructionsCommand($this->rootPath))->run($instructionArguments);
+        $instructionsExit = (new InitSyncInstructionsCommand($this->rootPath))->sync($agent, $dryRun);
         if ($instructionsExit !== 0) {
             return $instructionsExit;
         }
@@ -272,7 +262,7 @@ final readonly class InitInstallAssetsCommand
      * Activates the local Git integration this repository declared.
      *
      * Hook and commit-template activation used to be a separate, optional step
-     * that only `init doctor` mentioned, so repositories that tracked a hook
+     * that only `setup doctor` mentioned, so repositories that tracked a hook
      * policy routinely committed with the policy inert. It runs here only when
      * `.agent-loop/githooks.json` exists - that file is how a repository opts in.
      * `--skip-git-config` leaves Git configuration alone and writes inert hook

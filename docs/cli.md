@@ -11,8 +11,8 @@ collects the command overview that used to live in the top-level
 ```bash
 vendor/bin/agent-loop help
 vendor/bin/agent-loop --version
-vendor/bin/agent-loop init doctor
-vendor/bin/agent-loop init host-status --format=json
+vendor/bin/agent-loop setup doctor
+vendor/bin/agent-loop setup host-status --format=json
 vendor/bin/agent-loop workflow status ABC-123 --format=json
 vendor/bin/agent-loop map query SomeClass
 vendor/bin/agent-loop verify --task-id=ABC-123
@@ -38,10 +38,9 @@ recall        bounded task context and outcome logging
 learn         findings, proposals, constraints and learning history
 verify        cross-package consistency checks
 workflow      durable governed workflow orchestration
-board:verify  board-only consistency checks
 memory        MEMORY.md validation and review
 review        deterministic review helpers
-init          repository setup and managed agent assets
+setup         repository setup and managed agent assets
 ```
 
 ## Capture a human Finding

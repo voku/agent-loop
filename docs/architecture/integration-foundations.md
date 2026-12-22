@@ -261,7 +261,7 @@ Only after Phase 1 passes the release-set gate:
 
 Only after the vertical slice works:
 
-- make bare `agent-loop init` the idempotent paved setup;
+- make bare `agent-loop setup` the idempotent paved setup;
 - synchronize versioned guidance;
 - prepare context automatically during governed work;
 - benchmark complete task outcomes;

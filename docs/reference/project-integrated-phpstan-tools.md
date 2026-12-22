@@ -10,10 +10,10 @@ From the consumer repository root:
 
 ```bash
 composer require --dev voku/phpstan-agent-format voku/phpstan-rules
-vendor/bin/agent-loop init tools --refresh
+vendor/bin/agent-loop setup tools --refresh
 ```
 
-`init tools` reports direct root Composer configuration. It deliberately does not
+`setup tools` reports direct root Composer configuration. It deliberately does not
 run Composer itself: dependency resolution can reach the network and modifies the
 host project's `composer.json` / `composer.lock`.
 

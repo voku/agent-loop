@@ -29,7 +29,7 @@ composer.lock
 /build-slop-report.json
 
 # Generated host projections and local Git-hook activation state.
-# `init install-assets` writes these; the canonical sources live under resources/.
+# `setup install-assets` writes these; the canonical sources live under resources/.
 /.claude/*
 !/.claude/settings.json
 /.codex/

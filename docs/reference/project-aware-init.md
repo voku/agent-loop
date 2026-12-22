@@ -1,11 +1,11 @@
-# Project-aware init recommendations (read-only)
+# Project-aware setup recommendations (read-only)
 
 The first slice of [#947](https://github.com/voku/agent-loop/issues/947) exposes deterministic project evidence to a human or an LLM-aware coding host:
 
 For the **actual end-user onboarding flow**, see [PHP project onboarding with a coding agent](php-project-onboarding.md). To walk through the same evidence as fixed, versioned questions (with per-user language overrides), run the read-only [setup wizard](setup-wizard.md); `agent-loop setup` is the canonical name of these commands and `init` a compatible alias. The coding host's own LLM uses the evidence; Agent Loop needs no second model client.
 
 ```bash
-vendor/bin/agent-loop init recommend --format=json
+vendor/bin/agent-loop setup recommend --format=json
 ```
 
 The JSON document reports:
@@ -31,7 +31,7 @@ When a `package.json` exists, the same document also reports Node evidence. The 
 - **map.typescript_paths**: the existing directories among `src`, `lib`, `app`, `test` and `tests` that hold such files, with `typescript_paths_source: directory-presence`. They are added to `map.paths`. Without PHP evidence they replace the guessed PHP directory scope;
 - **map.command**: carries `--languages=...` next to `--paths=...`;
 - **map.init_config**: the exact `.agent-loop/init.json` fragment to add after review (`map.paths` from detected scope, and `map.languages` when a non-default language proposal exists); `map.current_paths` and `map.current_languages` show the settings already declared;
-- **quality.package_scripts**: names of declared `package.json` scripts that look like validation: `typecheck`, `build`, `test`, `lint` and `verify`, also with a suffix such as `test:unit`. Like Composer script names they are declarations only. `init plan` lists each as a `package_script` candidate with `execution: not_authorized`.
+- **quality.package_scripts**: names of declared `package.json` scripts that look like validation: `typecheck`, `build`, `test`, `lint` and `verify`, also with a suffix such as `test:unit`. Like Composer script names they are declarations only. `setup plan` lists each as a `package_script` candidate with `execution: not_authorized`.
 
 Node-specific language and script keys appear only when the proposal differs from the PHP default. `map.current_paths` and `map.current_paths_source` are always present so a host can compare the detected recommendation with persisted scope. `tsconfig.json` is detected, not parsed. `package.json` scripts are never run, and no package manager is invoked. The directory scan follows no symlinks, skips `node_modules`, `vendor`, `.git`, `dist` and `build`, and stops after 20,000 entries.
 
@@ -46,11 +46,11 @@ The next narrow slice of #947 exposes a typed proposal view without adding an un
 configuration writer:
 
 ```bash
-vendor/bin/agent-loop init plan --format=json
-vendor/bin/agent-loop init plan --format=json --language=de-DE  # only when explicitly requested
+vendor/bin/agent-loop setup plan --format=json
+vendor/bin/agent-loop setup plan --format=json --language=de-DE  # only when explicitly requested
 ```
 
-Its deterministic JSON includes a SHA-256 digest of the bounded `init recommend` evidence. With `--language=<BCP47>`, the digest also binds the **normalized requested language**, so a reviewed `fr-FR` proposal cannot authorize `ja`. With no requested language, the original evidence-only digest remains unchanged.
+Its deterministic JSON includes a SHA-256 digest of the bounded `setup recommend` evidence. With `--language=<BCP47>`, the digest also binds the **normalized requested language**, so a reviewed `fr-FR` proposal cannot authorize `ja`. With no requested language, the original evidence-only digest remains unchanged.
 The response also contains proposals with owner, source, confidence and approval prerequisites, an explicit
 `execution: not_authorized` marker, and `file_changes: []`. An explicitly
 requested `--language=<BCP47>` additionally previews one semantic
@@ -73,19 +73,19 @@ This command **does not** modify `.agent-loop/init.json`, slop-scan configuratio
 map state or the human Attention safeguard. The empty file diff is intentional:
 no configuration mutation is proposed based solely on default values or tool-specific
 excludes. The coding host may present separate minimal changes for explicit approval,
-but there is no generic `init diff` or arbitrary-field writer. The language change has a supported apply command; the setup wizard also supplies evidence-bound commands for its typed planning choices.
+but there is no generic `setup diff` or arbitrary-field writer. The language change has a supported apply command; the setup wizard also supplies evidence-bound commands for its typed planning choices.
 
 ## Accepted, evidence-guarded language change
 
-The writable follow-up supported by `init plan` is `prompting.language`.
+The writable follow-up supported by `setup plan` is `prompting.language`.
 For typed planning choices, use the separate commands generated by the setup wizard. First inspect the exact `review_diffs` and copy the
-`evidence_sha256` returned by `init plan --format=json --language=de-DE`.
+`evidence_sha256` returned by `setup plan --format=json --language=de-DE`.
 A language is **never** inferred from a default or a repository prompt.
 
 ```bash
-vendor/bin/agent-loop init apply --language=de-DE --evidence-sha256=<SHA256> --accept=prompting.language --dry-run
+vendor/bin/agent-loop setup apply --language=de-DE --evidence-sha256=<SHA256> --accept=prompting.language --dry-run
 # Only after approving that exact field and reviewing the preview:
-vendor/bin/agent-loop init apply --language=de-DE --evidence-sha256=<SHA256> --accept=prompting.language --yes
+vendor/bin/agent-loop setup apply --language=de-DE --evidence-sha256=<SHA256> --accept=prompting.language --yes
 ```
 
 The mutation requires an existing, non-symlinked `.agent-loop` directory.
@@ -130,22 +130,22 @@ The PHPStan path extractor intentionally recognizes only a simple literal `param
 
 PHPStan `excludePaths`, PHP-CS-Fixer Finder exclusions, slop-scan glob ignores and agent-map regular expressions have different meanings. In particular, excluding test fixtures from a coding-style fixer does **not** mean security/slop findings from those fixtures should be hidden. Interpret these as evidence and ask for confirmation before generating a config diff.
 
-In an installed Composer consumer, `init sync-tools --dry-run` now finds bundled tool templates when the project has no `resources/tools` directory. An explicitly configured `paths.tools_root` or `--tools-root` remains authoritative and fails if it is missing. Preview first, then opt into installing the tool files and their dependencies:
+In an installed Composer consumer, `setup sync-tools --dry-run` now finds bundled tool templates when the project has no `resources/tools` directory. An explicitly configured `paths.tools_root` or `--tools-root` remains authoritative and fails if it is missing. Preview first, then opt into installing the tool files and their dependencies:
 
 ```bash
-vendor/bin/agent-loop init sync-tools --dry-run
-vendor/bin/agent-loop init sync-tools
+vendor/bin/agent-loop setup sync-tools --dry-run
+vendor/bin/agent-loop setup sync-tools
 composer install --working-dir=tools/slop-scan --no-scripts --no-plugins
 php tools/slop-scan/slop-scan.php scan . --config-file slop-scan.config.json --lint
 ```
 
-`init recommend` never executes any of these mutation or network steps. The [exact-head dogfood workflow](../../.github/workflows/init-recommend-dogfood.yml) verifies both dry-run and actual tool-file projection in a disposable consumer, then installs and runs the real Slop Scan package. Its JSON proof is uploaded as a GitHub Actions artifact bound to the PR head.
+`setup recommend` never executes any of these mutation or network steps. The [exact-head dogfood workflow](../../.github/workflows/init-recommend-dogfood.yml) verifies both dry-run and actual tool-file projection in a disposable consumer, then installs and runs the real Slop Scan package. Its JSON proof is uploaded as a GitHub Actions artifact bound to the PR head.
 
-`init recommend` never proposes `contract.focused_test_paths`. Those globs let an agent add matching test files to an approved Contract without a new approval, so only the project's maintainers choose them; see [quick-start](../quick-start.md).
+`setup recommend` never proposes `contract.focused_test_paths`. Those globs let an agent add matching test files to an approved Contract without a new approval, so only the project's maintainers choose them; see [quick-start](../quick-start.md).
 
 ## Declaring Git-independent validation commands
 
-`init recommend` also never proposes `validation.reuse.git_independent_commands`. A maintainer may add it to `.agent-loop/init.json` by hand:
+`setup recommend` also never proposes `validation.reuse.git_independent_commands`. A maintainer may add it to `.agent-loop/init.json` by hand:
 
 ```json
 {
@@ -168,7 +168,7 @@ This is a separate top-level `validation` section. `contract.validation.prepare`
 
 ## Declaring a project pre-review validation default
 
-`init recommend` never proposes `contract.validation.pre_review` either. A maintainer may add it by hand (#1518):
+`setup recommend` never proposes `contract.validation.pre_review` either. A maintainer may add it by hand (#1518):
 
 ```json
 {
@@ -192,7 +192,7 @@ Without the key, nothing changes: no Contract gets a pre-review list unless it d
 
 ## Remote acceptance
 
-`init recommend` never proposes `contract.validation.remote_acceptance`. A maintainer may add it by hand (#1724) so that `verify` takes a trusted CI run of the exact candidate instead of running the acceptance list on the host:
+`setup recommend` never proposes `contract.validation.remote_acceptance`. A maintainer may add it by hand (#1724) so that `verify` takes a trusted CI run of the exact candidate instead of running the acceptance list on the host:
 
 ```json
 {
@@ -250,7 +250,7 @@ Without the key, nothing changes: no Contract gets a pre-review list unless it d
 
 ## Isolated Run workspace
 
-`init recommend` never proposes `contract.workspace`. A maintainer may set it to `isolated` (#1724) so that each Run works in its own worktree instead of the owner checkout:
+`setup recommend` never proposes `contract.workspace`. A maintainer may set it to `isolated` (#1724) so that each Run works in its own worktree instead of the owner checkout:
 
 ```json
 {

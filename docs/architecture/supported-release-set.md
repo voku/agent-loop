@@ -28,7 +28,7 @@ below predates required skills.
 The installed release-set dogfood now resolves optional `voku/agent-skills`
 through Packagist as a real stable package. The consumer configures
 `vendor/voku/agent-skills/skills` through the existing `extra_skills_roots`
-setting and projects it with the normal `init install-assets --agent=all`
+setting and projects it with the normal `setup install-assets --agent=all`
 command. The exercised package is `v0.1.0`, source reference
 `4c27d9c12737c603db7ec600bcf2b2fac9711271`. The run records the resolved
 Composer lock and projected skill artifact. This proves package resolution and
@@ -165,7 +165,7 @@ covers that gap. It runs on pull requests that change `src/**` or another
 projection input. It installs the candidate into agent-ui `main` and runs that
 test. When the test fails, the workflow writes a warning and the planned asset
 changes to the job summary. The release then needs an agent-ui follow-up that
-raises its agent-loop floor and runs `init install-assets`.
+raises its agent-loop floor and runs `setup install-assets`.
 
 agent-ui also calls internal PHP classes of agent-loop (see
 [PHP classes are internal](../compatibility.md#php-classes-are-internal)). The

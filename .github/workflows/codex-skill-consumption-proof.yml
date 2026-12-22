@@ -65,8 +65,8 @@ jobs:
 
           (
             cd "${proof_root}"
-            "${GITHUB_WORKSPACE}/bin/agent-loop" init scaffold --demo --agent=codex
-            "${GITHUB_WORKSPACE}/bin/agent-loop" init install-assets --agent=codex \
+            "${GITHUB_WORKSPACE}/bin/agent-loop" setup scaffold --demo --agent=codex
+            "${GITHUB_WORKSPACE}/bin/agent-loop" setup install-assets --agent=codex \
               --extra-skills-root="${GITHUB_WORKSPACE}/vendor/voku/agent-skills/skills"
           )
 

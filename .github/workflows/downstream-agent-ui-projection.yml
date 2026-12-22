@@ -67,12 +67,12 @@ jobs:
             echo "agent-ui's committed projections match this candidate; they need no refresh." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          vendor/bin/agent-loop init install-assets --agent=claude --dry-run --skip-git-config > assets.log 2>&1 || true
-          echo "::warning title=agent-ui projection drift::Releasing this candidate turns agent-ui's fresh-resolution CI red until agent-ui refreshes its managed projections with 'agent-loop init install-assets' and raises its agent-loop floor."
+          vendor/bin/agent-loop setup install-assets --agent=claude --dry-run --skip-git-config > assets.log 2>&1 || true
+          echo "::warning title=agent-ui projection drift::Releasing this candidate turns agent-ui's fresh-resolution CI red until agent-ui refreshes its managed projections with 'agent-loop setup install-assets' and raises its agent-loop floor."
           {
             echo "### agent-ui projection drift with this candidate"
             echo
-            echo "After release, open an agent-ui PR that raises the \`voku/agent-loop\` floor and runs \`vendor/bin/agent-loop init install-assets --agent=claude\` and \`--agent=codex\` (no hand edits)."
+            echo "After release, open an agent-ui PR that raises the \`voku/agent-loop\` floor and runs \`vendor/bin/agent-loop setup install-assets --agent=claude\` and \`--agent=codex\` (no hand edits)."
             echo
             echo '```'
             grep -E 'stale|current|=>|install|update' projection.log | head -60 || true

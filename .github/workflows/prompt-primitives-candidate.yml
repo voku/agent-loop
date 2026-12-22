@@ -122,11 +122,11 @@ jobs:
           grep -Fq 'falsification rather than confirmation' first-draft.prompt.md
           grep -Fq 'CLEAN is valid only after concrete attempts to falsify' first-draft.prompt.md
 
-          php vendor/bin/agent-loop prompt next-step > next-step.prompt.md
+          php vendor/bin/agent-loop recall prompt next-step > next-step.prompt.md
           grep -Fq 'So what would you like to do next?' next-step.prompt.md
           grep -Fq 'NO_USEFUL_NEXT_STEP' next-step.prompt.md
 
-          php vendor/bin/agent-loop prompt guidance-gaps > guidance-gaps.prompt.md
+          php vendor/bin/agent-loop recall prompt guidance-gaps > guidance-gaps.prompt.md
           grep -Fq 'implementation-notes.html' guidance-gaps.prompt.md
           grep -Fq 'HUMAN_DECISION_REQUIRED' guidance-gaps.prompt.md
           grep -Fq 'not a default workflow stage' guidance-gaps.prompt.md

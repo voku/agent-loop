@@ -1,7 +1,7 @@
 <!-- agent-loop:project-instructions:begin -->
 ## agent-loop workflow router
 
-Use `voku/agent-loop` for governed work; detailed procedures live in installed skills and CLI help. When setup is uncertain, run `bin/agent-loop init host-status --agent=<host> --format=json` (omit `--agent` only when your host is unknown) and obey `next_action_kind` / `next_action`; `runtime_boundary` grants no mutation authority. Troubleshoot with `bin/agent-loop init status` or `init sync-instructions`.
+Use `voku/agent-loop` for governed work; detailed procedures live in installed skills and CLI help. When setup is uncertain, run `bin/agent-loop setup host-status --agent=<host> --format=json` (omit `--agent` only when your host is unknown) and obey `next_action_kind` / `next_action`; `runtime_boundary` grants no mutation authority. Troubleshoot with `bin/agent-loop setup status` or `setup install-assets --agent=<host> --dry-run`.
 
 Before the CLI is runnable, do only reversible workspace bootstrap, not product edits, approvals, or owner artifacts. Missing dependencies or preferred tools alone are not terminal blockers.
 
@@ -31,7 +31,7 @@ This project uses `voku/agent-learning` for reviewable evidence and durable guid
 
 ## Repository ownership map
 
-Keep this section outside the managed router markers above. `init sync-instructions` owns the router block; this repository-specific architecture guidance must not be projected into sibling repositories as generic workflow text.
+Keep this section outside the managed router markers above. `setup install-assets` owns the router block; this repository-specific architecture guidance must not be projected into sibling repositories as generic workflow text.
 
 `voku/agent-loop` is the lifecycle/orchestration owner. It owns governed Contract/Run state, approval and human-decision routing, canonical next actions, mutation/edit authority, validation/review/Learning coordination, and the typed projections that embedding hosts need to understand current workflow authority.
 

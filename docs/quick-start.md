@@ -61,12 +61,12 @@ transcript below.
 
 ```bash
 composer require --dev voku/agent-loop
-vendor/bin/agent-loop init scaffold --prefix=EMAIL --agent=claude
-vendor/bin/agent-loop init host-status --agent=claude --format=json
+vendor/bin/agent-loop setup scaffold --prefix=EMAIL --agent=claude
+vendor/bin/agent-loop setup host-status --agent=claude --format=json
 ```
 
 Use the host you actually use. The observed run chose its card prefix in the
-`init scaffold` line; you can leave that line out and run the scaffold command
+`setup scaffold` line; you can leave that line out and run the scaffold command
 `host-status` returns instead. In the observed run,
 `host-status` exited 0 with `next_action_kind=command` and
 `next_action=vendor/bin/agent-loop setup sync-policy --agent=claude`; after
@@ -106,7 +106,7 @@ commit, `host-status` supplies the board prefix and the commit step.
 
 ### Create the task and plan it
 
-`init scaffold --demo` creates a sample `DEMO-1` card. For real work, create a
+`setup scaffold --demo` creates a sample `DEMO-1` card. For real work, create a
 card for the task and commit it under the same authorization rules:
 
 ```bash
@@ -246,8 +246,8 @@ returned:
 
 | Step | Exit | `next_action_kind` | `next_action` |
 |---|---|---|---|
-| `init host-status` | 0 | `command` | `vendor/bin/agent-loop setup sync-policy --agent=claude` |
-| `init host-status` (after `setup sync-policy`) | 0 | `none` | — |
+| `setup host-status` | 0 | `command` | `vendor/bin/agent-loop setup sync-policy --agent=claude` |
+| `setup host-status` (after `setup sync-policy`) | 0 | `none` | — |
 | `enter` (no Contract) | 1 | `command_template` | `agent-loop workflow plan EMAIL-1 --by <actor> …` |
 | `workflow plan` | 0 | `decision_required` | `agent-loop workflow approve EMAIL-1 --revision 1 --by <named-actor>` |
 | `enter` (unapproved revision) | 1 | `decision_required` | the same approval |
@@ -266,7 +266,7 @@ returned:
 | `finish --learning follow_up_required …` | 0 | `none` | `none` |
 | `workflow status` | 0 | `none` | `none` |
 
-`composer require`, `init scaffold`, `setup sync-policy`, `board card create`
+`composer require`, `setup scaffold`, `setup sync-policy`, `board card create`
 and each `pipeline stage` also exited 0.
 
 - Every non-zero exit from `enter` and `finish` came with a `next_action` that
@@ -282,7 +282,7 @@ and each `pipeline stage` also exited 0.
     the next step is a human decision (`decision_required`, with or without a
     Run) or the task is otherwise blocked. The `enter` (unapproved revision) row
     therefore exits 2.
-  - `init host-status` after `setup sync-policy` returns `host_work`, the setup
+  - `setup host-status` after `setup sync-policy` returns `host_work`, the setup
     commit step, until `.agent-loop/init.json` is committed, and `none` after
     that commit (#1854).
   - The Learning template after the review acknowledgement also offers
@@ -297,8 +297,8 @@ The full transcript, with every exit code, is in
 ## 1. Bootstrap the repository and host
 
 ```bash
-./docker/agent-loop init scaffold --demo --agent=codex
-./docker/agent-loop init doctor
+./docker/agent-loop setup scaffold --demo --agent=codex
+./docker/agent-loop setup doctor
 ```
 
 The Docker CLI image already includes PHP, Composer, the required extensions,
@@ -314,7 +314,7 @@ Replace `codex` with the host you actually use. For a real repository, prefer it
 real project prefix instead of tutorial state:
 
 ```bash
-./docker/agent-loop init scaffold --prefix=PROJECT --agent=codex
+./docker/agent-loop setup scaffold --prefix=PROJECT --agent=codex
 ```
 
 Project agent assets before starting the agent session that should consume them.

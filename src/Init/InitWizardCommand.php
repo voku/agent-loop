@@ -29,7 +29,7 @@ use voku\AgentMap\IO\SourceLanguage;
  * Every run asks the same core questions in the same order; evidence only decides
  * whether a conditional question is asked and what its default is. Answers are
  * validated and turned into changes with provenance, each routed to the writer that
- * already owns it (the evidence-guarded `init apply` for the project language, the
+ * already owns it (the evidence-guarded `setup apply` for the project language, the
  * user's default-language preference for a personal language, a reviewed fragment for
  * map, skills and review policy). The step protocol
  * (`--next`) and the terminal flow (`--interactive`) walk the same questions one at a

@@ -84,19 +84,19 @@ transcript are in [Your first governed task](docs/quick-start.md).
 ## Start a repository
 
 Without PHP on the machine, install the [standalone distribution](docs/standalone.md), which
-brings its own PHP runtime, and run `agent-loop init scaffold` instead of the commands below.
+brings its own PHP runtime, and run `agent-loop setup scaffold` instead of the commands below.
 
 Requirements: PHP 8.3+ and Composer (or the [Docker setup](docs/docker.md)).
 
 ```bash
 composer require --dev voku/agent-loop
-vendor/bin/agent-loop init scaffold
+vendor/bin/agent-loop setup scaffold
 ```
 
 Or create the tutorial board and task, then run the two commands against it:
 
 ```bash
-vendor/bin/agent-loop init scaffold --demo
+vendor/bin/agent-loop setup scaffold --demo
 vendor/bin/agent-loop board card show DEMO-1
 vendor/bin/agent-loop enter DEMO-1 --format=json
 ```
@@ -105,8 +105,8 @@ Project the package-owned skills and roles into your coding host, then check
 what the host still needs (`--dry-run` writes nothing):
 
 ```bash
-vendor/bin/agent-loop init install-assets --agent=all --dry-run
-vendor/bin/agent-loop init host-status --format=json
+vendor/bin/agent-loop setup install-assets --agent=all --dry-run
+vendor/bin/agent-loop setup host-status --format=json
 ```
 
 Then follow [Your first governed task](docs/quick-start.md): one real bug taken
@@ -139,10 +139,9 @@ recall        bounded task context and outcome logging
 learn         findings, proposals, constraints and learning history
 verify        cross-package consistency checks
 workflow      durable governed workflow orchestration
-board:verify  board-only consistency checks
 memory        MEMORY.md validation and review
 review        deterministic review helpers
-init          repository setup and managed agent assets
+setup         repository setup and managed agent assets
 ```
 
 ## Documentation

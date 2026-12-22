@@ -82,13 +82,6 @@ final class CommandCatalog
                 usage: 'agent-loop verify [options]',
             ),
             new CommandDescriptor(
-                id: CommandId::BoardVerify,
-                group: CommandGroup::Inspection,
-                owner: CommandOwner::Kanban,
-                summary: 'Verify only the kanban board projection (voku/agent-kanban).',
-                usage: 'agent-loop board:verify',
-            ),
-            new CommandDescriptor(
                 id: CommandId::Learn,
                 group: CommandGroup::EvidenceLearning,
                 owner: CommandOwner::Learning,
@@ -101,13 +94,6 @@ final class CommandCatalog
                 owner: CommandOwner::Recall,
                 summary: 'Deterministic context/replay compilation (voku/agent-recall-compiler). Run `agent-loop recall help` for subcommands.',
                 usage: 'agent-loop recall <command> [options]',
-            ),
-            new CommandDescriptor(
-                id: CommandId::Prompt,
-                group: CommandGroup::Inspection,
-                owner: CommandOwner::Recall,
-                summary: 'Explicit Recall-owned prompt helpers (voku/agent-recall-compiler). Run `agent-loop prompt help` for subcommands.',
-                usage: 'agent-loop prompt <command> [options]',
             ),
             new CommandDescriptor(
                 id: CommandId::Session,
@@ -148,15 +134,8 @@ final class CommandCatalog
                 id: CommandId::Setup,
                 group: CommandGroup::SetupOps,
                 owner: CommandOwner::Loop,
-                summary: 'Rerunnable repository setup: the setup wizard, diagnostics, install plans, and repo-managed agent asset validation.',
+                summary: 'Rerunnable repository setup: the setup wizard, diagnostics, asset installation and asset validation.',
                 usage: 'agent-loop setup <command> [options]',
-            ),
-            new CommandDescriptor(
-                id: CommandId::Init,
-                group: CommandGroup::SetupOps,
-                owner: CommandOwner::Loop,
-                summary: 'Compatible alias of setup with identical subcommands and behavior.',
-                usage: 'agent-loop init <command> [options]',
             ),
             new CommandDescriptor(
                 id: CommandId::Githooks,
@@ -266,7 +245,7 @@ final class CommandCatalog
         $out .= "  agent-loop edit help\n";
         $out .= "  agent-loop learn help\n";
         $out .= "  agent-loop recall help\n";
-        $out .= "  agent-loop prompt guidance-gaps\n";
+        $out .= "  agent-loop recall prompt guidance-gaps\n";
 
         return $out;
     }

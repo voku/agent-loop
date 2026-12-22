@@ -192,7 +192,7 @@ git commit -q -m "fixture: initial $scenario consumer"
 
 base_commit="$(git rev-parse HEAD)"
 
-$loop init scaffold --demo --agent=codex
+$loop setup scaffold --demo --agent=codex
 $loop workflow plan "$task" \
   --by "$by" \
   --file "$file" \

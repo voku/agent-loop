@@ -28,7 +28,7 @@ final class InitScaffoldArchiveTest extends TestCase
 
     public function testDefaultScaffoldCreatesInfrastructureWithoutInventingBoardIdentityOrDemoWork(): void
     {
-        $result = $this->dispatch(['agent-loop', 'init', 'scaffold']);
+        $result = $this->dispatch(['agent-loop', 'setup', 'scaffold']);
 
         self::assertSame(0, $result['exit'], $result['output']);
         self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/todo/cards');
@@ -46,7 +46,7 @@ final class InitScaffoldArchiveTest extends TestCase
         $rootIgnore = "/vendor/\n/project-cache/\n";
         file_put_contents($this->root . '/.gitignore', $rootIgnore);
 
-        $first = $this->dispatch(['agent-loop', 'init', 'scaffold', '--prefix=SHD']);
+        $first = $this->dispatch(['agent-loop', 'setup', 'scaffold', '--prefix=SHD']);
 
         self::assertSame(0, $first['exit'], $first['output']);
         self::assertSame($rootIgnore, file_get_contents($this->root . '/.gitignore'));
@@ -56,7 +56,7 @@ final class InitScaffoldArchiveTest extends TestCase
         );
         self::assertStringContainsString('[CREATE] .agent-loop/.gitignore', $first['output']);
 
-        $second = $this->dispatch(['agent-loop', 'init', 'scaffold', '--prefix=SHD']);
+        $second = $this->dispatch(['agent-loop', 'setup', 'scaffold', '--prefix=SHD']);
 
         self::assertSame(0, $second['exit'], $second['output']);
         self::assertStringContainsString('[SKIP] .agent-loop/.gitignore already exists', $second['output']);
@@ -69,7 +69,7 @@ final class InitScaffoldArchiveTest extends TestCase
 
     public function testScaffoldedVcsPolicyIgnoresEveryLockFileTheWorkflowRootCanHold(): void
     {
-        self::assertSame(0, $this->dispatch(['agent-loop', 'init', 'scaffold', '--prefix=SHD'])['exit']);
+        self::assertSame(0, $this->dispatch(['agent-loop', 'setup', 'scaffold', '--prefix=SHD'])['exit']);
         exec('git -C ' . escapeshellarg($this->root) . ' init -q 2>&1', $output, $exit);
         self::assertSame(0, $exit, implode("\n", $output));
 
@@ -105,7 +105,7 @@ final class InitScaffoldArchiveTest extends TestCase
 
     public function testExplicitPrefixCreatesEmptyLifecycleCompleteBoard(): void
     {
-        $result = $this->dispatch(['agent-loop', 'init', 'scaffold', '--prefix=SHD']);
+        $result = $this->dispatch(['agent-loop', 'setup', 'scaffold', '--prefix=SHD']);
 
         self::assertSame(0, $result['exit'], $result['output']);
         $configPath = $this->root . '/.agent-loop/todo/kanban.config.json';
@@ -126,7 +126,7 @@ final class InitScaffoldArchiveTest extends TestCase
 
     public function testExplicitDemoCanArchiveItsCardAndRerunWithoutRewritingConfig(): void
     {
-        $first = $this->dispatch(['agent-loop', 'init', 'scaffold', '--demo']);
+        $first = $this->dispatch(['agent-loop', 'setup', 'scaffold', '--demo']);
 
         self::assertSame(0, $first['exit'], $first['output']);
         self::assertDirectoryExists($this->root . '/.agent-loop/todo/archive');
@@ -137,7 +137,7 @@ final class InitScaffoldArchiveTest extends TestCase
         self::assertSame('todo/archive', $config['archiveDirectory'] ?? null);
         $originalConfig = (string) file_get_contents($configPath);
 
-        $second = $this->dispatch(['agent-loop', 'init', 'scaffold', '--demo']);
+        $second = $this->dispatch(['agent-loop', 'setup', 'scaffold', '--demo']);
         self::assertSame(0, $second['exit'], $second['output']);
         self::assertStringContainsString('[OK] board configuration/storage ready for DEMO', $second['output']);
         self::assertSame($originalConfig, file_get_contents($configPath));
@@ -150,7 +150,7 @@ final class InitScaffoldArchiveTest extends TestCase
 
     public function testDemoDryRunNamesArchiveConfigAndDemoArtifactsWithoutWriting(): void
     {
-        $dryRun = $this->dispatch(['agent-loop', 'init', 'scaffold', '--demo', '--dry-run']);
+        $dryRun = $this->dispatch(['agent-loop', 'setup', 'scaffold', '--demo', '--dry-run']);
 
         self::assertSame(0, $dryRun['exit'], $dryRun['output']);
         self::assertStringContainsString('[DRY-RUN] would create .agent-loop/.gitignore', $dryRun['output']);
