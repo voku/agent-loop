@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `workflow context` and `enter` give the same reason as `pipeline status` when a completed pipeline is compared with a checkout that still holds the base (#2011). The Git actions line said the active pipeline owned the candidate; now it reads `commit denied until the reviewed candidate is adopted (candidate_not_adopted; …)`.
+
 ## [0.21.73] - 2026-12-22
 
 ### Changed
