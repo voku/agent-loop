@@ -21,6 +21,19 @@ Do not hardcode `.agent-loop/` anywhere. It is the default, not the contract.
 
 ---
 
+## A task without its execution plan does not close (#1868)
+
+`enter` writes `.agent-loop/runs/<task-id>/execution-plan.json` for every task.
+If that file is missing, `finish` and `workflow close` refuse the task and name
+`agent-loop enter <task-id>`, which writes the plan again. Before, the task
+closed without its required reviews. A finished task is not affected.
+
+The state is called `missing_plan` instead of `legacy_run`, in the manifest's
+`execution_plan.state` and in `pipeline_state` of `pipeline status` and
+`workflow context`. The gate in `verification.gate` is `execution_plan`.
+
+---
+
 ## Delegated Contract approval is opt-in (`contract.approval`)
 
 Nothing changes unless a project commits `"contract": {"approval": "delegated"}`

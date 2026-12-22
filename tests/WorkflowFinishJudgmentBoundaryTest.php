@@ -20,6 +20,7 @@ use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentRecallCompiler\OutcomeLoggingConfig;
 use voku\AgentSession\SessionStatus;
 use voku\AgentSession\SessionStore;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class WorkflowFinishJudgmentBoundaryTest extends TestCase
 {
@@ -610,7 +611,7 @@ final class WorkflowFinishJudgmentBoundaryTest extends TestCase
         );
         $contract = $contracts->approve($taskId, 'fixture-approver', $contracts->load($taskId)->revision);
         $session = (new SessionStore())->create($this->root . '/.agent-loop/sessions', $taskId, by: 'fixture-agent');
-        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $run = ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
 
         foreach ($selectedGuidance as $index => $guidanceId) {
             $this->recordRecallSelection($taskId, $guidanceId, $index + 1);

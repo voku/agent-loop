@@ -19,6 +19,7 @@ use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class WorkflowReviewAcknowledgementPolicyTest extends TestCase
 {
@@ -51,7 +52,7 @@ final class WorkflowReviewAcknowledgementPolicyTest extends TestCase
         $contract = $contracts->approve('ACK-1', 'fixture-approver', $contracts->load('ACK-1')->revision);
         $snapshot = ImplementationSnapshot::capture($this->root, $contract);
         $session = (new SessionStore())->create($this->root . '/.agent-loop/sessions', 'ACK-1', by: 'fixture-agent');
-        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $run = ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
 
         (new ValidationEvidenceStore())->record(
             $session,
@@ -115,7 +116,7 @@ final class WorkflowReviewAcknowledgementPolicyTest extends TestCase
         $contract = $contracts->approve('ACK-1', 'approver', 1);
         $snapshot = ImplementationSnapshot::capture($this->root, $contract);
         $session = (new SessionStore())->create($this->root . '/.agent-loop/sessions', 'ACK-1', by: 'agent');
-        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $run = ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
         $this->writeRecallMeta();
         $this->writeReview(1, $snapshot->digest, []);
 

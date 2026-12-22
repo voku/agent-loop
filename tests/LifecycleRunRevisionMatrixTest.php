@@ -241,9 +241,9 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
         yield 'none/candidate after approved' => ['none/candidate after approved', $decision, $decisionFinish, null];
         yield 'none/rejected' => ['none/rejected', $decision, $decisionFinish, null];
         yield 'none/retired' => ['none/retired', [0, 'none', 'unchanged'], [0, 'none', false], $retiredFinish];
-        yield 'open/approved' => ['open/approved', [0, 'command', 'keeps'], [1, 'command', false], null];
+        yield 'open/approved' => ['open/approved', [0, 'host_work', 'keeps'], [1, 'command', false], null];
         // enter reopens the Session marked done and keeps the Run: the Session decided nothing about it.
-        yield 'open (Session done)/approved' => ['open (Session done)/approved', [0, 'command', 'keeps'], [1, 'command', false], null];
+        yield 'open (Session done)/approved' => ['open (Session done)/approved', [0, 'host_work', 'keeps'], [1, 'command', false], null];
         yield 'open older/candidate' => ['open older/candidate', $decision, $decisionFinish, null];
         yield 'open older/change request' => ['open older/change request', [2, 'command_template', 'unchanged'], [2, 'command_template', false], null];
         yield 'open older/rejected' => ['open older/rejected', $decision, $decisionFinish, null];

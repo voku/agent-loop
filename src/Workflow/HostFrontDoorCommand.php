@@ -34,6 +34,7 @@ use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\MapReadinessObservation;
 use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Run\RunManifestTransitionWriter;
 use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
@@ -343,8 +344,13 @@ final readonly class HostFrontDoorCommand
             }
             $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
         } elseif ($this->ownsPreparedRun($manifest)) {
-            // A Run prepared earlier keeps its isolated worktree (#1724): one removed meanwhile is created again.
+            // A Run prepared earlier keeps its execution plan and its isolated worktree (#1724): one removed meanwhile
+            // is created again.
             try {
+                if (($manifest->references['execution_plan']['state'] ?? null) === RunManifestProjector::PLAN_MISSING) {
+                    (new RunManifestTransitionWriter($this->rootPath))->write($taskId->value);
+                    $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+                }
                 (new WorkflowRunPreparer($this->rootPath, $this->recallCompiler))->prepareIsolatedWorkspace($taskId->value);
             } catch (Throwable $exception) {
                 if ($format !== 'json') {

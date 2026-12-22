@@ -19,6 +19,7 @@ use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class HostHumanDecisionProjectionTest extends TestCase
 {
@@ -1020,7 +1021,8 @@ final class HostHumanDecisionProjectionTest extends TestCase
 
         $sessions = new SessionStore();
         $session = $sessions->create($this->root . '/.agent-loop/sessions', $taskId, by: 'codex');
-        $run = (new GovernedRunStore($this->root))->prepare(
+        $run = ManualProfileLifecycleFixture::run(
+            $this->root,
             $contract,
             $session,
             $this->root . '/.agent-loop/learning',

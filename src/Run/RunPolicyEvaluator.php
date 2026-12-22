@@ -100,6 +100,9 @@ final readonly class RunPolicyEvaluator
         if ($this->referenceState($references, 'recall') !== 'compiled') {
             return 'incomplete';
         }
+        if ($this->referenceState($references, 'execution_plan') === RunManifestProjector::PLAN_MISSING) {
+            return 'incomplete';
+        }
         if (in_array($this->referenceState($references, 'execution_contract'), ['blocked', 'rejected', 'invalid', 'stale'], true)) {
             return 'blocked';
         }
@@ -153,6 +156,7 @@ final readonly class RunPolicyEvaluator
         return $this->referenceState($references, 'contract') === 'approved'
             && $this->referenceState($references, 'approval') === 'current'
             && $this->runMatchesCurrentContract($references)
+            && $this->referenceState($references, 'execution_plan') !== RunManifestProjector::PLAN_MISSING
             && $this->referenceState($references, 'session') === 'active'
             && $this->referenceState($references, 'recall') === 'compiled'
             && in_array($this->referenceState($references, 'execution_contract'), ['ready', 'not_required'], true);
@@ -643,6 +647,7 @@ final readonly class RunPolicyEvaluator
                 || !$this->runMatchesCurrentContract($references)
                 || $this->referenceState($references, 'session') !== 'active'
                 || $this->referenceState($references, 'recall') !== 'compiled'
+                || $this->referenceState($references, 'execution_plan') === RunManifestProjector::PLAN_MISSING
             )
         ) {
             return $this->command('agent-loop', ['enter', $taskId]);

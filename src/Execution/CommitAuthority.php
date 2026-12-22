@@ -33,7 +33,7 @@ final readonly class CommitAuthority
 
     /**
      * States that confirm there is no pipeline to own a candidate: no Run, or an approved Contract without a Run. A
-     * stale plan or a legacy Run is not among them: such a Run may still own an uncommitted candidate, so it reads as
+     * stale or missing plan is not among them: such a Run may still own an uncommitted candidate, so it reads as
      * unreadable until the Run ends (#1481).
      */
     private const array ABSENT_STATES = ['none', 'selected'];

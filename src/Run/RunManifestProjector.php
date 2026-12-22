@@ -62,6 +62,9 @@ use voku\AgentSession\SessionStore;
  */
 final class RunManifestProjector
 {
+    /** The `execution_plan` state of an open Run whose execution plan file is gone. */
+    public const string PLAN_MISSING = 'missing_plan';
+
     /** Disagreement code for a card past DOING that has no Contract, governed Run or receipt (GH-1156). */
     public const string COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE = 'board.completed_without_governance_evidence';
     /** Board reference state of a card a human archived with the `completed` disposition. */
@@ -1104,9 +1107,9 @@ final class RunManifestProjector
                 ] + ($bound ? ['pipeline' => $this->pipelineProgress($taskId, $plan)] : []);
             }
             if ($run !== null) {
-                // A Run without a plan predates execution plans; finish holds it
-                // to the legacy close contract, not to a pipeline.
-                return ['owner' => 'agent-loop', 'state' => 'legacy_run', 'observation_mode' => 'checked'];
+                // Every Run is prepared with a plan, so a missing one hides which reviews this Run requires:
+                // it cannot close, and enter restores the plan.
+                return ['owner' => 'agent-loop', 'state' => self::PLAN_MISSING, 'observation_mode' => 'checked'];
             }
             if ($contract === null || $contract->status !== TaskContract::APPROVED) {
                 return ['owner' => 'agent-loop', 'state' => 'none', 'observation_mode' => 'checked'];
@@ -1607,6 +1610,9 @@ final class RunManifestProjector
         ?string $recallOutcomeDraft,
     ): string {
         $failure = $readiness->firstFailure();
+        if (($failure['gate'] ?? null) === 'execution_plan') {
+            return 'agent-loop enter ' . $taskId;
+        }
         if (self::isPendingExecutionReview($failure)) {
             return 'agent-loop pipeline status ' . $taskId . ' --format=json';
         }
@@ -1672,6 +1678,9 @@ final class RunManifestProjector
     private function closeReadinessInvocation(string $taskId, WorkflowCloseReadiness $readiness): ?array
     {
         $failure = $readiness->firstFailure();
+        if (($failure['gate'] ?? null) === 'execution_plan') {
+            return (new RunCommandInvocation('agent-loop', ['enter', $taskId]))->toArray();
+        }
         if (self::isPendingExecutionReview($failure)) {
             return (new RunCommandInvocation('agent-loop', ['pipeline', 'status', $taskId, '--format=json']))->toArray();
         }

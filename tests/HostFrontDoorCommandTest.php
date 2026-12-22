@@ -28,6 +28,7 @@ use voku\AgentSession\SessionStatus;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class HostFrontDoorCommandTest extends TestCase
 {
@@ -742,6 +743,36 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertTrue($finishPayload['complete']);
     }
 
+    public function testAMissingExecutionPlanKeepsTheRunOpenUntilEnterRestoresIt(): void
+    {
+        $this->prepareGovernedRun(withCloseEvidence: true);
+        $plan = $this->root . '/.agent-loop/runs/ABC-123/execution-plan.json';
+        $before = file_get_contents($plan);
+        unlink($plan);
+
+        $finish = $this->runBinary(['finish', 'ABC-123', '--format=json']);
+        $payload = $this->json($finish['stdout']);
+        self::assertSame(1, $finish['exit'], $finish['stderr']);
+        self::assertFalse($payload['complete']);
+        self::assertSame('agent-loop enter ABC-123', $payload['next_action']);
+        self::assertFileDoesNotExist($plan);
+
+        $enter = $this->runBinary(['enter', 'ABC-123', '--format=json']);
+        self::assertSame(0, $enter['exit'], $enter['stderr']);
+        self::assertSame($before, file_get_contents($plan), 'enter restores the same plan, so the kept state still belongs to it');
+
+        $finish = $this->runBinary(['finish', 'ABC-123', '--format=json']);
+        self::assertSame(0, $finish['exit'], $finish['stderr']);
+        self::assertTrue($this->json($finish['stdout'])['complete']);
+
+        // A closed Run is history: losing its plan later does not reopen it.
+        unlink($plan);
+        $enter = $this->runBinary(['enter', 'ABC-123', '--format=json']);
+        self::assertSame(0, $enter['exit'], $enter['stderr']);
+        self::assertSame('complete', $this->json($enter['stdout'])['manifest']['state']);
+        self::assertFileDoesNotExist($plan);
+    }
+
     /** @return array{0: SessionStore, 1: Session} */
     private function prepareGovernedRun(bool $withCloseEvidence = false): array
     {
@@ -766,7 +797,7 @@ final class HostFrontDoorCommandTest extends TestCase
 
         $sessions = new SessionStore();
         $session = $sessions->create($this->root . '/.agent-loop/sessions', 'ABC-123', by: 'lars');
-        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $run = ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
 
         $recallDirectory = $this->root . '/.agent-loop/recall/ABC-123';
         if (!mkdir($recallDirectory, 0o775, true) && !is_dir($recallDirectory)) {

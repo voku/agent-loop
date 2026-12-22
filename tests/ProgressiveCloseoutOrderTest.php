@@ -12,6 +12,7 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowStatusCommand;
 use voku\AgentSession\SessionStore;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 /** @internal */
 final class ProgressiveCloseoutOrderTest extends TestCase
@@ -47,7 +48,8 @@ final class ProgressiveCloseoutOrderTest extends TestCase
 
         $sessions = new SessionStore();
         $session = $sessions->create($this->root . '/.agent-loop/sessions', 'SIMPLE-2', by: 'planner');
-        (new GovernedRunStore($this->root))->prepare(
+        ManualProfileLifecycleFixture::run(
+            $this->root,
             $contract,
             $session,
             $this->root . '/.agent-loop/learning',
@@ -93,7 +95,7 @@ final class ProgressiveCloseoutOrderTest extends TestCase
         );
         self::assertSame('host_work', $status['manifest']['next_action_kind'] ?? null);
         self::assertSame(
-            'perform the approved host-native implementation for SIMPLE-2 before calling agent-loop finish SIMPLE-2',
+            'perform the approved host-native implementation for SIMPLE-2 before calling agent-loop finish SIMPLE-2; the approved manual execution profile requires no independent pipeline stages',
             $status['manifest']['next_action'] ?? null,
             'Mutation-authorized work must happen before finish-owned validation, review and Learning closeout.',
         );
