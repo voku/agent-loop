@@ -21,7 +21,7 @@
     "voku/agent-kanban": "^0.5.8",
     "voku/agent-learning": "^0.27.1",
     "voku/agent-map": "^0.26.15",
-    "voku/agent-recall-compiler": "^0.31.2",
+    "voku/agent-recall-compiler": "^0.31.3",
     "voku/agent-session": "^0.7.5",
     "voku/agent-skills": "^0.3.3",
     "voku/portable-utf8": "^6.1 || ^7.0"
@@ -106,7 +106,7 @@
   },
   "extra": {
     "branch-alias": {
-      "dev-main": "0.22.x-dev"
+      "dev-main": "0.23.x-dev"
     }
   },
   "keywords": [
