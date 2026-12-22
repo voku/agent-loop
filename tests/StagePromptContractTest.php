@@ -18,7 +18,7 @@ use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 
 /**
  * What one stage prompt tells its agent must not contradict itself: the approved criteria are instructions and not only
- * untrusted Recall data, and a read-only stage does not receive the build stage's work order as its own.
+ * untrusted Recall data, and a read-only stage is told which steps of the execution contract are its own.
  *
  * @internal
  */
@@ -72,7 +72,7 @@ final class StagePromptContractTest extends TestCase
         $build = $this->prompt('build');
         $this->assertStatesTheApprovedContract($build);
         self::assertStringNotContainsString('This stage is read-only', $build);
-        self::assertStringNotContainsString('work order of the build stage', $build);
+        self::assertStringNotContainsString('This contract was written for the whole task', $build);
         file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 1; }\n");
         $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build', '--auto-verify']);
 
@@ -84,25 +84,26 @@ final class StagePromptContractTest extends TestCase
             self::assertSame($recipe, str_contains($prompt, self::BUILD_STEP));
         }
         if ($recipe) {
-            $this->assertLabelsTheWorkOrder('This is the work order of the build stage, not of this read-only stage. Do not carry out its steps', $investigate);
-            $this->assertLabelsTheWorkOrder('This was the work order of the build stage, not of this read-only stage. Do not carry out its steps', $review);
+            $this->assertLabelsTheExecutionContract($investigate);
+            $this->assertLabelsTheExecutionContract($review);
         }
     }
 
     private function assertStatesTheApprovedContract(string $prompt): void
     {
-        // Everything before the completion protocol is the owner's text; the Recall data or work order follows it.
+        // Everything before the completion protocol is the owner's text; the Recall data or the execution contract follows it.
         $trusted = strstr($prompt, '# Completion protocol', true);
         self::assertIsString($trusted);
-        self::assertStringContainsString("Acceptance criteria (required outcomes, not evidence that they are met):\n- Foo has the property x.\n- Foo stays final.\nNon-goals:\n- No new class.\nBehavior anchors (inspect these seams first):\n- The declaration of Foo.\n", $trusted);
+        self::assertStringContainsString("Acceptance criteria (required outcomes, not evidence that they are met):\n- Foo has the property x.\n- Foo stays final.\nNon-goals:\n- No new class.\n  - No new interface.\nBehavior anchors (inspect these seams first):\n- The declaration of Foo.\n", $trusted);
     }
 
-    private function assertLabelsTheWorkOrder(string $label, string $prompt): void
+    /** The contract can also be a review method (recipe adversarial-review), so the label must not tell a reviewer to skip it. */
+    private function assertLabelsTheExecutionContract(string $prompt): void
     {
         $contract = strstr($prompt, "# Governed execution contract\n");
         self::assertIsString($contract);
-        self::assertStringStartsWith("# Governed execution contract\n" . $label, $contract);
-        self::assertLessThan(strpos($contract, self::BUILD_STEP), strpos($contract, $label));
+        self::assertStringStartsWith("# Governed execution contract\nThis contract was written for the whole task. This stage is read-only: follow its steps that investigate or review, and carry out no step that changes project files.", $contract);
+        self::assertStringContainsString(self::BUILD_STEP, $contract);
     }
 
     private function prompt(string $stage): string
@@ -134,7 +135,7 @@ final class StagePromptContractTest extends TestCase
                 (new WorkflowPlanCommand($this->root))->run([
                     'PROMPT-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.',
                     '--acceptance', 'Foo has the property x.', '--acceptance', 'Foo stays final.',
-                    '--non-goal', 'No new class.', '--behavior-anchor', 'The declaration of Foo.',
+                    '--non-goal', "No new class.\n- No new interface.", '--behavior-anchor', 'The declaration of Foo.',
                     '--validation', 'php -l src/Foo.php', '--base-commit', $base,
                     ...($recipe ? ['--operating-prompt-manifest', 'operating-prompts.json', '--operating-prompt', '{"id":"test-l2","arguments":{}}'] : []),
                 ]),
