@@ -2,15 +2,20 @@
 
 ### Changed
 
+- `SECURITY.md` and `UPGRADING.md` say what 1.0 promises and which versions get fixes (#1868). From 1.0 on, only the newest 1.x release gets fixes, and a change that breaks a documented command, its JSON output, an exit code or a setting waits for 2.0.
+
+## [0.21.70] - 2026-12-22
+
+### Changed
+
 - The filter bar of the HTML review page stands above the reviewer results (#1868). It also filters them, but stood below them in "Review hotspots".
 - The compatibility document says what 1.0 promises: the documented commands with their JSON output and exit codes, the settings and the durable state (#1868). PHP classes are internal; the services it listed as stable candidates are no longer listed. agent-ui and agent-loop-runner, which use them, require one minor version from 1.0 on. A pull request that changes `src/` now runs agent-ui's PHPStan and tests and warns when it breaks them.
-- `SECURITY.md` and `UPGRADING.md` say what 1.0 promises and which versions get fixes (#1868). From 1.0 on, only the newest 1.x release gets fixes, and a change that breaks a documented command, its JSON output, an exit code or a setting waits for 2.0.
 
 ### Fixed
 
 - A search on the HTML review page that matches a review stage by its name, summary or observations shows the findings of that stage again (#1868). It kept the stage but hid its findings. If the search also matches findings of the stage, only those are shown. The "Stage findings" heading is hidden when a filter leaves none of its findings visible.
 - The texts around remote acceptance say when it applies (#1974). `pipeline remote-validation` without `--by`, its help and the evidence check name the condition that the declaration covers exactly the plan's acceptance commands. Where only `pull_request` runs count, the host work at `verify` says that the workflow starts only for an open pull request.
-- `workflow history` shows the review rounds of a replaced Contract revision (#1991). It read the Run of the current revision only, so a task whose earlier revision needed several rounds looked as if it had passed the first time. A replaced revision now shows the stages, outcomes and `changes_requested` of its archived Run in text, JSON and HTML, also in the bundle and in the HTML page of `workflow report`. An archived Run that cannot be read shows `unavailable` and does not hide the other revisions. `process-review` still counts the current Run only.
+- `workflow history` shows the review rounds of a replaced Contract revision (#1991). It read the Run of the current revision only, so a task whose earlier revision needed several rounds looked as if it had passed the first time. A replaced revision now shows the stages, outcomes and `changes_requested` of its archived Run in text, JSON and HTML, also in the bundle and in the HTML page of `workflow report`. A Run whose stage record is missing or cannot be read shows `unavailable` and does not hide the other revisions. `process-review` still counts the current Run only.
 - `workflow history` shows who resolved an Attention of a Run, and when (#1991). JSON gains `attention_resolutions` in `execution`; the bundle, which names no actor, leaves it out.
 - `workflow history` shows the stages of a Run that continued under a carried approval (#1991). They were missing, because the Run's state stays bound to the revision its plan was made for.
 

@@ -629,6 +629,14 @@ final class ExecutionReviewRoundCapTest extends TestCase
                 self::assertSame($rows[1], $damaged[1], 'A damaged archive must not hide another revision.');
             });
         }
+        // A stage record that is lost or belongs to another Run must not read as "no changes requested".
+        $statePath = $archives[0] . '/execution-state.json';
+        $state = (string) file_get_contents($statePath);
+        file_put_contents($statePath, str_replace($rows[0]['execution']['run'], 'run:other', $state));
+        self::assertSame(['status' => 'unavailable'], $history->revisions('SUB-1')[0]['execution']);
+        unlink($statePath);
+        self::assertSame(['status' => 'unavailable'], $history->revisions('SUB-1')[0]['execution']);
+        file_put_contents($statePath, $state);
         self::assertSame($rows, $history->revisions('SUB-1'));
 
         // An archive that must not be read is not the same as a revision that never had a Run.
