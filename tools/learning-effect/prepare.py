@@ -118,7 +118,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--learning-sha", default="5bc9f6900f1baae047a4c7ef8039aea2ce88f2fb")
     parser.add_argument("--agent-loop-constraint", default="0.20.97", help="exact released voku/agent-loop version (arms B, C)")
     parser.add_argument("--agent-loop-path", type=Path, help="LOCAL VALIDATION ONLY: install agent-loop from this checkout; marks the run non-release")
-    parser.add_argument("--host", default="claude", choices=["claude", "codex"], help="host passed to `agent-loop setup install-assets --agent`")
+    parser.add_argument("--host", default="claude", choices=["claude", "codex"], help="host passed to `agent-loop init install-assets --agent`")
     parser.add_argument("--skip-composer", action="store_true", help="LOCAL VALIDATION ONLY: skip all Composer installs")
     args = parser.parse_args()
     commit_sha(args.learning_sha, "--learning-sha")
@@ -144,7 +144,8 @@ def install_governance(args: argparse.Namespace, repo: Path, log: Path) -> str |
         return None
     run([executable("composer"), "install", "--no-interaction", "--no-progress"], cwd=tool_dir, log=log)
     lock = json.loads((tool_dir / "composer.lock").read_text(encoding="utf-8"))
-    run([str(tool_dir / "vendor" / "bin" / "agent-loop"), "setup", "install-assets", f"--agent={args.host}"], cwd=repo, log=log)
+    # The pinned default release predates `agent-loop setup` and knows this command only as `init`.
+    run([str(tool_dir / "vendor" / "bin" / "agent-loop"), "init", "install-assets", f"--agent={args.host}"], cwd=repo, log=log)
     return next((p["version"] for p in lock["packages"] if p["name"] == "voku/agent-loop"), None)
 
 
