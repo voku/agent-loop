@@ -320,6 +320,36 @@ final class WorkflowPlanPreReviewDefaultTest extends TestCase
         self::assertSame('contract.validation.remote_acceptance covers composer test, not exactly the acceptance commands of this Contract (composer ci), so verify runs the complete acceptance list locally.', $card->subject['remote_acceptance_error'] ?? null);
     }
 
+    /**
+     * #1974: a coverage only of checks the Contract leaves to external CI is no problem. It stays one when a covered
+     * command is not left to CI: not declared there, or run by the Contract itself.
+     *
+     * @param array<string, string> $externalCi
+     * @param list<string> $extra
+     */
+    #[DataProvider('coverageOfAnotherList')]
+    public function testACoverageOfChecksLeftToExternalCiIsNoWarning(array $externalCi, array $extra, bool $warns): void
+    {
+        $covers = ['composer all' => ['tests' => ['Run CI']]];
+        $remote = ['provider' => 'github_actions', 'workflow' => '.github/workflows/ci.yml', 'events' => ['pull_request'], 'covers' => $covers];
+        $this->commitConfig(['contract' => ['validation' => ['remote_acceptance' => $remote, 'external_ci' => $externalCi]]]);
+        self::assertSame(0, $this->plan($extra)[0]);
+        $card = $this->card();
+
+        self::assertArrayNotHasKey('remote_acceptance', $card->subject);
+        self::assertSame($warns, isset($card->subject['remote_acceptance_error']));
+        self::assertSame($warns, str_contains((new WorkflowHumanDecisionTextRenderer($this->root))->renderCard($card), 'contract.validation.remote_acceptance covers composer all, not exactly'));
+    }
+
+    /** @return iterable<string, array{array<string, string>, list<string>, bool}> */
+    public static function coverageOfAnotherList(): iterable
+    {
+        yield 'left to external CI' => [['composer all' => 'src/Foo.php'], [], false];
+        yield 'another check is left to external CI' => [['composer slow' => 'src/Foo.php'], [], true];
+        yield 'the Contract runs it before review' => [['composer all' => 'src/Foo.php'], ['--pre-review-validation', 'composer all'], true];
+        yield 'the Contract accepts it too' => [['composer all' => 'src/Foo.php'], ['--validation', 'composer all'], true];
+    }
+
     public function testTheCardSaysWhenTheListDiffersFromTheProjectDefault(): void
     {
         $this->commitDefault(self::DEFAULT);

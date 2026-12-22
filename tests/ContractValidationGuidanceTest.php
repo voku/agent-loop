@@ -277,6 +277,20 @@ final class ContractValidationGuidanceTest extends TestCase
         }
     }
 
+    /** #1974: a check the Contract runs before review is not omitted; one it runs nowhere still is. */
+    public function testADeclaredCheckTheContractRunsBeforeReviewIsNotMissing(): void
+    {
+        $base = $this->commit('{"contract": {"validation": {"checks": ["composer lint", "composer test"]}}}');
+        $args = ['PRE-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--base-commit', $base, '--validation', 'composer ci', '--format', 'json'];
+
+        $json = $this->plan([...$args, '--pre-review-validation', 'CI=1 composer lint']);
+
+        $missing = ['validation omits the project check declared in contract.validation.checks: composer test'];
+        self::assertSame($missing, array_values(array_filter($json['warnings'], static fn (string $warning): bool => str_contains($warning, 'omits the project check'))));
+        self::assertSame(['composer test'], array_column($json['human_decision']['card']['subject']['validation_guidance']['findings'], 'command'));
+        self::assertSame(['composer lint', 'composer test'], array_column($this->guidance()->evaluate(['composer ci'], $base)['findings'], 'command'), 'Without the pre-review list both are missing.');
+    }
+
     public function testTheGermanCardNamesTheCheckLeftToExternalCi(): void
     {
         file_put_contents($this->root . '/ci.yml', "on: push\n");

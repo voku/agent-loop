@@ -15,8 +15,8 @@ use voku\AgentLoop\PathResolver;
  * Findings are deterministic facts, never authority: nothing is executed, refused or approved because of them,
  * and the Contract keeps its exact commands. They are:
  *
- * - `declared_check_missing`: a `contract.validation.checks` command is neither one of the Contract's commands nor left
- *   to external CI (`contract.validation.external_ci`, #1974);
+ * - `declared_check_missing`: a `contract.validation.checks` command is neither one of the Contract's commands, for
+ *   acceptance or before review, nor left to external CI (`contract.validation.external_ci`, #1974);
  * - `preparation_missing`: an entry runs an executable from a Git-ignored path (such as `vendor/bin/…`)
  *   while no declared `contract.validation.prepare` command comes before it. A Run that validates a
  *   tracked-files export has no ignored files, so that entry would exit 127 there;
@@ -57,6 +57,7 @@ final readonly class ContractValidationGuidance
 
     /**
      * @param list<string> $validation the Contract's validation commands, in order
+     * @param list<string> $preReview the commands it runs before review; they count as run, and are not judged themselves
      *
      * @return array{
      *     base_commit: string|null,
@@ -66,7 +67,7 @@ final readonly class ContractValidationGuidance
      *     findings: list<array{code: string, entry: int|null, command: string, executable: string|null}>
      * }
      */
-    public function evaluate(array $validation, ?string $baseCommit): array
+    public function evaluate(array $validation, ?string $baseCommit, array $preReview = []): array
     {
         $settings = new InitContractSettings($this->rootPath);
         $declared = $settings->committedValidation($baseCommit);
@@ -75,9 +76,10 @@ final readonly class ContractValidationGuidance
         $commands = array_map(trim(...), $validation);
         $comparable = array_map(self::comparable(...), $commands);
         $prepare = array_map(self::comparable(...), $declared['prepare']);
+        $covered = [...$comparable, ...array_map(self::comparable(...), $preReview), ...$externalCommands];
         $findings = [];
         foreach ($declared['checks'] as $check) {
-            if (!in_array(self::comparable($check), [...$comparable, ...$externalCommands], true)) {
+            if (!in_array(self::comparable($check), $covered, true)) {
                 $findings[] = ['code' => self::DECLARED_CHECK_MISSING, 'entry' => null, 'command' => $check, 'executable' => null];
             }
         }

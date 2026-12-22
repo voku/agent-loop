@@ -62,6 +62,7 @@ final readonly class HostFrontDoorCommand
 
     /** What a planning host does with the checks the project leaves to external CI; JSON keeps this English text. */
     private const string EXTERNAL_CI_INSTRUCTION = "The project's external CI runs these checks, and a task finishes without waiting for them. Leave them out of --validation and list the focused commands that prove this change. List such a check only when this task must have its result before it finishes; it then blocks like any other validation command.";
+    private const string PREPARE_INSTRUCTION = "Before a command from a Git-ignored path such as vendor/bin, list the project's prepare command it needs.";
 
     private const string DETAILS_HELP = "--details: while a human decision is pending, the text output is the decision brief and each choice's command; --details adds the full decision card and the context. JSON output is the same with and without it.\n";
 
@@ -371,10 +372,13 @@ final readonly class HostFrontDoorCommand
         $planning = null;
         $planningWarning = null;
         $externalCi = ['checks' => [], 'warnings' => []];
+        $prepare = [];
         if ($this->isPlanTemplate($policy)) {
-            $externalCi = (new InitContractSettings($this->rootPath))->committedExternalChecks(GitWorkTree::headCommit($this->rootPath));
+            $head = GitWorkTree::headCommit($this->rootPath);
+            $settings = new InitContractSettings($this->rootPath);
+            $externalCi = $settings->committedExternalChecks($head);
+            $prepare = $externalCi['checks'] === [] ? [] : $settings->committedValidation($head)['prepare'];
             try {
-                $head = GitWorkTree::headCommit($this->rootPath);
                 $choices = (new InitReviewPolicySettings($this->rootPath))->committedPlanningRecommendations($head);
                 if ($choices !== []) {
                     $planning = [
@@ -473,7 +477,9 @@ final readonly class HostFrontDoorCommand
             $payload['references']['project_planning'] = $planning;
         }
         if ($externalCi['checks'] !== []) {
-            $payload['references']['external_ci'] = ['checks' => $externalCi['checks'], 'instruction' => self::EXTERNAL_CI_INSTRUCTION];
+            $payload['references']['external_ci'] = $prepare === []
+                ? ['checks' => $externalCi['checks'], 'instruction' => self::EXTERNAL_CI_INSTRUCTION]
+                : ['checks' => $externalCi['checks'], 'prepare' => $prepare, 'instruction' => self::EXTERNAL_CI_INSTRUCTION . ' ' . self::PREPARE_INSTRUCTION];
         }
         if ($targetEvidence !== null) {
             $payload['references']['target_evidence'] = $targetEvidence;
@@ -559,6 +565,12 @@ final readonly class HostFrontDoorCommand
                     echo '  - ' . TerminalText::line($entry) . "\n";
                 }
                 echo '  ' . $catalog->text(self::EXTERNAL_CI_INSTRUCTION) . "\n";
+                if ($prepare !== []) {
+                    echo '  ' . $catalog->text(self::PREPARE_INSTRUCTION) . "\n";
+                    foreach ($prepare as $command) {
+                        echo '  - ' . TerminalText::line($command) . "\n";
+                    }
+                }
             }
             if ($discovery !== null) {
                 echo sprintf($catalog->text('Pre-PLAN discovery (agent-map, %s):'), $discovery['status']) . "\n";

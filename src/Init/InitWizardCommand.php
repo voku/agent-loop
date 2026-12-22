@@ -93,9 +93,14 @@ final readonly class InitWizardCommand
         'runtime.container' => 'Advanced: change the hook runtime? Enter a JSON object with %s. Omit unchanged keys.',
         'project.advanced' => 'Advanced: change individual settings as a JSON object with dotted keys. Omit unchanged settings. agents replaces the alias map (status, maps_to). Null defaults mean inherited or unset. Defaults: %s. Git-independent commands committed at HEAD: %s',
         'planning.review_stages' => 'Review stages after applying the committed project policy: %s.',
+        // Before the next one: a prompt is matched against these templates in order, and that one matches this text too.
+        'contract.validation.external_ci_more' => 'External CI: this project tracks %s and %s more. Recommended: focused checks in Loop (checks, pre_review), the full suite in external CI (external_ci maps each command to the file that runs it). Read the file first; Loop proposes no command from it.',
         'contract.validation.external_ci' => 'External CI: this project tracks %s. Recommended: focused checks in Loop (checks, pre_review), the full suite in external CI (external_ci maps each command to the file that runs it). Read the file first; Loop proposes no command from it.',
         'contract.validation.no_external_ci' => 'External CI: no tracked GitHub or GitLab CI file found, so no handoff is recommended. Keep the full suite in checks.',
     ];
+
+    /** How many tracked CI files the contract.validation advice names; the question's file list stays complete. */
+    private const int CI_FILES_NAMED = 3;
 
     /** The review.reviewers answer that removes the key, so each profile keeps its own reviewers. */
     public const string PRESET = 'preset';
@@ -1571,11 +1576,24 @@ final readonly class InitWizardCommand
             }
         }
 
+        // The likely full suite first, so a project with many workflows still reads its name.
+        $rank = static fn (string $file): int => match (true) {
+            preg_match('/^(?:\.gitlab-ci|ci|tests?)\.ya?ml$/i', basename($file)) === 1 => 0,
+            preg_match('/(?:^|[-_])(?:ci|tests?)[-_.]/i', basename($file)) === 1 => 1,
+            default => 2,
+        };
+        $named = $files;
+        usort($named, static fn (string $a, string $b): int => $rank($a) <=> $rank($b));
+        $shown = implode(', ', array_slice($named, 0, self::CI_FILES_NAMED));
+        $more = count($files) - self::CI_FILES_NAMED;
+
         return [
             'files' => $files,
-            'advice' => $files === []
-                ? self::PROMPT_TEMPLATES['contract.validation.no_external_ci']
-                : sprintf(self::PROMPT_TEMPLATES['contract.validation.external_ci'], implode(', ', $files)),
+            'advice' => match (true) {
+                $files === [] => self::PROMPT_TEMPLATES['contract.validation.no_external_ci'],
+                $more > 0 => sprintf(self::PROMPT_TEMPLATES['contract.validation.external_ci_more'], $shown, $more),
+                default => sprintf(self::PROMPT_TEMPLATES['contract.validation.external_ci'], $shown),
+            },
         ];
     }
 

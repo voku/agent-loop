@@ -255,7 +255,7 @@ final readonly class WorkflowPlanCommand
             return 1;
         }
 
-        $guidance = (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit);
+        $guidance = (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit, $contract->preReviewValidation);
         $approvalPolicy = $contract->status === TaskContract::CANDIDATE ? (new ContractApprovalPolicy($this->rootPath))->evaluate($contract) : null;
         $warnings = [
             ...$carryWarnings,
