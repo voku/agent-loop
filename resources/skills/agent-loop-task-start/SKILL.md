@@ -42,7 +42,7 @@ When `enter` returned `references.project_planning`, the project committed plann
 
 Keep the normal choice above when the classification is uncertain, or when the change touches templates, commands, agent instructions or what a safeguard enforces. Required reviewers always stay.
 
-When `enter` returned `references.external_ci`, the project's external CI runs those checks and a task finishes without waiting for them. Leave them out of `--validation` and list the focused commands that prove this change; list such a check only when the task needs its result before it finishes. Never report it as passed: Loop did not verify it.
+When `enter` returned `references.external_ci`, the project's external CI runs those checks and a task finishes without waiting for them. Leave them out of `--validation` and list the focused commands that prove this change; list such a check only when the task needs its result before it finishes. When the reference names `prepare` commands, list the needed one before a command from a Git-ignored path such as `vendor/bin`. Never report it as passed: Loop did not verify it.
 
 ## Contract Intent & Scope
 

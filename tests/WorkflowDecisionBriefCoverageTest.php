@@ -96,6 +96,8 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
         'subject.remote_acceptance.events' => self::SHOWN,
         'subject.remote_acceptance.covers' => self::SHOWN,
         'subject.remote_acceptance_error' => self::SHOWN,
+        // One line with each command and its CI file; the label says that Loop did not verify them.
+        'subject.external_ci' => self::SHOWN_DERIVED,
         'subject.workspace.mode' => self::SHOWN_DERIVED,
         'subject.workspace.location' => self::SHOWN,
         'subject.workspace.prepare' => self::SHOWN,
@@ -155,6 +157,7 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
         'subject.developer_interview.questions' => ['answer', 'answer.at', 'answer.by', 'answer.on_revision', 'answer.text', 'asked_at', 'asked_by', 'asked_by_role', 'asked_on_revision', 'evidence', 'id', 'question', 'status', 'waiver', 'waiver.at', 'waiver.by', 'waiver.on_revision', 'waiver.reason', 'why'],
         'subject.developer_interview.round_waiver' => ['at', 'by', 'on_revision', 'reason'],
         'subject.validation_guidance.findings' => ['code', 'command', 'entry', 'executable'],
+        'subject.external_ci' => ['ci_file', 'command', 'verified_by_loop'],
         'proposed_outcomes.previous_contract_declaration' => ['acceptance_criteria', 'behavior_anchors', 'recorded_as_approved', 'revision'],
         'proposed_outcomes.owner_note_review' => ['conflict_detection', 'guidance', 'state'],
     ];
@@ -371,6 +374,7 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
             'Out of scope: none stated',
             'Acceptance criteria: none stated',
             'Validation: php -l src/Foo.php',
+            'Left to external CI, not verified by agent-loop: composer ci (src/Foo.php)',
             'Developer interview: 0 answered, 0 waived, 0 open; round waived by lars: docs/foo.md settles every rule.',
             'Warning: ' . $subject['focused_test_paths']['warnings'][0],
         ], self::between($decisions['approval: waived interview round']['brief'], 'May change: src/Foo.php', 'What approval authorizes: '));
@@ -477,7 +481,7 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
         $decisions['approval: configured project'] = $this->enter();
 
         exec('rm -rf ' . escapeshellarg($this->root) . ' ' . escapeshellarg($this->root . '.agent-loop-runs'));
-        $this->project('{"contract": {"interview": "required", "focused_test_paths": ["**/*.php"]}}');
+        $this->project('{"contract": {"interview": "required", "focused_test_paths": ["**/*.php"], "validation": {"external_ci": {"composer ci": "src/Foo.php"}}}}');
         $this->cli(['plan', 'DEMO-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Add a bar() method to Foo.', '--validation', 'php -l src/Foo.php']);
         $this->cli(['interview', 'DEMO-1', '--waive', 'all', '--reason', 'docs/foo.md settles every rule.', '--by', 'lars']);
         $decisions['approval: waived interview round'] = $this->enter();

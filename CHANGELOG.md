@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## [0.21.72] - 2026-12-22
+
+### Fixed
+
+- A project that leaves its full suite to external CI no longer gets misleading warnings (#1974). The approval card reports no `remote_acceptance` problem when the Contract leaves every covered command to external CI. A declared project check that the Contract runs before review is no longer reported as omitted. While a plan is pending, `references.external_ci` of `enter` also names the project's `prepare` commands, so the planner can list the needed one.
+- The setup wizard names at most three CI files and the number of the others (#1974). It listed every workflow in one sentence. `external_ci.files` in JSON stays complete.
+
 ## [0.21.71] - 2026-12-22
 
 ### Added

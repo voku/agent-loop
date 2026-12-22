@@ -1170,6 +1170,21 @@ final class InitWizardCommandTest extends TestCase
         self::assertStringContainsString('this project tracks .github/workflows/ci.yml, .gitlab-ci.yml. Recommended: focused checks in Loop', $found['external_ci']['advice']);
         self::assertStringNotContainsString('secret-suite', json_encode($found, JSON_THROW_ON_ERROR));
         self::assertSame('{}', $found['default'], 'The advice changes nothing by itself.');
+
+        // Many workflows: three names, the likely suite first, and the number of the others; the list stays complete.
+        foreach (['aaa', 'ci-nightly', 'tests', 'decide', 'zzz'] as $name) {
+            file_put_contents($this->root . '/.github/workflows/' . $name . '.yml', "on: push\n");
+        }
+        $this->git('add', '-A');
+        $this->git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'more ci');
+        $many = $question()['external_ci'];
+        self::assertCount(7, $many['files']);
+        self::assertStringStartsWith('External CI: this project tracks .github/workflows/ci.yml, .github/workflows/tests.yml, .gitlab-ci.yml and 4 more. Recommended: ', $many['advice']);
+
+        // One more than the sentence names, with the partly matching name before the others.
+        $this->git('rm', '-q', '.github/workflows/tests.yml', '.gitlab-ci.yml', '.github/workflows/zzz.yml');
+        $this->git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'less ci');
+        self::assertStringContainsString('tracks .github/workflows/ci.yml, .github/workflows/ci-nightly.yml, .github/workflows/aaa.yml and 1 more. Recommended: ', $question()['external_ci']['advice']);
     }
 
     public function testPolicyChoicesPinDefaultsAndRespectStoredModes(): void

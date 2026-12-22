@@ -157,7 +157,7 @@ final readonly class WorkflowDecisionCardFactory
                 'contract_path' => PathResolver::relativeTo($this->rootPath, $contract->path),
                 'owner_attributions' => $this->ownerAttributions($presentation),
                 'focused_test_paths' => $this->focusedTestPaths($presentation),
-                'validation_guidance' => (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit),
+                'validation_guidance' => (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit, $contract->preReviewValidation),
                 'review_budget' => $reviewPolicy,
             ] + $this->validationPolicy($contract) + $this->externalCi($contract) + $this->workspacePolicy($contract) + ($contract->surfaces === [] ? [] : ['surfaces' => $contract->surfaces]) + $developerInterview + $presentation->delegatedApproval,
             $whyNow,
@@ -1067,6 +1067,7 @@ final readonly class WorkflowDecisionCardFactory
 
     /**
      * The declared remote acceptance coverage of the Contract's acceptance list at its base, or why verify runs locally.
+     * A coverage only of checks this Contract leaves to external CI is no problem to show.
      *
      * @return array<string, mixed>
      */
@@ -1077,7 +1078,12 @@ final readonly class WorkflowDecisionCardFactory
         }
         $warnings = [];
         try {
-            $remote = (new InitContractSettings($this->rootPath))->committedRemoteAcceptance($contract->baseCommit, $contract->validation, $warnings);
+            $remote = (new InitContractSettings($this->rootPath))->committedRemoteAcceptance(
+                $contract->baseCommit,
+                $contract->validation,
+                $warnings,
+                array_column($this->externalCi($contract)['external_ci'] ?? [], 'command'),
+            );
         } catch (RuntimeException $invalid) {
             return ['remote_acceptance_error' => $invalid->getMessage()];
         }

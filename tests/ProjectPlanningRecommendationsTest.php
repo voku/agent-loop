@@ -302,6 +302,25 @@ final class ProjectPlanningRecommendationsTest extends TestCase
             [, $text] = $this->cli($root, ['enter', 'PLAN-1']);
             self::assertStringContainsString("\nChecks the project leaves to external CI:\n  - composer ci (composer.json)\n  The project's external CI runs these checks", $text);
             self::assertStringNotContainsString('[WARN] [WARN]', $text);
+            self::assertArrayNotHasKey('prepare', $data['references']['external_ci']);
+            self::assertStringNotContainsString('prepare command', $data['references']['external_ci']['instruction'] . $text);
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
+    /** #1974: a planner who lists the focused checks learns of the preparation before the plan warns about it. */
+    public function testEnterNamesThePrepareCommandsWithTheExternalChecks(): void
+    {
+        $root = $this->project('{"contract":{"validation":{"prepare":["composer install"],"external_ci":{"composer ci":"composer.json"}}}}');
+        try {
+            [, $stdout] = $this->cli($root, ['enter', 'PLAN-1', '--format=json']);
+            $reference = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR)['references']['external_ci'];
+            self::assertSame(['composer install'], $reference['prepare']);
+            self::assertStringEndsWith(" Before a command from a Git-ignored path such as vendor/bin, list the project's prepare command it needs.", $reference['instruction']);
+
+            [, $text] = $this->cli($root, ['enter', 'PLAN-1']);
+            self::assertStringContainsString("list the project's prepare command it needs.\n  - composer install\n", $text);
         } finally {
             exec('rm -rf ' . escapeshellarg($root));
         }

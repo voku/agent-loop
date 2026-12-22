@@ -203,6 +203,27 @@ final class InitWizardInteractiveTest extends TestCase
         );
     }
 
+    /** #1974: both sentences share their text after the file names, so the longer one must not match the shorter template. */
+    public function testAGermanSessionReadsTheNumberOfFurtherCiFilesInGerman(): void
+    {
+        mkdir($this->root . '/.github/workflows', 0o775, true);
+        foreach (['ci', 'docs', 'lint', 'zzz'] as $name) {
+            file_put_contents($this->root . '/.github/workflows/' . $name . '.yml', "on: push\n");
+        }
+        $git = 'git -C ' . escapeshellarg($this->root);
+        exec($git . ' init -q && ' . $git . ' add .github && ' . $git . ' -c user.name=t -c user.email=t@example.invalid commit -qm ci 2>&1', $output, $committed);
+        self::assertSame(0, $committed, implode("\n", $output));
+        putenv('AGENT_LOOP_HOST_SESSION_ID=wizard-de');
+        ob_start();
+        (new WorkflowInteractionCommand())->run(['wizard-de', 'collaborative']);
+        (new WorkflowInteractionCommand())->run(['wizard-de', '--language=de']);
+        ob_end_clean();
+
+        [, , $german] = $this->wizard(['--interactive'], self::SCRIPT);
+
+        self::assertStringContainsString('  Externe CI: Dieses Projekt enthält .github/workflows/ci.yml, .github/workflows/docs.yml, .github/workflows/lint.yml und 1 weitere. Empfehlung: ', $german);
+    }
+
     public function testInvalidInputIsAskedAgainAndEndOfInputFailsWithoutBlocking(): void
     {
         [$exit, , $stderr] = $this->wizard(['--interactive'], "cobol\nk\nphp\n" . substr(self::SCRIPT, strlen("php,typescript\n")));

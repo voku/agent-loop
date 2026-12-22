@@ -247,17 +247,19 @@ final readonly class InitContractSettings
      * read (not a JSON object, or `contract` or `contract.validation` not an object) also yields null, so verify runs
      * locally, but it is not taken for an unconfigured project: a warning in `$warnings` names the problem. A valid
      * declaration whose `covers` keys differ from `$acceptance` also yields null and a warning: CI evidence for part of
-     * the list proves nothing about the rest, so verify runs the complete list locally. A declared value that is not
+     * the list proves nothing about the rest, so verify runs the complete list locally. No warning when each covered
+     * command is in `$leftToExternalCi`: the Contract then needs none of them by design. A declared value that is not
      * valid in itself throws: the plan is refused rather than verified with a coverage nobody approved.
      *
      * @param list<string> $acceptance
      * @param list<string> $warnings
+     * @param list<string> $leftToExternalCi the commands this Contract leaves to external CI
      *
      * @param-out list<string> $warnings
      *
      * @return RemoteAcceptance|null
      */
-    public function committedRemoteAcceptance(?string $commit, array $acceptance, array &$warnings = []): ?array
+    public function committedRemoteAcceptance(?string $commit, array $acceptance, array &$warnings = [], array $leftToExternalCi = []): ?array
     {
         $commit = $commit === null ? null : (GitWorkTree::resolveCommit($this->rootPath, $commit) ?? $commit);
         $content = $commit === null ? null : GitWorkTree::fileAt($this->rootPath, $commit, ProjectLayout::CONFIG_RELATIVE);
@@ -282,6 +284,9 @@ final readonly class InitContractSettings
         try {
             $covered = array_map(strval(...), array_keys(ExecutionPlan::remoteAcceptance($validation['remote_acceptance'], null)['covers']));
             if (array_diff($covered, $acceptance) !== [] || array_diff($acceptance, $covered) !== []) {
+                if (array_diff($covered, $leftToExternalCi) === []) {
+                    return null;
+                }
                 $warnings[] = sprintf(
                     'contract.validation.remote_acceptance covers %s, not exactly the acceptance commands of this Contract (%s), so verify runs the complete acceptance list locally.',
                     implode(', ', $covered),
