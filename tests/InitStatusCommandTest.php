@@ -9,7 +9,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Dogfood\ProcessRunner;
 use voku\AgentLoop\Init\InitStatusCommand;
-use voku\AgentLoop\Init\InitSyncSkillsCommand;
+use voku\AgentLoop\Tests\Support\ProjectAssets;
 
 /**
  * @internal
@@ -287,14 +287,14 @@ final class InitStatusCommandTest extends TestCase
         mkdir(dirname($source), 0o775, true);
         file_put_contents($source, "# Demo\n");
 
-        $sync = $this->runSyncSkills(['--agent=codex']);
+        $sync = ProjectAssets::install($this->root, ['--agent=codex']);
         self::assertSame(0, $sync['exit'], $sync['output']);
         self::assertStringContainsString('[OK] codex skills: current: demo-skill', $this->runStatus([])['output']);
 
         file_put_contents($target, "# Local edit\n");
         self::assertStringContainsString('[WARN] codex skills: locally modified: demo-skill', $this->runStatus([])['output']);
 
-        $repair = $this->runSyncSkills(['--agent=codex']);
+        $repair = ProjectAssets::install($this->root, ['--agent=codex']);
         self::assertSame(0, $repair['exit'], $repair['output']);
         self::assertStringContainsString('[OK] codex skills: current: demo-skill', $this->runStatus([])['output']);
 
@@ -311,7 +311,7 @@ final class InitStatusCommandTest extends TestCase
         file_put_contents($source, "# Canonical\n");
         file_put_contents($target, "# Existing project-owned content\n");
 
-        $sync = $this->runSyncSkills(['--agent=codex', '--adopt-existing']);
+        $sync = ProjectAssets::install($this->root, ['--agent=codex', '--adopt-existing']);
         self::assertSame(0, $sync['exit'], $sync['output']);
 
         $output = $this->runStatus([])['output'];
@@ -325,7 +325,7 @@ final class InitStatusCommandTest extends TestCase
         mkdir(dirname($source), 0o775, true);
         file_put_contents($source, "# Demo\n");
 
-        $sync = $this->runSyncSkills(['--agent=codex']);
+        $sync = ProjectAssets::install($this->root, ['--agent=codex']);
         self::assertSame(0, $sync['exit'], $sync['output']);
 
         $manifestPath = $this->root . '/.codex/skills/.agent-loop-manifest.json';
@@ -338,7 +338,7 @@ final class InitStatusCommandTest extends TestCase
             $this->runStatus([])['output'],
         );
 
-        $repair = $this->runSyncSkills(['--agent=codex']);
+        $repair = ProjectAssets::install($this->root, ['--agent=codex']);
         self::assertSame(0, $repair['exit'], $repair['output']);
         $output = $this->runStatus([])['output'];
         self::assertStringContainsString('[OK] codex skills: current: demo-skill', $output);
@@ -469,21 +469,6 @@ final class InitStatusCommandTest extends TestCase
 
         self::assertStringContainsString('[WARN] Git hooks: project policy exists but core.hooksPath is unset', $output);
         self::assertStringContainsString('  vendor/bin/agent-loop setup sync-githooks --hooks-dir=.githooks', $output);
-    }
-
-    /**
-     * @param list<string> $tokens
-     * @return array{exit: int, output: string}
-     */
-    private function runSyncSkills(array $tokens): array
-    {
-        $command = new InitSyncSkillsCommand($this->root);
-
-        ob_start();
-        $exit = $command->run($tokens);
-        $output = (string) ob_get_clean();
-
-        return ['exit' => $exit, 'output' => $output];
     }
 
     /**

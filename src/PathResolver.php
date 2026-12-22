@@ -11,7 +11,7 @@ namespace voku\AgentLoop;
  * directory and a stored artifact reference are the same question asked three
  * ways: is this absolute, and if not, what is it relative to? Every private
  * answer to it agreed with this one only on Unix and only by accident, which is
- * how `init status` and `init sync-hooks` came to report two different Codex
+ * how `setup status` and `setup sync-hooks` came to report two different Codex
  * hooks directories for one `CODEX_HOME`.
  */
 final class PathResolver

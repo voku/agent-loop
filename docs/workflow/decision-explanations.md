@@ -7,7 +7,7 @@ It is presentation only. It approves nothing, changes no workflow state, and add
 ## See the current card without writing an explanation
 
 ```bash
-agent-loop init doctor
+agent-loop setup doctor
 agent-loop enter TASK-1 --visual
 agent-loop workflow explain TASK-1 --card
 agent-loop workflow explain TASK-1 --card --format text
@@ -34,7 +34,7 @@ For `ask`, offer the explanation when a human decision other than a Contract app
 
 `interaction.decision_presentation` is a separate preference for the agent-ui Contract approval view. Setting it to `html` does not generate this standalone explanation. The standalone page requires neither agent-ui nor a server.
 
-After upgrading an existing installation, run `agent-loop init install-assets --agent=codex` (substitute your host for `codex`) to refresh the workflow skill and managed instructions. Check that the managed section of `AGENTS.md` directs the agent to `agent-loop-workflow` before presenting a decision. Start a fresh session so the host loads the updated instructions.
+After upgrading an existing installation, run `agent-loop setup install-assets --agent=codex` (substitute your host for `codex`) to refresh the workflow skill and managed instructions. Check that the managed section of `AGENTS.md` directs the agent to `agent-loop-workflow` before presenting a decision. Start a fresh session so the host loads the updated instructions.
 
 ## Automatic views for Codex and Claude Code
 

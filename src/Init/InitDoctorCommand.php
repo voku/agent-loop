@@ -56,7 +56,7 @@ final readonly class InitDoctorCommand
 
     /**
      * The decisions this command used to make inline now live in the owner's
-     * typed setup domain, so `init doctor` and every typed host consumer can
+     * typed setup domain, so `setup doctor` and every typed host consumer can
      * never disagree about what the repository looks like.
      *
      * @param array{decision_presentation: string, human_explanations: string} $interaction

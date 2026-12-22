@@ -243,7 +243,7 @@ final class ReleaseSetDogfood
 
     private function scaffold(): void
     {
-        $this->mustRun(['vendor/bin/agent-loop', 'init', 'scaffold', '--demo', '--agent=codex']);
+        $this->mustRun(['vendor/bin/agent-loop', 'setup', 'scaffold', '--demo', '--agent=codex']);
         $this->assertFile($this->consumerRoot . '/.agent-loop/tasks/DEMO-1.md');
         $this->assertFile($this->consumerRoot . '/.agent-loop/todo/cards/DEMO-1.md');
         $this->assertProjectedHostInstructions();
@@ -274,12 +274,12 @@ final class ReleaseSetDogfood
 
     private function composerSkillsProjection(): void
     {
-        $this->mustRun(['vendor/bin/agent-loop', 'init', 'install-assets', '--agent=all']);
+        $this->mustRun(['vendor/bin/agent-loop', 'setup', 'install-assets', '--agent=all']);
         $skill = $this->consumerRoot . '/.codex/skills/engineering-codelight/SKILL.md';
         $this->assertFile($skill);
         $this->artifact($skill);
         $before = $this->projectedSkillsSnapshot();
-        $this->mustRun(['vendor/bin/agent-loop', 'init', 'install-assets', '--agent=all']);
+        $this->mustRun(['vendor/bin/agent-loop', 'setup', 'install-assets', '--agent=all']);
         if ($before !== $this->projectedSkillsSnapshot()) {
             throw new ReleaseSetFailure('Repeated Composer skill projection did not converge.');
         }
@@ -1209,17 +1209,17 @@ final class ReleaseSetDogfood
         $managedContent = substr($content, $begin, ($end + strlen($endMarker)) - $begin);
 
         foreach ([
-            'vendor/bin/agent-loop init status',
-            'init sync-instructions',
+            'vendor/bin/agent-loop setup status',
+            'setup install-assets',
         ] as $expected) {
             if (!str_contains($managedContent, $expected)) {
                 throw new ReleaseSetFailure('Projected host instructions are missing release route: ' . $expected);
             }
         }
 
-        $this->mustRun(['vendor/bin/agent-loop', 'init', 'status']);
+        $this->mustRun(['vendor/bin/agent-loop', 'setup', 'status']);
         $this->mustRun([
-            'vendor/bin/agent-loop', 'init', 'sync-instructions', '--agent=codex', '--dry-run',
+            'vendor/bin/agent-loop', 'setup', 'install-assets', '--agent=codex', '--dry-run',
         ]);
         $this->artifact($path);
 

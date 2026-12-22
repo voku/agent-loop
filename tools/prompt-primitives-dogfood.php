@@ -47,7 +47,7 @@ final class PromptPrimitivesDogfood
         try {
             $this->runCommand(['composer', 'update', '--no-interaction', '--prefer-dist', '--no-progress', '--no-ansi']);
             $this->assertFile('vendor/voku/agent-loop/resources/prompts/operating-prompts.json');
-            $this->runCommand(['vendor/bin/agent-loop', 'init', 'scaffold']);
+            $this->runCommand(['vendor/bin/agent-loop', 'setup', 'scaffold']);
             $this->plan();
             $revision = $this->contractRevision();
             $this->runCommand([

@@ -6,7 +6,7 @@
 # container. These helpers resolve that once, so every hook stays a few readable
 # lines instead of repeating the same container lookup.
 #
-# Values come from agent-loop-hooks.env next to this file, which `init
+# Values come from agent-loop-hooks.env next to this file, which `setup
 # sync-githooks` renders from the host's configuration. Anything unset falls back
 # to a plain host execution, so a project without containers still works.
 

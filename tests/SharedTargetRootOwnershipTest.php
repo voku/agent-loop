@@ -15,7 +15,6 @@ use voku\AgentLoop\Init\HostRuntimeProbe;
 use voku\AgentLoop\Init\InitInstallAssetsCommand;
 use voku\AgentLoop\Init\InitSyncHooksCommand;
 use voku\AgentLoop\Init\InitSyncManifest;
-use voku\AgentLoop\Init\InitSyncSkillsCommand;
 use voku\AgentLoop\Init\ManagedAssetUninstaller;
 use voku\AgentLoop\Init\InitUninstallAssetsCommand;
 use voku\AgentLoop\Init\ManagedAssetOperationKind;
@@ -123,7 +122,7 @@ final class SharedTargetRootOwnershipTest extends TestCase
     private function assertSkillWritesBlocked(): void
     {
         $before = $this->snapshot($this->shared);
-        $output = $this->captured(fn (): int => (new InitSyncSkillsCommand($this->alpha))->run(['--agent=codex', '--skills-root', 'local-skills', '--force']), 1);
+        $output = $this->captured(fn (): int => (new InitInstallAssetsCommand($this->alpha))->run(['--agent=codex', '--no-package-skills', '--extra-skills-root', 'local-skills', '--force']), 1);
         self::assertStringContainsString('project-local', $output);
         $service = new RepositorySetupService($this->alpha);
         $plan = $service->planInstall('codex');

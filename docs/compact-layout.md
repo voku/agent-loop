@@ -13,7 +13,7 @@ one obvious home.
 For a new repository:
 
 ```bash
-vendor/bin/agent-loop init scaffold
+vendor/bin/agent-loop setup scaffold
 ```
 
 This creates the workflow-state tree:
@@ -106,7 +106,7 @@ sources of truth quietly diverging.
 
 Client-specific projections such as `.codex/`, `.claude/`, `.agents/`, or
 `.github/agents/` are not workflow state. They are created only when their
-corresponding `init install-assets` / sync command is explicitly run.
+corresponding `setup install-assets` / sync command is explicitly run.
 
 Using `.agent-loop/` does not create host projections merely because the
 repository uses `agent-loop`.

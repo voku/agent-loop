@@ -379,7 +379,7 @@ final class WorkflowStatusCommandTest extends TestCase
         $current = json_decode($currentOutput, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(0, $currentExit);
         self::assertSame('current', $current['storage']['state'] ?? null);
-        self::assertSame('legacy_inferred', $current['manifest']['mode'] ?? null);
+        self::assertSame('unplanned', $current['manifest']['mode'] ?? null);
 
         (new TaskContractStore($this->root))->create(
             'ABC-123',

@@ -20,7 +20,7 @@ AGENT_LOOP_CONFIG ?= .agent-loop/init.json
 # --force keeps a repeated sync idempotent: canonical skills do change, and the
 # target content is a generated copy, not a hand-edited file.
 AGENT_LOOP_SYNC_FLAGS ?= --force
-AGENT_LOOP_INIT = $(AGENT_LOOP_BIN) init
+AGENT_LOOP_INIT = $(AGENT_LOOP_BIN) setup
 AGENT_LOOP_WITH_CONFIG = --config "$(AGENT_LOOP_CONFIG)"
 AGENT_LOOP_DEFAULT_ACTOR ?= $(USER)
 AGENT_LOOP_DEFAULT_VALIDATION ?= composer ci
@@ -41,7 +41,7 @@ AGENT_DREAM_REPORT ?= .agent-loop/dream/latest.json
 #
 # Without a host definition, the default runs the command where the generated
 # Git hook runtime says the project tooling lives: in the container declared by
-# `runtime.container` in .agent-loop/init.json (see `init sync-githooks`), or on
+# `runtime.container` in .agent-loop/init.json (see `setup sync-githooks`), or on
 # the host when no container is declared, Docker is unavailable, or the hook
 # library has not been generated. The command reaches that runtime as one quoted
 # argument, never as rewritten shell source.
@@ -51,18 +51,9 @@ if [ -f "$(AGENT_LOOP_GITHOOKS_DIR)/lib/agent-loop-hooks.sh" ]; then bash -c '. 
 endef
 endif
 
-.PHONY: agent_init_doctor ## diagnose agent-loop init path resolution and installed agent assets
+.PHONY: agent_init_doctor ## diagnose agent-loop setup path resolution and installed agent assets
 agent_init_doctor:
 	$(AGENT_LOOP_INIT) doctor $(AGENT_LOOP_WITH_CONFIG)
-
-.PHONY: agent_init_install_plan ## print a reviewed install plan, e.g. make agent_init_install_plan PROFILE=wsl2 AGENT=codex
-agent_init_install_plan:
-	@if [ -z "$(PROFILE)" ] || [ -z "$(AGENT)" ]; then \
-		echo "❌ Missing PROFILE or AGENT parameter"; \
-		echo "   Usage: make agent_init_install_plan PROFILE=wsl2|linux|windows AGENT=codex|claude|opencode|copilot|gemini|antigravity|cursor"; \
-		exit 1; \
-	fi
-	$(AGENT_LOOP_INIT) install-plan --profile "$(PROFILE)" --agent "$(AGENT)"
 
 .PHONY: agent_init_status ## show which agent assets are installed and managed
 agent_init_status:
@@ -95,69 +86,9 @@ validate_claude_hooks:
 .PHONY: validate_agent_assets ## validate every repo-managed agent asset kind
 validate_agent_assets: validate_agent_skills validate_agent_subagents validate_codex_hooks validate_claude_hooks
 
-.PHONY: install_codex_skills ## sync repo-managed skills for Codex
-install_codex_skills:
-	$(AGENT_LOOP_INIT) sync-skills --agent=codex $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
-
-.PHONY: install_claude_skills ## sync repo-managed skills for Claude Code
-install_claude_skills:
-	$(AGENT_LOOP_INIT) sync-skills --agent=claude $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
-
-.PHONY: install_opencode_skills ## sync repo-managed skills for OpenCode
-install_opencode_skills:
-	$(AGENT_LOOP_INIT) sync-skills --agent=opencode $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
-
-.PHONY: install_copilot_skills ## sync repo-managed skills for GitHub Copilot
-install_copilot_skills:
-	$(AGENT_LOOP_INIT) sync-skills --agent=copilot $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
-
-.PHONY: install_gemini_skills ## sync repo-managed skills for Gemini CLI
-install_gemini_skills:
-	$(AGENT_LOOP_INIT) sync-skills --agent=gemini $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
-
-.PHONY: install_antigravity_skills ## sync repo-managed skills for Antigravity
-install_antigravity_skills:
-	$(AGENT_LOOP_INIT) sync-skills --agent=antigravity $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
-
-.PHONY: install_cursor_skills ## sync repo-managed skills for Cursor
-install_cursor_skills:
-	$(AGENT_LOOP_INIT) sync-skills --agent=cursor $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
-
-.PHONY: install_agent_skills ## sync repo-managed skills for every canonical client
-install_agent_skills:
-	$(AGENT_LOOP_INIT) sync-skills --agent=all $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
-
-.PHONY: install_codex_agents ## sync repo-managed subagents for Codex
-install_codex_agents:
-	$(AGENT_LOOP_INIT) sync-subagents --agent=codex $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
-
-.PHONY: install_claude_agents ## sync repo-managed subagents for Claude Code
-install_claude_agents:
-	$(AGENT_LOOP_INIT) sync-subagents --agent=claude $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
-
-.PHONY: install_opencode_agents ## sync repo-managed subagents for OpenCode
-install_opencode_agents:
-	$(AGENT_LOOP_INIT) sync-subagents --agent=opencode $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
-
-.PHONY: install_copilot_agents ## sync repo-managed subagents for GitHub Copilot
-install_copilot_agents:
-	$(AGENT_LOOP_INIT) sync-subagents --agent=copilot $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
-
-.PHONY: install_gemini_agents ## sync repo-managed subagents for Gemini CLI
-install_gemini_agents:
-	$(AGENT_LOOP_INIT) sync-subagents --agent=gemini $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
-
-.PHONY: install_antigravity_agents ## sync repo-managed subagents for Antigravity
-install_antigravity_agents:
-	$(AGENT_LOOP_INIT) sync-subagents --agent=antigravity $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
-
-.PHONY: install_cursor_agents ## sync repo-managed subagents for Cursor
-install_cursor_agents:
-	$(AGENT_LOOP_INIT) sync-subagents --agent=cursor $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
-
-.PHONY: install_agent_subagents ## sync repo-managed subagents for every supported client
-install_agent_subagents:
-	$(AGENT_LOOP_INIT) sync-subagents --agent=all $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
+.PHONY: install_client_assets ## install skills, subagents and instructions for every client, or for one: AGENT=codex
+install_client_assets:
+	$(AGENT_LOOP_INIT) install-assets --agent=$(if $(AGENT),$(AGENT),all) --skip-git-config $(AGENT_LOOP_WITH_CONFIG) $(AGENT_LOOP_SYNC_FLAGS)
 
 .PHONY: install_codex_hooks ## sync repo-managed hooks into the Codex client directory
 install_codex_hooks:
@@ -170,8 +101,8 @@ install_claude_hooks:
 .PHONY: install_agent_hooks ## sync repo-managed hooks for every client that supports them
 install_agent_hooks: install_codex_hooks install_claude_hooks
 
-.PHONY: install_agent_assets ## sync every repo-managed agent asset kind
-install_agent_assets: install_agent_skills install_agent_subagents install_agent_hooks
+.PHONY: install_agent_assets ## install every agent asset kind, repo-managed hooks included
+install_agent_assets: install_client_assets install_agent_hooks
 
 # Package-owned Git hooks (agent-map index refresh on post-merge / post-checkout) plus
 # core.hooksPath and commit.template. Host-owned hooks in the same directory are untouched.
@@ -280,11 +211,6 @@ agent_workflow_context:
 agent_workflow_report:
 	@test -n "$(TASK)" || { echo "TASK is required, e.g. make agent_workflow_report TASK=TASK-123"; exit 1; }
 	$(call AGENT_LOOP_RUN,$(AGENT_LOOP_BIN) workflow report "$(TASK)" $(ARGS),agent_workflow_report,)
-
-.PHONY: agent_workflow_transparency ## inspect scope and review evidence, e.g. make agent_workflow_transparency TASK=TASK-123
-agent_workflow_transparency:
-	@test -n "$(TASK)" || { echo "TASK is required, e.g. make agent_workflow_transparency TASK=TASK-123"; exit 1; }
-	$(call AGENT_LOOP_RUN,$(AGENT_LOOP_BIN) workflow transparency "$(TASK)" $(ARGS),agent_workflow_transparency,)
 
 .PHONY: agent_workflow_review ## write a human review projection, e.g. make agent_workflow_review TASK=TASK-123
 agent_workflow_review:

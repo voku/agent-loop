@@ -11,10 +11,10 @@ use RuntimeException;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\Transparency\WorkflowTransparencyService;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 use voku\AgentLoop\Workflow\WorkflowReportCommand;
 use voku\AgentLoop\Workflow\WorkflowStatusCommand;
-use voku\AgentLoop\Workflow\WorkflowTransparencyCommand;
 
 /**
  * #1263: a human sees which focused test files may join a Contract later without a new
@@ -181,10 +181,9 @@ final class FocusedTestCarryTransparencyTest extends TestCase
         self::assertSame('focused_tests', $reportJson['contract']['approval']['approval_carry_kind']);
         self::assertStringContainsString('Contract: approved revision 2 (approved by lars, carried from revision 1 for added focused tests)', $reportText);
 
-        [$transparencyJson, $transparencyText] = $this->commandOutputs(WorkflowTransparencyCommand::class);
+        $transparencyJson = (new WorkflowTransparencyService($this->root))->task(self::TASK)->toArray();
         self::assertSame(1, $transparencyJson['contract']['approval_carried_from_revision']);
         self::assertSame('focused_tests', $transparencyJson['contract']['approval_carry_kind']);
-        self::assertStringContainsString('Contract: approved revision 2 (approved by lars, carried from revision 1 for added focused tests)', $transparencyText);
     }
 
     public function testAGenuinelyApprovedRevisionIsShownAsBefore(): void
@@ -205,10 +204,9 @@ final class FocusedTestCarryTransparencyTest extends TestCase
         self::assertNull($reportJson['contract']['approval']['approval_carried_from_revision']);
         self::assertStringContainsString("Contract: approved revision 1 (approved by lars)\n", $reportText);
 
-        [$transparencyJson, $transparencyText] = $this->commandOutputs(WorkflowTransparencyCommand::class);
+        $transparencyJson = (new WorkflowTransparencyService($this->root))->task(self::TASK)->toArray();
         self::assertNull($transparencyJson['contract']['approval_carried_from_revision']);
         self::assertNull($transparencyJson['contract']['approval_carry_kind']);
-        self::assertStringContainsString("Contract: approved revision 1 (approved by lars)\n", $transparencyText);
     }
 
     public function testACommittedPatternWarningAppearsOnTheCarriedPath(): void
@@ -277,7 +275,7 @@ final class FocusedTestCarryTransparencyTest extends TestCase
     }
 
     /**
-     * @param class-string<WorkflowStatusCommand|WorkflowReportCommand|WorkflowTransparencyCommand> $command
+     * @param class-string<WorkflowStatusCommand|WorkflowReportCommand> $command
      *
      * @return array{0: array<string, mixed>, 1: string}
      */
@@ -291,7 +289,7 @@ final class FocusedTestCarryTransparencyTest extends TestCase
     }
 
     /**
-     * @param class-string<WorkflowStatusCommand|WorkflowReportCommand|WorkflowTransparencyCommand> $command
+     * @param class-string<WorkflowStatusCommand|WorkflowReportCommand> $command
      * @param list<string> $arguments
      */
     private function runCommand(string $command, array $arguments): string

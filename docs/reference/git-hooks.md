@@ -16,13 +16,13 @@ git commit
 | Change the header format, forbid or require text in a message | `commit_msg` in `.agent-loop/githooks.json` |
 | Change which checks run before a commit | `pre_commit.checks` in `.agent-loop/githooks.json` |
 | Run a check after each commit (report only) | `post_commit.checks` in `.agent-loop/githooks.json` |
-| Change how the hooks run (container, paths) | `.agent-loop/init.json`, then `init sync-githooks` |
-| Fix a wrapper script in the hooks directory | Nothing by hand: `init sync-githooks` regenerates it |
+| Change how the hooks run (container, paths) | `.agent-loop/init.json`, then `setup sync-githooks` |
+| Fix a wrapper script in the hooks directory | Nothing by hand: `setup sync-githooks` regenerates it |
 | Change the logic that applies the rules | The package (`src/GitHooks/`), with a test |
 
 A project skill or instruction file that is installed into an agent directory
 (for example under a dot-directory that is git-ignored) is a generated copy.
-Edit the tracked source and re-run the matching `init sync-*` command; see
+Edit the tracked source and run `setup install-assets` again; see
 [agent-assets.md](agent-assets.md).
 
 Without `.agent-loop/githooks.json` the hooks do nothing.
@@ -44,7 +44,7 @@ Without `.agent-loop/githooks.json` the hooks do nothing.
 - an invalid `post_commit` entry (for example a per-file check) is reported by
   the post-commit hook as `[WARN]`; it does not affect `pre-commit` or `commit-msg`;
 - a project that already keeps its own unmanaged `.githooks/post-commit` keeps
-  it: `init sync-githooks` warns and leaves it alone. Move its commands to
+  it: `setup sync-githooks` warns and leaves it alone. Move its commands to
   `post_commit.checks` and delete the file, or use `--force`, to get the managed hook;
 - a project without a `post_commit` key pays nothing: the wrapper exits before
   starting `agent-loop` or its container.
@@ -70,7 +70,7 @@ Example: catch loose objects that a nearly full disk wrote as 0-byte files.
 | `header_hint` | string | Shown after a header violation, for example `type(scope): subject`. |
 | `trivial_header_pattern` | PCRE string | Headers that match are exempt from the required section. Forbidden patterns still apply. |
 | `forbidden_patterns` | list of `{pattern, message}` | Every pattern is matched against the whole message Git will store. A match blocks the commit and prints `message`. |
-| `examples` | `{pass: [...], fail: [...]}` | Messages the convention must accept (`pass`) and must reject (`fail`). `githooks verify` and `init doctor` run them through the same validator, see [Prove the rules still work](#prove-the-rules-still-work). |
+| `examples` | `{pass: [...], fail: [...]}` | Messages the convention must accept (`pass`) and must reject (`fail`). `githooks verify` and `setup doctor` run them through the same validator, see [Prove the rules still work](#prove-the-rules-still-work). |
 | `required_section` | string | Name of a section (`WHY` matches `WHY:` at line start) that non-trivial commits must contain with real content. |
 | `section_headers` | list of strings | The other headers of the commit template (default `["EVIDENCE"]`). One of them, spelled exactly (case-sensitive), ends the required section even with text on the same line; a bare all-caps `KEY:` line alone also ends it. Any other `Key: value` line, such as `CI: failed on main ...`, belongs to the section. |
 | `vague_phrases` | list of strings | Phrases that make a short section count as vague. |
@@ -148,7 +148,7 @@ contain" into "must not lack":
 ## Prove the rules still work
 
 An installed, current hook can still enforce the wrong thing: a pattern that never matches, or a backslash lost on
-the way into JSON. `init doctor` already checks that the hooks are active and current; it cannot know what the rules
+the way into JSON. `setup doctor` already checks that the hooks are active and current; it cannot know what the rules
 are meant to do. Declare that next to the rules:
 
 ```json
@@ -171,7 +171,7 @@ vendor/bin/agent-loop githooks verify
 ```
 
 `verify` prints `Commit message examples verified: 1 pass, 1 fail.` and exits 0. It exits 1 and names the example when a
-`pass` message is rejected or a `fail` message is accepted. `init doctor` and `init status` show the same result as a
+`pass` message is rejected or a `fail` message is accepted. `setup doctor` and `setup status` show the same result as a
 `Git hook rules:` line (`[OK]`, or `[WARN]` with the first mismatch); a project without `examples` gets no line. Keep
 one `fail` example per `forbidden_patterns` entry so that a rule that stopped matching turns the check red.
 

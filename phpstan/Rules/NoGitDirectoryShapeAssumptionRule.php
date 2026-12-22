@@ -18,8 +18,8 @@ use PHPStan\Rules\RuleErrorBuilder;
  *
  * `git worktree add` writes `.git` as a *file* pointing at the shared
  * repository, and so does a submodule. `is_dir($root . '/.git')` therefore
- * reported a valid linked worktree as "not a repository": `init doctor` warned
- * that Git was missing, and `init sync-githooks` silently skipped
+ * reported a valid linked worktree as "not a repository": `setup doctor` warned
+ * that Git was missing, and `setup sync-githooks` silently skipped
  * `core.hooksPath`/`commit.template` while still writing the hook files, so the
  * hooks were installed but never reachable.
  *

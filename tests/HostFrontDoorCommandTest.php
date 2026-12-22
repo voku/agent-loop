@@ -56,7 +56,7 @@ final class HostFrontDoorCommandTest extends TestCase
         $payload = $this->json($result['stdout']);
         self::assertSame('enter', $payload['command']);
         self::assertFalse($payload['mutation_ready']);
-        self::assertSame('legacy_inferred', $payload['manifest']['mode']);
+        self::assertSame('unplanned', $payload['manifest']['mode']);
         self::assertStringContainsString('workflow plan ABC-123', $payload['next_action']);
         self::assertSame([
             'executable' => 'agent-loop',

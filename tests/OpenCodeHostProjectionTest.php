@@ -8,7 +8,7 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
-use voku\AgentLoop\Init\InitSyncSubagentsCommand;
+use voku\AgentLoop\Tests\Support\ProjectAssets;
 
 /** @internal */
 final class OpenCodeHostProjectionTest extends TestCase
@@ -54,15 +54,9 @@ final class OpenCodeHostProjectionTest extends TestCase
 
     public function testOpenCodeAgentUsesFilenameIdentityAndNativeSubagentFrontmatter(): void
     {
-        ob_start();
-        try {
-            $exit = (new InitSyncSubagentsCommand($this->root))->run(['--agent=opencode']);
-            $output = (string) ob_get_contents();
-        } finally {
-            ob_end_clean();
-        }
+        $installed = ProjectAssets::install($this->root, ['--agent=opencode']);
 
-        self::assertSame(0, $exit, $output);
+        self::assertSame(0, $installed['exit'], $installed['output']);
         $path = $this->root . '/.opencode/agents/reviewer.md';
         self::assertFileExists($path);
 

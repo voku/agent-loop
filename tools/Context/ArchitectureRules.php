@@ -43,7 +43,7 @@ enum ArchitectureRules implements RuleIdentifier
                 owner: 'voku/agent-loop',
                 rationale: 'A second literal is a second answer to "where does this live", and the two agree only in the '
                     . 'default configuration. That is how a read-only projection kept reading a pre-consolidation session '
-                    . 'root after the migration, and how `init tools` reported a built agent-map index as never built '
+                    . 'root after the migration, and how `setup tools` reported a built agent-map index as never built '
                     . 'while ignoring a configured state_root.',
                 verifiedBy: [ProjectLayoutOwnershipTest::class, InitToolsCommandTest::class],
                 refs: ['docs/compact-layout.md', 'src/ProjectLayout.php'],

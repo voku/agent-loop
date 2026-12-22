@@ -85,7 +85,7 @@ agent-loop workflow
 agent-loop edit
 agent-loop review
 agent-loop learn
-agent-loop init
+agent-loop setup
 ```
 
 A command that exists in managed guidance but not in the installed runtime is a

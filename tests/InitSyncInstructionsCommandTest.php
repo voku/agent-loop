@@ -79,8 +79,8 @@ final class InitSyncInstructionsCommandTest extends TestCase
         self::assertStringContainsString('never override a `blocked` or `review_required` plan', $agents);
         // #1724: the one narrow publication a waiting remote acceptance allows, and nothing beyond it.
         self::assertStringContainsString('While its `status` is `publish_candidate_only` (`remote_acceptance_publication`), you may do exactly one thing: commit exactly the candidate tree with the named base as its parent and push that commit fast-forward (no force) to the branch you are authorized to push; it grants no other commit, push, PR, merge, approval or repair.', $agents);
-        self::assertStringContainsString('vendor/bin/agent-loop init status', $agents);
-        self::assertStringContainsString('init sync-instructions', $agents);
+        self::assertStringContainsString('vendor/bin/agent-loop setup status', $agents);
+        self::assertStringContainsString('setup install-assets --agent=<host> --dry-run', $agents);
         self::assertStringContainsString('voku/agent-learning', $agents);
         self::assertStringContainsString('agent-learning-consumer', $agents);
         self::assertStringNotContainsString('agent-map', $agents);
@@ -220,7 +220,7 @@ final class InitSyncInstructionsCommandTest extends TestCase
         self::assertStringContainsString('`vendor/bin/agent-loop finish <task-id>', $consumerRouter);
         self::assertStringNotContainsString('{{agent_loop_cli}}', $consumerRouter);
         // Without --agent, several coding hosts on PATH end in a decision the reading agent can answer itself.
-        self::assertStringContainsString('`vendor/bin/agent-loop init host-status --agent=<host> --format=json`', $consumerRouter);
+        self::assertStringContainsString('`vendor/bin/agent-loop setup host-status --agent=<host> --format=json`', $consumerRouter);
 
         file_put_contents(
             $this->root . '/composer.json',
@@ -272,7 +272,7 @@ final class InitSyncInstructionsCommandTest extends TestCase
         unlink($this->root . '/CLAUDE.md');
         symlink('AGENTS.md', $this->root . '/CLAUDE.md');
 
-        // Otherwise `init host-status` keeps demanding the same destructive write.
+        // Otherwise `setup host-status` keeps demanding the same destructive write.
         self::assertTrue((new InitSyncInstructionsCommand($this->root))->isCurrentFor('claude'));
     }
 
@@ -292,7 +292,7 @@ final class InitSyncInstructionsCommandTest extends TestCase
     private function runCommand(array $tokens): array
     {
         ob_start();
-        $exit = (new InitSyncInstructionsCommand($this->root))->run($tokens);
+        $exit = (new InitInstallAssetsCommand($this->root))->run([...$tokens, '--skip-git-config']);
         $output = (string) ob_get_clean();
 
         return ['exit' => $exit, 'output' => $output];

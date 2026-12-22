@@ -7,7 +7,7 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
-use voku\AgentLoop\Init\InitSyncSubagentsCommand;
+use voku\AgentLoop\Tests\Support\ProjectAssets;
 
 final class SubagentMutationProjectionIntegrationTest extends TestCase
 {
@@ -46,11 +46,9 @@ final class SubagentMutationProjectionIntegrationTest extends TestCase
             "---\nname: builder\ndescription: Apply a patch.\nmutation: write\n---\n\nApply the patch.\n",
         );
 
-        ob_start();
-        $exit = (new InitSyncSubagentsCommand($this->root))->run(['--agent=codex']);
-        $output = (string) ob_get_clean();
+        $installed = ProjectAssets::install($this->root, ['--agent=codex']);
 
-        self::assertSame(0, $exit, $output);
+        self::assertSame(0, $installed['exit'], $installed['output']);
         $reviewer = file_get_contents($this->root . '/.codex/agents/reviewer.toml');
         $builder = file_get_contents($this->root . '/.codex/agents/builder.toml');
         self::assertIsString($reviewer);

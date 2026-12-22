@@ -36,7 +36,7 @@ final class AgentFacingPathGuidanceTest extends TestCase
 
     /**
      * Configurable state locations that agent-facing skills must discover via
-     * `agent-loop init paths` instead of baking in as physical artifact paths.
+     * `agent-loop setup paths` instead of baking in as physical artifact paths.
      */
     private const array CONFIGURABLE_SKILL_PATHS = [
         'recall/<task-id>/',
@@ -117,7 +117,7 @@ final class AgentFacingPathGuidanceTest extends TestCase
                 $contents,
                 sprintf(
                     '%s tells an agent to use the retired path "%s". Name the owned root instead, '
-                    . 'and point at `agent-loop init paths` when the location is configurable.',
+                    . 'and point at `agent-loop setup paths` when the location is configurable.',
                     basename($path),
                     $retired,
                 ),
@@ -201,7 +201,7 @@ final class AgentFacingPathGuidanceTest extends TestCase
                 $hardCoded,
                 $contents,
                 basename(dirname($path)) . ' hardcodes configurable state path "' . $hardCoded
-                . '". Use an owned <...-root> placeholder and `agent-loop init paths` instead.',
+                . '". Use an owned <...-root> placeholder and `agent-loop setup paths` instead.',
             );
         }
     }
@@ -230,11 +230,11 @@ final class AgentFacingPathGuidanceTest extends TestCase
         }
     }
 
-    public function testWorkflowAndInitCommandsShownBySkillsExistInLiveHelp(): void
+    public function testWorkflowAndSetupCommandsShownBySkillsExistInLiveHelp(): void
     {
         $root = dirname(__DIR__);
         $help = [];
-        foreach (['workflow', 'init'] as $namespace) {
+        foreach (['workflow', 'setup'] as $namespace) {
             ob_start();
             self::assertSame(0, (new Dispatcher($root))->run(['agent-loop', $namespace, 'help']));
             $captured = preg_replace('/\s+/', ' ', (string) ob_get_clean());
@@ -246,7 +246,7 @@ final class AgentFacingPathGuidanceTest extends TestCase
             $contents = preg_replace('/\s+/', ' ', (string) file_get_contents($path));
             self::assertIsString($contents);
             preg_match_all(
-                '#vendor/bin/agent-loop\s+(workflow|init)\s+([a-z][a-z0-9:-]*)#',
+                '#vendor/bin/agent-loop\s+(workflow|setup)\s+([a-z][a-z0-9:-]*)#',
                 $contents,
                 $matches,
                 PREG_SET_ORDER,

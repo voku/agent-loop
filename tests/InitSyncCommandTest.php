@@ -4,14 +4,12 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Init\InitSyncHooksCommand;
 use voku\AgentLoop\Init\InitInstallAssetsCommand;
-use voku\AgentLoop\Init\InitSyncSkillsCommand;
-use voku\AgentLoop\Init\InitSyncSubagentsCommand;
+use voku\AgentLoop\Tests\Support\ProjectAssets;
 
 /**
  * @internal
@@ -55,7 +53,7 @@ final class InitSyncCommandTest extends TestCase
             "---\nname: demo-role\ndescription: Demo role.\n---\n\nLocate and stop.\n",
         );
 
-        $result = $this->runSyncSubagents(['--agent=all']);
+        $result = $this->installAssets(['--agent=all']);
 
         self::assertSame(0, $result['exit'], $result['output']);
         self::assertFileExists($this->root . '/.claude/agents/demo-role.md');
@@ -77,7 +75,7 @@ final class InitSyncCommandTest extends TestCase
         file_put_contents($this->root . '/resources/skills/demo-skill/SKILL.md', "# Demo\n");
         file_put_contents($this->root . '/resources/skills/demo-skill/notes.txt', "demo\n");
 
-        $result = $this->runSyncSkills(['--agent=codex']);
+        $result = $this->installAssets(['--agent=codex']);
 
         self::assertSame(0, $result['exit']);
         self::assertFileExists($this->root . '/.codex/skills/demo-skill/SKILL.md');
@@ -100,22 +98,19 @@ final class InitSyncCommandTest extends TestCase
         mkdir($this->root . '/resources/skills/demo-skill', 0o775, true);
         file_put_contents($this->root . '/resources/skills/demo-skill/SKILL.md', "# Demo\n");
 
-        $result = $this->runSyncSkills(['--agent=codex', '--dry-run']);
+        $result = $this->installAssets(['--agent=codex', '--dry-run']);
 
         self::assertSame(0, $result['exit']);
         self::assertStringContainsString('[DRY-RUN] sync skills: install demo-skill', $result['output']);
         self::assertDirectoryDoesNotExist($this->root . '/.codex/skills');
     }
 
-    /** @param list<string> $tokens */
-    #[DataProvider('emptySkillSourceModes')]
-    public function testSyncSkillsPrunesLastManagedSkillAndPreservesManualSkill(array $tokens): void
+    public function testInstallAssetsPrunesLastManagedSkillAndPreservesManualSkill(): void
     {
-        mkdir($this->root . '/.agent-loop', 0o775, true);
-        file_put_contents($this->root . '/.agent-loop/init.json', '{"version":1,"package_skills":false}');
+        $tokens = ['--agent=codex'];
         mkdir($this->root . '/resources/skills/demo-skill', 0o775, true);
         file_put_contents($this->root . '/resources/skills/demo-skill/SKILL.md', "# Demo\n");
-        $installed = $this->runSyncSkills($tokens);
+        $installed = $this->installAssets($tokens);
         self::assertSame(0, $installed['exit'], $installed['output']);
 
         $targetRoot = $this->root . '/.codex/skills';
@@ -125,14 +120,14 @@ final class InitSyncCommandTest extends TestCase
         $manifestBefore = file_get_contents($manifestPath);
         $this->removeDirectory($this->root . '/resources/skills/demo-skill');
 
-        $dryRun = $this->runSyncSkills([...$tokens, '--dry-run']);
+        $dryRun = $this->installAssets([...$tokens, '--dry-run']);
         self::assertSame(0, $dryRun['exit'], $dryRun['output']);
         self::assertStringContainsString('remove stale ' . $targetRoot . '/demo-skill', $dryRun['output']);
         self::assertSame($manifestBefore, file_get_contents($manifestPath));
         self::assertSame("# Demo\n", file_get_contents($targetRoot . '/demo-skill/SKILL.md'));
         self::assertSame("# Manual\n", file_get_contents($targetRoot . '/manual-skill/SKILL.md'));
 
-        $synced = $this->runSyncSkills($tokens);
+        $synced = $this->installAssets($tokens);
         self::assertSame(0, $synced['exit'], $synced['output']);
         self::assertDirectoryDoesNotExist($targetRoot . '/demo-skill');
         self::assertSame("# Manual\n", file_get_contents($targetRoot . '/manual-skill/SKILL.md'));
@@ -140,27 +135,18 @@ final class InitSyncCommandTest extends TestCase
         $manifest = json_decode((string) $manifestAfter, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame([], $manifest['entries']);
 
-        $repeated = $this->runSyncSkills($tokens);
+        $repeated = $this->installAssets($tokens);
         self::assertSame(0, $repeated['exit'], $repeated['output']);
         self::assertSame($manifestAfter, file_get_contents($manifestPath));
         self::assertSame("# Manual\n", file_get_contents($targetRoot . '/manual-skill/SKILL.md'));
     }
 
-    /** @return iterable<string, array{list<string>}> */
-    public static function emptySkillSourceModes(): iterable
-    {
-        yield 'configured project root' => [['--agent=codex']];
-        yield 'explicit root' => [['--agent=codex', '--skills-root=resources/skills']];
-    }
-
-    public function testEmptyProjectSkillSyncPrunesStaleProjectSkillAndRetainsPackageProvenance(): void
+    public function testInstallAssetsPrunesAStaleProjectSkillAndRetainsPackageProvenance(): void
     {
         mkdir($this->root . '/resources/skills/demo-skill', 0o775, true);
         file_put_contents($this->root . '/resources/skills/demo-skill/SKILL.md', "# Demo\n");
-        ob_start();
-        $exit = (new InitInstallAssetsCommand($this->root))->run(['--agent=codex', '--skip-git-config']);
-        $output = (string) ob_get_clean();
-        self::assertSame(0, $exit, $output);
+        $installed = $this->installWithPackageAssets();
+        self::assertSame(0, $installed['exit'], $installed['output']);
         $targetRoot = $this->root . '/.codex/skills';
         $manifestPath = $targetRoot . '/.agent-loop-manifest.json';
         $manifestBefore = json_decode((string) file_get_contents($manifestPath), true, 512, JSON_THROW_ON_ERROR);
@@ -172,7 +158,7 @@ final class InitSyncCommandTest extends TestCase
         $packageSkillBefore = file_get_contents($targetRoot . '/agent-loop-workflow/SKILL.md');
         $this->removeDirectory($this->root . '/resources/skills/demo-skill');
 
-        $synced = $this->runSyncSkills(['--agent=codex']);
+        $synced = $this->installWithPackageAssets();
         self::assertSame(0, $synced['exit'], $synced['output']);
         self::assertDirectoryDoesNotExist($targetRoot . '/demo-skill');
         $manifestAfter = json_decode((string) file_get_contents($manifestPath), true, 512, JSON_THROW_ON_ERROR);
@@ -187,7 +173,7 @@ final class InitSyncCommandTest extends TestCase
         file_put_contents($this->root . '/resources/skills/demo-skill/SKILL.md', "# Demo\n");
         file_put_contents($this->root . '/.codex/skills/demo-skill/SKILL.md', "# Existing\n");
 
-        $result = $this->runSyncSkills(['--agent=codex']);
+        $result = $this->installAssets(['--agent=codex']);
 
         self::assertSame(1, $result['exit']);
         self::assertStringContainsString('unmanaged target already exists', $result['output']);
@@ -198,7 +184,7 @@ final class InitSyncCommandTest extends TestCase
         mkdir($this->root . '/resources/skills/demo-skill', 0o775, true);
         file_put_contents($this->root . '/resources/skills/demo-skill/SKILL.md', "# Demo\n");
 
-        $result = $this->runSyncSkills(['--agent=gemini-cli']);
+        $result = $this->installAssets(['--agent=gemini-cli']);
 
         self::assertSame(0, $result['exit']);
         self::assertStringNotContainsString('legacy', strtolower($result['output']));
@@ -211,7 +197,7 @@ final class InitSyncCommandTest extends TestCase
         mkdir($this->root . '/resources/skills/demo-skill', 0o775, true);
         file_put_contents($this->root . '/resources/skills/demo-skill/SKILL.md', "# Demo\n");
 
-        $result = $this->runSyncSkills(['--agent=cursor']);
+        $result = $this->installAssets(['--agent=cursor']);
 
         self::assertSame(0, $result['exit'], $result['output']);
         self::assertFileExists($this->root . '/.cursor/skills/demo-skill/SKILL.md');
@@ -223,7 +209,7 @@ final class InitSyncCommandTest extends TestCase
         mkdir($this->root . '/resources/subagents', 0o775, true);
         file_put_contents($this->root . '/resources/subagents/reviewer.md', "---\nname: reviewer\ndescription: Review things\n---\n\n# Reviewer\nCheck \"quoted\" values.\n");
 
-        $result = $this->runSyncSubagents(['--agent=codex']);
+        $result = $this->installAssets(['--agent=codex']);
 
         self::assertSame(0, $result['exit'], $result['output']);
         self::assertFileExists($this->root . '/.codex/agents/reviewer.toml');
@@ -247,7 +233,7 @@ final class InitSyncCommandTest extends TestCase
         mkdir($this->root . '/resources/subagents', 0o775, true);
         file_put_contents($this->root . '/resources/subagents/reviewer.md', "---\nname: reviewer\ndescription: Review things\n---\n\n# Reviewer\n");
 
-        $result = $this->runSyncSubagents(['--agent=copilot']);
+        $result = $this->installAssets(['--agent=copilot']);
 
         self::assertSame(0, $result['exit']);
         self::assertFileExists($this->root . '/.github/agents/reviewer.agent.md');
@@ -262,7 +248,7 @@ final class InitSyncCommandTest extends TestCase
             "---\nname: reviewer\ndescription: Review things\n---\n\n# Reviewer\n",
         );
 
-        $result = $this->runSyncSubagents(['--agent=cursor']);
+        $result = $this->installAssets(['--agent=cursor']);
 
         self::assertSame(0, $result['exit'], $result['output']);
         self::assertFileExists($this->root . '/.cursor/agents/reviewer.md');
@@ -275,7 +261,7 @@ final class InitSyncCommandTest extends TestCase
         mkdir($this->root . '/resources/subagents', 0o775, true);
         file_put_contents($this->root . '/resources/subagents/reviewer.md', "---\nname: reviewer\ndescription: Review things\n---\n\n# Reviewer\n");
 
-        $result = $this->runSyncSubagents(['--agent=antigravity']);
+        $result = $this->installAssets(['--agent=antigravity']);
 
         self::assertSame(0, $result['exit']);
         self::assertFileExists($this->root . '/.agents/agents/reviewer.md');
@@ -292,7 +278,7 @@ final class InitSyncCommandTest extends TestCase
         mkdir($this->root . '/resources/skills/demo-skill', 0o775, true);
         file_put_contents($this->root . '/resources/skills/demo-skill/SKILL.md', "# Demo\n");
 
-        $result = $this->runSyncSkills(['--agent=claude']);
+        $result = $this->installAssets(['--agent=claude']);
 
         self::assertSame(0, $result['exit'], $result['output']);
         self::assertFileExists($target . '/demo-skill/SKILL.md');
@@ -310,7 +296,7 @@ final class InitSyncCommandTest extends TestCase
             "---\nname: reviewer\ndescription: Review things\n---\n\n# Reviewer\n",
         );
 
-        $result = $this->runSyncSubagents(['--agent=claude']);
+        $result = $this->installAssets(['--agent=claude']);
 
         self::assertSame(0, $result['exit'], $result['output']);
         self::assertFileExists($target . '/reviewer.md');
@@ -410,7 +396,7 @@ final class InitSyncCommandTest extends TestCase
         self::assertSame('[WARN] sync hooks: no hooks found under h\n[OK] forged \u202eroot' . "\n", $claude['output']);
     }
 
-    /** Without --config the canonical .agent-loop/init.json applies, as it does for sync-skills and install-assets. */
+    /** Without --config the canonical .agent-loop/init.json applies, as it does for install-assets. */
     public function testSyncHooksLoadsTheCanonicalConfigWithoutAConfigOption(): void
     {
         mkdir($this->root . '/.agent-loop', 0o775, true);
@@ -428,14 +414,14 @@ final class InitSyncCommandTest extends TestCase
 
     public function testSyncSubagentsPrintsConfiguredSubagentsRootOnOneLine(): void
     {
-        file_put_contents($this->root . '/init.json', json_encode(['paths' => [
+        file_put_contents($this->root . '/init.json', json_encode(['package_subagents' => false, 'paths' => [
             'subagents_root' => "a\n[OK] forged \u{202E}root",
         ]], JSON_THROW_ON_ERROR));
 
-        $result = $this->runSyncSubagents(['--agent=claude', '--config=init.json', '--dry-run']);
+        $result = $this->installAssets(['--agent=claude', '--config=init.json', '--dry-run']);
 
         self::assertSame(0, $result['exit']);
-        self::assertSame('[WARN] sync subagents: no subagents found under a\n[OK] forged \u202eroot' . "\n", $result['output']);
+        self::assertStringContainsString("\n" . '[WARN] sync subagents: no subagents found under a\n[OK] forged \u202eroot' . "\n", $result['output']);
     }
 
     /**
@@ -443,31 +429,18 @@ final class InitSyncCommandTest extends TestCase
      *
      * @return array{exit: int, output: string}
      */
-    private function runSyncSkills(array $tokens): array
+    private function installAssets(array $tokens): array
     {
-        $command = new InitSyncSkillsCommand($this->root);
-
-        ob_start();
-        $exit = $command->run($tokens);
-        $output = (string) ob_get_clean();
-
-        return ['exit' => $exit, 'output' => $output];
+        return ProjectAssets::install($this->root, $tokens);
     }
 
-    /**
-     * @param list<string> $tokens
-     *
-     * @return array{exit: int, output: string}
-     */
-    private function runSyncSubagents(array $tokens): array
+    /** @return array{exit: int, output: string} */
+    private function installWithPackageAssets(): array
     {
-        $command = new InitSyncSubagentsCommand($this->root);
-
         ob_start();
-        $exit = $command->run($tokens);
-        $output = (string) ob_get_clean();
+        $exit = (new InitInstallAssetsCommand($this->root))->run(['--agent=codex', '--skip-git-config']);
 
-        return ['exit' => $exit, 'output' => $output];
+        return ['exit' => $exit, 'output' => (string) ob_get_clean()];
     }
 
     /**

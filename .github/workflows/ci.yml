@@ -414,13 +414,13 @@ jobs:
           JSON
           composer update --working-dir="${consumer}" --no-interaction --prefer-dist --no-progress --no-ansi
           cd "${consumer}"
-          php vendor/bin/agent-loop init install-assets \
+          php vendor/bin/agent-loop setup install-assets \
             --agent=all \
             --extra-skills-root=vendor/voku/agent-skills/skills
           test ! -e .codex/hooks/context.php
           relocated_claude_config="${RUNNER_TEMP}/agent-loop-assets-user-claude"
           rm -rf "${relocated_claude_config}"
-          CLAUDE_CONFIG_DIR="${relocated_claude_config}" php vendor/bin/agent-loop init install-assets \
+          CLAUDE_CONFIG_DIR="${relocated_claude_config}" php vendor/bin/agent-loop setup install-assets \
             --agent=claude \
             --with-hooks \
             --extra-skills-root=vendor/voku/agent-skills/skills
@@ -487,7 +487,7 @@ jobs:
           test -f .codex/agents/agent-loop-investigator.toml
           test -f .codex/agents/agent-loop-surgical-builder.toml
           test -f .codex/agents/agent-loop-code-reviewer.toml
-          php vendor/bin/agent-loop init install-assets \
+          php vendor/bin/agent-loop setup install-assets \
             --agent=codex \
             --with-hooks \
             --extra-skills-root=vendor/voku/agent-skills/skills
@@ -509,7 +509,7 @@ jobs:
           ! grep -Fq 'sandbox_mode' .cursor/agents/agent-loop-investigator.md
           test -f AGENTS.md
           mkdir -p "${GITHUB_WORKSPACE}/build"
-          doctor_output="$(php vendor/bin/agent-loop init doctor)"
+          doctor_output="$(php vendor/bin/agent-loop setup doctor)"
           printf '%s\n' "${doctor_output}" > "${GITHUB_WORKSPACE}/build/installed-host-capabilities.txt"
           grep -Fq 'Host capabilities [codex]: skill-projection=supported, subagent-projection=supported' <<< "${doctor_output}"
           grep -Fq 'Host capabilities [claude]: skill-projection=supported, subagent-projection=supported' <<< "${doctor_output}"
@@ -523,7 +523,7 @@ jobs:
           grep -F 'Host capabilities [cursor]:' <<< "${doctor_output}" | grep -Fq 'pre-tool-guardrail=degraded'
           grep -F 'Host capabilities [cursor]:' <<< "${doctor_output}" | grep -Fq 'repository-hooks=degraded'
           grep -Fq 'Host runtime [cursor]: unprobed' <<< "${doctor_output}"
-          php vendor/bin/agent-loop init sync-policy --agent=cursor
+          php vendor/bin/agent-loop setup sync-policy --agent=cursor
           test -f .cursor/hooks.json
           test -f .cursor/hooks/authority_policy.php
           grep -Fq '"command": "php .cursor/hooks/authority_policy.php"' .cursor/hooks.json

@@ -150,7 +150,7 @@ When an agent has evidence of completion, a stalled approach, or an inconclusive
 investigation and would benefit from a fresh direction, optionally render:
 
 ```bash
-vendor/bin/agent-loop prompt next-step
+vendor/bin/agent-loop recall prompt next-step
 ```
 
 This is a context-light, Recall-owned recommendation primitive, not a new phase

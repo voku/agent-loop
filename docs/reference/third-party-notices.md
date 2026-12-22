@@ -117,7 +117,7 @@ fit the workflow contract, including:
 - transcript scanners and ungrounded token/code savings claims;
 - file-overwriting model compression of durable memory/evidence;
 - model/provider overrides owned by the host;
-- client adapters already covered by `agent-loop init` target rendering;
+- client adapters already covered by `agent-loop setup` target rendering;
 - reader-identity assumptions or fixed prose limits that are presentation
   preferences rather than coding-workflow invariants;
 - convenience features such as a commit-message generator that do not belong to
@@ -138,7 +138,7 @@ rows and previous rejection reasons. Reading a changed file is evidence of the
 source review, not evidence that `agent-loop` already contains its essence.
 
 These notices document provenance only. They are not installation instructions
-and are never read or executed by `agent-loop init install-assets`.
+and are never read or executed by `agent-loop setup install-assets`.
 
 The runtime and setup path has no dependency on these projects. Their useful
 workflow ideas are implemented by package-owned `agent-loop` assets and the

@@ -63,8 +63,8 @@ jobs:
 
           (
             cd "${proof_root}"
-            "${GITHUB_WORKSPACE}/bin/agent-loop" init scaffold --demo --agent=codex
-            "${GITHUB_WORKSPACE}/bin/agent-loop" init install-assets --agent=codex
+            "${GITHUB_WORKSPACE}/bin/agent-loop" setup scaffold --demo --agent=codex
+            "${GITHUB_WORKSPACE}/bin/agent-loop" setup install-assets --agent=codex
 
             projection_digest() {
               {
@@ -92,7 +92,7 @@ jobs:
 
           (
             cd "${proof_root}"
-            "${GITHUB_WORKSPACE}/bin/agent-loop" init install-assets --agent=codex
+            "${GITHUB_WORKSPACE}/bin/agent-loop" setup install-assets --agent=codex
 
             projection_digest() {
               {
@@ -107,7 +107,7 @@ jobs:
             printf '%s\n' "${after}" > "${evidence_root}/projection-after-reinstall.sha256"
             test "$(cat "${evidence_root}/projection-before-reinstall.sha256")" = "${after}"
 
-            "${GITHUB_WORKSPACE}/bin/agent-loop" init sync-policy --agent=codex
+            "${GITHUB_WORKSPACE}/bin/agent-loop" setup sync-policy --agent=codex
           )
 
           head_sha='${{ github.event.pull_request.head.sha }}'
@@ -464,8 +464,8 @@ jobs:
           git -C "${hook_root}" init --initial-branch=main
           (
             cd "${hook_root}"
-            env -u CODEX_HOME vendor/bin/agent-loop init scaffold --demo --agent=codex
-            env -u CODEX_HOME vendor/bin/agent-loop init install-assets --agent=codex --with-hooks
+            env -u CODEX_HOME vendor/bin/agent-loop setup scaffold --demo --agent=codex
+            env -u CODEX_HOME vendor/bin/agent-loop setup install-assets --agent=codex --with-hooks
           )
 
           test -f "${hook_root}/.codex/hooks.json"
@@ -1422,7 +1422,7 @@ jobs:
 
           (
             cd "${PROOF_ROOT}"
-            env -u CODEX_HOME "${GITHUB_WORKSPACE}/bin/agent-loop" init install-assets --agent=codex --with-hooks
+            env -u CODEX_HOME "${GITHUB_WORKSPACE}/bin/agent-loop" setup install-assets --agent=codex --with-hooks
           )
           test -f "${PROOF_ROOT}/.codex/hooks.json"
           test -f "${PROOF_ROOT}/.codex/hooks/context.php"
@@ -1775,7 +1775,7 @@ jobs:
                 },
                 reinstall_convergence: {
                   evidence_class: "installed_projection",
-                  mechanism: "two consecutive init install-assets --agent=codex runs with identical owned projection digest",
+                  mechanism: "two consecutive setup install-assets --agent=codex runs with identical owned projection digest",
                   status: "observed"
                 },
                 exact_once_context_consumption: {

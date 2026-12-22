@@ -11,7 +11,7 @@ use voku\AgentLoop\PathResolver;
  * The single owner-side answer to "where does agent-loop project host assets,
  * and what should be there right now".
  *
- * This resolution used to exist three times — in `init status`, in the setup
+ * This resolution used to exist three times — in `setup status`, in the setup
  * projection, and implicitly in the sync commands — which is how a host root
  * can drift in one place and stay right in another. Every consumer now asks
  * here, so a new host or a moved directory is one edit.
@@ -32,7 +32,7 @@ final readonly class ManagedAssetTargetCatalog
     }
 
     /**
-     * The targets for a read-only report (`init status`, `init doctor`).
+     * The targets for a read-only report (`setup status`, `setup doctor`).
      *
      * As {@see targets()}, except that subagent sources that cannot be resolved, for example because two sources own
      * the same entry name, become the failure of every subagent target's expectation instead of an exception, so the

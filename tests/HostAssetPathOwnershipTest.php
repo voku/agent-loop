@@ -12,7 +12,7 @@ use voku\AgentLoop\PathResolver;
 /**
  * One owner decides what a host asset path means.
  *
- * `init status` reports where an asset target is and `init sync-hooks` writes
+ * `setup status` reports where an asset target is and `setup sync-hooks` writes
  * there. While each carried its own answer they agreed on Unix by accident and
  * disagreed everywhere else: status resolved a drive-letter `CODEX_HOME` as the
  * absolute path it is, sync-hooks appended it to the project root.
@@ -55,12 +55,12 @@ final class HostAssetPathOwnershipTest extends TestCase
             '--dry-run',
         ]));
 
-        self::assertStringContainsString('C:/Users/me/.codex', $status, 'init status lost the drive letter.');
-        self::assertStringContainsString('C:/Users/me/.codex', $sync, 'init sync-hooks lost the drive letter.');
+        self::assertStringContainsString('C:/Users/me/.codex', $status, 'setup status lost the drive letter.');
+        self::assertStringContainsString('C:/Users/me/.codex', $sync, 'setup sync-hooks lost the drive letter.');
         self::assertStringNotContainsString(
             $this->root . '/C:',
             $sync,
-            'init sync-hooks joined an absolute Windows CODEX_HOME onto the project root.',
+            'setup sync-hooks joined an absolute Windows CODEX_HOME onto the project root.',
         );
     }
 
@@ -75,12 +75,12 @@ final class HostAssetPathOwnershipTest extends TestCase
             '--dry-run',
         ]));
 
-        self::assertStringContainsString('//server/share/.codex', $status, 'init status lost the UNC root.');
-        self::assertStringContainsString('//server/share/.codex', $sync, 'init sync-hooks lost the UNC root.');
+        self::assertStringContainsString('//server/share/.codex', $status, 'setup status lost the UNC root.');
+        self::assertStringContainsString('//server/share/.codex', $sync, 'setup sync-hooks lost the UNC root.');
         self::assertStringNotContainsString(
             $this->root . '/\\\\server',
             $sync,
-            'init sync-hooks joined an absolute UNC CODEX_HOME onto the project root.',
+            'setup sync-hooks joined an absolute UNC CODEX_HOME onto the project root.',
         );
     }
 

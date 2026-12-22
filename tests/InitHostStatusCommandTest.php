@@ -582,7 +582,7 @@ final class InitHostStatusCommandTest extends TestCase
         $path = $this->root . '/AGENTS.md';
         $content = file_get_contents($path);
         self::assertIsString($content);
-        $stale = str_replace('init host-status --agent=<host> --format=json', 'init status', $content);
+        $stale = str_replace('setup host-status --agent=<host> --format=json', 'setup status', $content);
         self::assertNotSame($content, $stale);
         self::assertNotFalse(file_put_contents($path, $stale));
 

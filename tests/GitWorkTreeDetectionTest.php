@@ -13,7 +13,7 @@ use voku\AgentLoop\Init\InitSyncGitHooksCommand;
  * A linked worktree is a real checkout whose `.git` is a file.
  *
  * `is_dir($root . '/.git')` reported such a checkout as "not a repository":
- * `init doctor` warned that Git was missing and `init sync-githooks` skipped
+ * `setup doctor` warned that Git was missing and `setup sync-githooks` skipped
  * `core.hooksPath`, so it installed hook files Git was never pointed at. Agents
  * work in linked worktrees routinely, so the detection is pinned here against a
  * worktree this test actually creates.

@@ -27,54 +27,29 @@ final class InitCliTest extends TestCase
 
     public function testInitHelpAndDoctorExposeSupportedSetupSurface(): void
     {
-        $help = $this->dispatch(['agent-loop', 'init', 'help']);
+        $help = $this->dispatch(['agent-loop', 'setup', 'help']);
         self::assertSame(0, $help['exit']);
-        self::assertStringContainsString('agent-loop init doctor', $help['output']);
-        self::assertStringContainsString('agent-loop init host-status', $help['output']);
-        self::assertStringContainsString('agent-loop init install-plan', $help['output']);
-        self::assertStringContainsString('agent-loop init install-assets', $help['output']);
-        self::assertStringContainsString('agent-loop init recommend', $help['output']);
-        self::assertStringContainsString('agent-loop init plan', $help['output']);
-        self::assertStringContainsString('agent-loop init apply', $help['output']);
+        self::assertStringContainsString('agent-loop setup doctor', $help['output']);
+        self::assertStringContainsString('agent-loop setup host-status', $help['output']);
+        self::assertStringContainsString('agent-loop setup install-assets', $help['output']);
+        self::assertStringContainsString('agent-loop setup recommend', $help['output']);
+        self::assertStringContainsString('agent-loop setup plan', $help['output']);
+        self::assertStringContainsString('agent-loop setup apply', $help['output']);
         self::assertStringContainsString('--accept=planning', $help['output']);
-        self::assertStringContainsString('agent-loop init sync-policy', $help['output']);
+        self::assertStringContainsString('agent-loop setup sync-policy', $help['output']);
         self::assertStringContainsString('--agent=<codex|claude|opencode|cursor|all>', $help['output']);
-        self::assertStringContainsString('agent-loop init sync-instructions', $help['output']);
-        self::assertStringContainsString('init scaffold [--agent=<agent|all>] [--prefix=<PROJECT>|--demo]', $help['output']);
-        self::assertStringContainsString('init status', $help['output']);
+        self::assertStringContainsString('setup scaffold [--agent=<agent|all>] [--prefix=<PROJECT>|--demo]', $help['output']);
+        self::assertStringContainsString('setup status', $help['output']);
         self::assertStringNotContainsString('rtk', strtolower($help['output']));
         self::assertStringContainsString('Every subcommand accepts help, --help, and -h.', $help['output']);
 
-        $doctor = $this->dispatch(['agent-loop', 'init', 'doctor']);
+        $doctor = $this->dispatch(['agent-loop', 'setup', 'doctor']);
         self::assertSame(0, $doctor['exit']);
         self::assertStringContainsString('agent-loop setup doctor', $doctor['output']);
 
-        $status = $this->dispatch(['agent-loop', 'init', 'status']);
+        $status = $this->dispatch(['agent-loop', 'setup', 'status']);
         self::assertSame(0, $status['exit']);
         self::assertStringContainsString('agent-loop setup status', $status['output']);
-    }
-
-    public function testSetupIsTheCanonicalNameAndInitAnIdenticalAlias(): void
-    {
-        $setup = $this->dispatch(['agent-loop', 'setup', 'help']);
-        $init = $this->dispatch(['agent-loop', 'init', 'help']);
-
-        self::assertSame([0, 0], [$setup['exit'], $init['exit']]);
-        self::assertStringContainsString('agent-loop setup wizard [--answers=<file.json>]', $setup['output']);
-        self::assertStringContainsString('agent-loop setup apply --language=<BCP47>', $setup['output']);
-        self::assertStringNotContainsString('agent-loop init ', $setup['output']);
-        self::assertStringNotContainsString('init subcommand', $setup['output']);
-        self::assertStringNotContainsString('init help', $setup['output']);
-        self::assertStringContainsString('`agent-loop setup` is the canonical, rerunnable name for these commands; `agent-loop init` remains a compatible alias', $init['output']);
-        self::assertSame($init['output'], str_replace('agent-loop setup ', 'agent-loop init ', $setup['output']));
-
-        $wizardHelp = $this->dispatch(['agent-loop', 'setup', 'wizard', '--help']);
-        self::assertSame(0, $wizardHelp['exit']);
-        self::assertStringContainsString('agent-loop setup wizard [--answers=<file.json>] [--format=json] [--help|-h]', $wizardHelp['output']);
-        self::assertSame(
-            $this->dispatch(['agent-loop', 'init', 'paths', '--format=json'])['output'],
-            $this->dispatch(['agent-loop', 'setup', 'paths', '--format=json'])['output'],
-        );
     }
 
     public function testEveryInitSubcommandHasSideEffectFreeHelpAliases(): void
@@ -86,15 +61,11 @@ final class InitCliTest extends TestCase
             'paths',
             'tools',
             'validate',
-            'install-plan',
             'install-assets',
             'uninstall-assets',
-            'sync-skills',
-            'sync-subagents',
             'sync-hooks',
             'sync-policy',
             'sync-githooks',
-            'sync-instructions',
             'sync-tools',
             'scaffold',
             'recommend',
@@ -104,10 +75,10 @@ final class InitCliTest extends TestCase
 
         foreach ($commands as $command) {
             foreach (['help', '--help', '-h'] as $alias) {
-                $result = $this->dispatch(['agent-loop', 'init', $command, $alias]);
+                $result = $this->dispatch(['agent-loop', 'setup', $command, $alias]);
 
                 self::assertSame(0, $result['exit'], $command . ' ' . $alias . ' should succeed');
-                self::assertStringContainsString('agent-loop init ' . $command, $result['output']);
+                self::assertStringContainsString('agent-loop setup ' . $command, $result['output']);
                 self::assertStringContainsString('Aliases: help, --help, -h', $result['output']);
             }
         }
@@ -117,9 +88,9 @@ final class InitCliTest extends TestCase
         self::assertFileDoesNotExist($this->root . '/.git/config');
     }
 
-    public function testSyncInstructionsHelpExplainsManagedBoundary(): void
+    public function testInstallAssetsHelpExplainsManagedInstructionBoundary(): void
     {
-        $result = $this->dispatch(['agent-loop', 'init', 'sync-instructions', '--help']);
+        $result = $this->dispatch(['agent-loop', 'setup', 'install-assets', '--help']);
 
         self::assertSame(0, $result['exit']);
         self::assertStringContainsString('--agent=<agent|all>', $result['output']);
@@ -131,7 +102,7 @@ final class InitCliTest extends TestCase
 
     public function testHelpWordUsedAsAnOptionValueIsNotTreatedAsAHelpRequest(): void
     {
-        $result = $this->dispatch(['agent-loop', 'init', 'sync-instructions', '--agent', 'help']);
+        $result = $this->dispatch(['agent-loop', 'setup', 'install-assets', '--agent', 'help']);
 
         self::assertSame(1, $result['exit']);
         self::assertStringNotContainsString('Aliases: help, --help, -h', $result['output']);
@@ -167,7 +138,7 @@ final class InitCliTest extends TestCase
         file_put_contents($this->root . '/resources/hooks/codex/hooks/subagent_context.php', "<?php\nreturn;\n");
         file_put_contents($this->root . '/resources/hooks/codex/hooks/pre_tool_use_policy.php', "<?php\nreturn;\n");
 
-        $result = $this->dispatch(['agent-loop', 'init', 'validate', '--kind=all']);
+        $result = $this->dispatch(['agent-loop', 'setup', 'validate', '--kind=all']);
 
         self::assertSame(0, $result['exit'], $result['output']);
         self::assertStringContainsString('[OK] validate skills: 1 skill file(s) valid', $result['output']);
@@ -185,20 +156,21 @@ final class InitCliTest extends TestCase
             "---\nname: reviewer\ndescription: Review things\n---\n\n# Reviewer\n",
         );
 
-        $skills = $this->dispatch(['agent-loop', 'init', 'sync-skills', '--agent=codex']);
-        self::assertSame(0, $skills['exit'], $skills['output']);
-        self::assertStringContainsString('synced 1 skill file(s) for codex', $skills['output']);
+        $ownOnly = ['--no-package-skills', '--no-package-subagents'];
+        $codex = $this->dispatch(['agent-loop', 'setup', 'install-assets', '--agent=codex', ...$ownOnly]);
+        self::assertSame(0, $codex['exit'], $codex['output']);
+        self::assertStringContainsString('synced 1 skill file(s) for codex', $codex['output']);
 
-        $subagents = $this->dispatch(['agent-loop', 'init', 'sync-subagents', '--agent=copilot']);
-        self::assertSame(0, $subagents['exit'], $subagents['output']);
-        self::assertStringContainsString('synced 1 subagent file(s) for copilot', $subagents['output']);
+        $copilot = $this->dispatch(['agent-loop', 'setup', 'install-assets', '--agent=copilot', ...$ownOnly]);
+        self::assertSame(0, $copilot['exit'], $copilot['output']);
+        self::assertStringContainsString('synced 1 subagent file(s) for copilot', $copilot['output']);
     }
 
     public function testScaffoldCreatesFirstTaskAndCompletesGovernedWorkflow(): void
     {
         file_put_contents($this->root . '/composer.json', "{\"name\": \"demo/project\"}\n");
 
-        $scaffold = $this->dispatch(['agent-loop', 'init', 'scaffold', '--demo']);
+        $scaffold = $this->dispatch(['agent-loop', 'setup', 'scaffold', '--demo']);
         self::assertSame(0, $scaffold['exit'], $scaffold['output']);
         self::assertStringContainsString('[WARN] Host assets were not projected because --agent was not provided.', $scaffold['output']);
         self::assertStringContainsString('setup host-status --format=json', $scaffold['output']);
@@ -291,7 +263,7 @@ final class InitCliTest extends TestCase
 
     public function testFreshScaffoldIsAnOwnerValidLearningRootBeforeFirstFinding(): void
     {
-        $scaffold = $this->dispatch(['agent-loop', 'init', 'scaffold']);
+        $scaffold = $this->dispatch(['agent-loop', 'setup', 'scaffold']);
         self::assertSame(0, $scaffold['exit'], $scaffold['output']);
 
         $findingsRoot = $this->root . '/.agent-loop/learning/findings';
@@ -318,7 +290,7 @@ final class InitCliTest extends TestCase
         $populatedValidation = $this->dispatch(['agent-loop', 'learn', 'validate']);
         self::assertSame(0, $populatedValidation['exit'], $populatedValidation['output']);
 
-        $again = $this->dispatch(['agent-loop', 'init', 'scaffold']);
+        $again = $this->dispatch(['agent-loop', 'setup', 'scaffold']);
         self::assertSame(0, $again['exit'], $again['output']);
         self::assertStringContainsString('[SKIP] .agent-loop/learning/findings/ already exists', $again['output']);
         self::assertStringNotContainsString('agent-map before workflow approve', $again['output']);
@@ -329,7 +301,7 @@ final class InitCliTest extends TestCase
     {
         file_put_contents($this->root . '/composer.json', "{\"name\": \"demo/project\"}\n");
 
-        $scaffold = $this->dispatch(['agent-loop', 'init', 'scaffold', '--agent=codex']);
+        $scaffold = $this->dispatch(['agent-loop', 'setup', 'scaffold', '--agent=codex']);
 
         self::assertSame(0, $scaffold['exit'], $scaffold['output']);
         self::assertFileExists($this->root . '/AGENTS.md');
@@ -344,7 +316,7 @@ final class InitCliTest extends TestCase
 
     public function testScaffoldDryRunDoesNotWriteAndExistingFilesAreNotOverwritten(): void
     {
-        $dry = $this->dispatch(['agent-loop', 'init', 'scaffold', '--agent=codex', '--dry-run']);
+        $dry = $this->dispatch(['agent-loop', 'setup', 'scaffold', '--agent=codex', '--dry-run']);
         self::assertSame(0, $dry['exit']);
         self::assertStringContainsString('[DRY-RUN] would create .agent-loop/', $dry['output']);
         self::assertDirectoryDoesNotExist($this->root . '/.agent-loop');
@@ -352,7 +324,7 @@ final class InitCliTest extends TestCase
 
         mkdir($this->root . '/.agent-loop', 0o775, true);
         file_put_contents($this->root . '/.agent-loop/init.json', "{\"version\": 99}\n");
-        $scaffold = $this->dispatch(['agent-loop', 'init', 'scaffold']);
+        $scaffold = $this->dispatch(['agent-loop', 'setup', 'scaffold']);
         self::assertSame(0, $scaffold['exit'], $scaffold['output']);
         self::assertSame("{\"version\": 99}\n", file_get_contents($this->root . '/.agent-loop/init.json'));
         self::assertStringContainsString('[SKIP] .agent-loop/init.json already exists', $scaffold['output']);
@@ -360,11 +332,11 @@ final class InitCliTest extends TestCase
 
     public function testUnknownCommandsAndUnsupportedOptionsFail(): void
     {
-        self::assertSame(1, $this->dispatch(['agent-loop', 'init', 'unknown'])['exit']);
-        self::assertSame(1, $this->dispatch(['agent-loop', 'init', 'validate'])['exit']);
-        self::assertSame(1, $this->dispatch(['agent-loop', 'init', 'scaffold', '--profile=wsl2'])['exit']);
-        self::assertSame(1, $this->dispatch(['agent-loop', 'init', 'scaffold', '--agent=nope'])['exit']);
-        self::assertSame(1, $this->dispatch(['agent-loop', 'init', 'install-plan', '--profile=wsl2', '--agent=nope'])['exit']);
+        self::assertSame(1, $this->dispatch(['agent-loop', 'setup', 'unknown'])['exit']);
+        self::assertSame(1, $this->dispatch(['agent-loop', 'setup', 'validate'])['exit']);
+        self::assertSame(1, $this->dispatch(['agent-loop', 'setup', 'scaffold', '--profile=wsl2'])['exit']);
+        self::assertSame(1, $this->dispatch(['agent-loop', 'setup', 'scaffold', '--agent=nope'])['exit']);
+        self::assertSame(1, $this->dispatch(['agent-loop', 'setup', 'install-assets', '--agent=nope'])['exit']);
     }
 
     /**

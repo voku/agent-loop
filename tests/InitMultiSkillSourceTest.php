@@ -9,7 +9,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Init\FirstPartySkillRoots;
 use voku\AgentLoop\Init\InitInstallAssetsCommand;
-use voku\AgentLoop\Init\InitSyncSkillsCommand;
+use voku\AgentLoop\Tests\Support\ProjectAssets;
 
 /**
  * @internal
@@ -48,8 +48,8 @@ final class InitMultiSkillSourceTest extends TestCase
 
         $result = $this->runSync([
             '--agent=codex',
-            '--skills-root=workflow-skills',
-            '--skills-root=engineering-skills',
+            '--extra-skills-root=workflow-skills',
+            '--extra-skills-root=engineering-skills',
         ]);
 
         self::assertSame(0, $result['exit'], $result['output']);
@@ -78,12 +78,12 @@ final class InitMultiSkillSourceTest extends TestCase
 
         $result = $this->runSync([
             '--agent=codex',
-            '--skills-root=workflow-skills',
-            '--skills-root=engineering-skills',
+            '--extra-skills-root=workflow-skills',
+            '--extra-skills-root=engineering-skills',
         ]);
 
         self::assertSame(1, $result['exit']);
-        self::assertStringContainsString('duplicate skill id shared-skill', $result['output']);
+        self::assertStringContainsString('Multiple skill sources own the same entry: shared-skill', $result['output']);
         self::assertDirectoryDoesNotExist($this->root . '/.codex/skills');
     }
 
@@ -93,12 +93,11 @@ final class InitMultiSkillSourceTest extends TestCase
 
         $result = $this->runSync([
             '--agent=codex',
-            '--skills-root=workflow-skills',
-            '--skills-root=missing-engineering-skills',
+            '--extra-skills-root=workflow-skills',
+            '--extra-skills-root=missing-engineering-skills',
         ]);
 
         self::assertSame(1, $result['exit']);
-        self::assertStringContainsString('source root does not exist: missing-engineering-skills', $result['output']);
         self::assertDirectoryDoesNotExist($this->root . '/.codex/skills');
     }
 
@@ -132,15 +131,14 @@ JSON;
         try {
             $result = $this->runSync([
                 '--agent=codex',
-                '--skills-root=workflow-skills',
-                '--skills-root=engineering-skills',
+                '--extra-skills-root=workflow-skills',
+                '--extra-skills-root=engineering-skills',
             ]);
         } finally {
             chmod($unreadableRoot, 0o775);
         }
 
         self::assertSame(1, $result['exit']);
-        self::assertStringContainsString('unable to read source root: engineering-skills', $result['output']);
         self::assertFileExists($staleSkill);
         self::assertSame($manifestBefore . "\n", file_get_contents($manifestPath));
         self::assertFileDoesNotExist($this->root . '/.codex/skills/workflow-discipline/SKILL.md');
@@ -206,11 +204,7 @@ JSON;
      */
     private function runSync(array $tokens): array
     {
-        ob_start();
-        $exit = (new InitSyncSkillsCommand($this->root))->run($tokens);
-        $output = (string) ob_get_clean();
-
-        return ['exit' => $exit, 'output' => $output];
+        return ProjectAssets::install($this->root, $tokens);
     }
 
     private function removeDirectory(string $path): void

@@ -17,7 +17,7 @@ final class NextStepPromptRoutingTest extends TestCase
         try {
             $pipes = [];
             $process = proc_open(
-                [PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'prompt', 'next-step'],
+                [PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'recall', 'prompt', 'next-step'],
                 [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
                 $pipes,
                 $root,

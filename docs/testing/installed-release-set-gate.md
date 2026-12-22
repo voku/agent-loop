@@ -84,8 +84,8 @@ The first executable gate covers:
 6. English behavior search;
 7. German behavior search with the original UTF-8 argument preserved;
 8. a structural no-answer query that must not return a known fixture symbol;
-9. Codex host projection plus installed guidance/CLI agreement for `init status`
-   and dry-run `init sync-instructions`;
+9. Codex host projection plus installed guidance/CLI agreement for `setup status`
+   and `setup install-assets --dry-run`;
 10. an ephemeral experiment excluded from repository-wide verification;
 11. a governed task through plan and approval;
 12. a deterministic fixture-owned exact source change;

@@ -13,7 +13,6 @@ use voku\AgentLoop\Init\InitDoctorCommand;
 use voku\AgentLoop\Init\InitInstallAssetsCommand;
 use voku\AgentLoop\Init\InitStatusCommand;
 use voku\AgentLoop\Init\InitSyncManifest;
-use voku\AgentLoop\Init\InitSyncSubagentsCommand;
 use voku\AgentLoop\Init\ManagedAssetTargetCatalog;
 use voku\AgentLoop\Init\RepositorySetupService;
 use voku\AgentLoop\Tests\Support\InstalledProjectionFixture;
@@ -104,7 +103,7 @@ final class InitStatusInstalledProjectionTest extends TestCase
         self::assertStringContainsString('agent-loop-surgical-builder.md', self::line($outdated, '[OK] claude subagents: current: '));
         self::assertSame($skills, self::line($outdated, '[OK] claude skills: current: '), 'Another asset kind reports what it reported before.');
         self::assertStringNotContainsString('locally modified', $outdated);
-        // `init doctor` counts the same entry as stale, not as current.
+        // `setup doctor` counts the same entry as stale, not as current.
         self::assertSame(1, preg_match('/^\[WARN\] Managed assets \[claude subagents\]: current=\d+, stale=1$/m', $this->doctorOutput()));
 
         $this->install();
@@ -258,7 +257,7 @@ final class InitStatusInstalledProjectionTest extends TestCase
         file_put_contents($this->root . '/installed-subagents/foo.md', "---\nname: foo\ndescription: Foo agent.\n---\n\nAgent body.\n");
 
         ob_start();
-        $exit = (new InitSyncSubagentsCommand($this->root))->run(['--agent=claude', '--subagents-root=installed-subagents']);
+        $exit = (new InitInstallAssetsCommand($this->root))->run(['--agent=claude', '--no-package-subagents', '--extra-subagents-root=installed-subagents', '--skip-git-config']);
         $output = (string) ob_get_clean();
 
         self::assertSame(0, $exit, $output);
