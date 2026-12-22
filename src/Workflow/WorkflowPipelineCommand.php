@@ -220,12 +220,12 @@ final readonly class WorkflowPipelineCommand
     {
         $pipelines = [];
         foreach ($this->contractTaskIds() as $taskId) {
-            [$runId, $pipelineState, $runEnded, $publication] = $this->observedPipeline($taskId);
+            [$runId, $pipelineState, $runEnded, $publication, $notAdopted] = $this->observedPipeline($taskId);
             $pipelines[] = [
                 "task_id" => $taskId,
                 "run_id" => $runId,
                 "pipeline_state" => $pipelineState,
-                "commit_authority" => CommitAuthority::forPipelineState($pipelineState, $runEnded, $publication)->toArray($taskId, $runId),
+                "commit_authority" => CommitAuthority::forPipelineState($pipelineState, $runEnded, $publication, $notAdopted)->toArray($taskId, $runId),
             ];
         }
         $note = "agent-loop records no checkout for a pipeline, except the own worktree of an isolated Run; each entry applies to its task and Run, not to a checkout. unknown is never permission.";
@@ -302,7 +302,9 @@ final readonly class WorkflowPipelineCommand
      * publication an in-progress Run waits for in the owner checkout (#1724). A failure to read it is "unreadable",
      * never absence.
      *
-     * @return array{string|null, string, bool, array{base_commit: string, candidate_revision: string, candidate_tree: string, workflow: string, events: non-empty-list<string>}|null}
+     * The fifth element says that a completed pipeline's owner checkout still holds the base (#1615).
+     *
+     * @return array{string|null, string, bool, array{base_commit: string, candidate_revision: string, candidate_tree: string, workflow: string, events: non-empty-list<string>}|null, bool}
      */
     private function observedPipeline(string $taskId): array
     {
@@ -326,9 +328,14 @@ final readonly class WorkflowPipelineCommand
                 default => "unreadable",
             };
 
-            if ($pipelineState === "complete" && !$runEnded && $this->completedCandidateChanged($taskId)) {
-                // The task view reports candidate_changed ahead of complete; so does this listing.
-                $pipelineState = "candidate_changed";
+            $notAdopted = false;
+            if ($pipelineState === "complete" && !$runEnded) {
+                $drift = $this->completedCandidateDrift($taskId);
+                if ($drift !== null) {
+                    // The task view reports candidate_changed ahead of complete; so does this listing.
+                    $pipelineState = "candidate_changed";
+                    $notAdopted = $drift === 'awaiting_adoption';
+                }
             }
             $publication = null;
             if ($pipelineState === "in_progress" && !$runEnded) {
@@ -336,27 +343,28 @@ final readonly class WorkflowPipelineCommand
                 $gateway = new ExecutionGateway($this->rootPath);
                 $observed = $gateway->observeStatusProjection($taskId);
                 if ($observed !== null && $observed[0]->runId !== $runId) {
-                    return [$runId, "unreadable", false, null];
+                    return [$runId, "unreadable", false, null, false];
                 }
                 $publication = $observed === null ? null : $gateway->remoteAcceptancePublication($observed[0], $observed[1]);
             }
 
-            return [$runId, $pipelineState, $runEnded, $publication];
+            return [$runId, $pipelineState, $runEnded, $publication, $notAdopted];
         } catch (Throwable) {
-            return [$runId, "unreadable", false, null];
+            return [$runId, "unreadable", false, null, false];
         }
     }
 
     /**
      * The same owner-checkout comparison `pipeline status <task-id>` makes for a completed pipeline without
-     * --workspace (driftRoute()). A failed comparison throws, so the entry becomes unreadable, not complete.
+     * --workspace (driftRoute()): the drift kind when it changed, else null. A failed comparison throws, so the
+     * entry becomes unreadable, not complete.
      */
-    private function completedCandidateChanged(string $taskId): bool
+    private function completedCandidateDrift(string $taskId): ?string
     {
         $gateway = new ExecutionGateway($this->rootPath);
-        [$recoveryCandidate, $driftHostWork] = $this->driftRoute($gateway, $taskId, $gateway->projection($taskId), null);
+        [$recoveryCandidate, $driftHostWork, $kind] = $this->driftRoute($gateway, $taskId, $gateway->projection($taskId), null);
 
-        return $recoveryCandidate !== null || $driftHostWork !== null;
+        return $recoveryCandidate !== null || $driftHostWork !== null ? $kind : null;
     }
 
     /**
@@ -366,8 +374,8 @@ final readonly class WorkflowPipelineCommand
      */
     private function notPreparedStatus(string $taskId, string $format): int
     {
-        [$runId, $pipelineState, $runEnded, $publication] = $this->observedPipeline($taskId);
-        $commitAuthority = CommitAuthority::forPipelineState($pipelineState, $runEnded, $publication)->toArray($taskId, $runId);
+        [$runId, $pipelineState, $runEnded, $publication, $notAdopted] = $this->observedPipeline($taskId);
+        $commitAuthority = CommitAuthority::forPipelineState($pipelineState, $runEnded, $publication, $notAdopted)->toArray($taskId, $runId);
         $nextAction = "agent-loop pipeline stage " . $taskId;
         if ($format === "json") {
             echo json_encode([
@@ -438,7 +446,7 @@ final readonly class WorkflowPipelineCommand
         $nextActionKind = RunPolicyEvaluation::KIND_HOST_WORK;
         $nextAction = "agent-loop pipeline stage " . $taskId;
 
-        [$recoveryCandidate, $driftHostWork] = $this->driftRoute($gateway, $taskId, $projection, OptionTokens::value($tokens, 'workspace'));
+        [$recoveryCandidate, $driftHostWork, $driftKind] = $this->driftRoute($gateway, $taskId, $projection, OptionTokens::value($tokens, 'workspace'));
         $workspaceHint = $this->workspaceHint($gateway, $taskId, $projection, OptionTokens::value($tokens, 'workspace'));
         $publication = $recoveryCandidate === null && $driftHostWork === null
             ? $gateway->remoteAcceptancePublication($plan, $projection, OptionTokens::value($tokens, 'workspace'))
@@ -487,7 +495,7 @@ final readonly class WorkflowPipelineCommand
         // grant permission; candidate_changed is reported before complete, so a drifted candidate stays denied.
         // A retired Run never reaches here (ExecutionGateway::observeStatusProjection() refuses it); the policy checks complete
         // before an ended Run, so a closed Run reads no_pipeline_restriction as before.
-        $commitAuthority = CommitAuthority::forPipelineState($statusStr, false, $publication);
+        $commitAuthority = CommitAuthority::forPipelineState($statusStr, false, $publication, $isComplete && $driftKind === 'awaiting_adoption');
 
         $payload = [
             "schema_version" => "1.0",
@@ -1301,16 +1309,16 @@ final readonly class WorkflowPipelineCommand
 
     /**
      * Observes candidate drift once and derives both routes from that one observation: the
-     * recovery candidate, or else the host work for drift that cannot be recovered.
+     * recovery candidate, or else the host work for drift that cannot be recovered, and the observed drift kind.
      *
-     * @return array{0: non-empty-string|null, 1: string|null}
+     * @return array{0: non-empty-string|null, 1: string|null, 2: string}
      */
     private function driftRoute(ExecutionGateway $gateway, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): array
     {
         $observation = $this->driftObservation($gateway, $taskId, $projection, $candidateWorkspace);
         $recoveryCandidate = $this->recoveryCandidate($observation);
 
-        return [$recoveryCandidate, $recoveryCandidate === null ? $this->driftHostWork($observation, $taskId, $projection, $candidateWorkspace) : null];
+        return [$recoveryCandidate, $recoveryCandidate === null ? $this->driftHostWork($observation, $taskId, $projection, $candidateWorkspace) : null, $observation[0]];
     }
 
     /** @return array{0: string, 1: non-empty-string|null, 2?: non-empty-list<string>} */
@@ -1429,12 +1437,12 @@ final readonly class WorkflowPipelineCommand
         $projection = $gateway->projection($taskId);
         $planStore = new ExecutionPlanStore($this->rootPath);
 
-        [$recoveryCandidate, $driftHostWork] = $this->driftRoute($gateway, $taskId, $projection, $candidateWorkspace);
+        [$recoveryCandidate, $driftHostWork, $driftKind] = $this->driftRoute($gateway, $taskId, $projection, $candidateWorkspace);
         if ($recoveryCandidate !== null) {
             return $this->renderTransition($taskId, $projection, $format, candidateWorkspace: $candidateWorkspace, recoveryCandidate: $recoveryCandidate);
         }
         if ($driftHostWork !== null) {
-            return $this->renderTransition($taskId, $projection, $format, candidateWorkspace: $candidateWorkspace, driftHostWork: $driftHostWork);
+            return $this->renderTransition($taskId, $projection, $format, candidateWorkspace: $candidateWorkspace, driftHostWork: $driftHostWork, candidateNotAdopted: $driftKind === 'awaiting_adoption');
         }
 
         // Loop through deterministic stages automatically
@@ -1545,7 +1553,7 @@ final readonly class WorkflowPipelineCommand
     }
 
     /** @param list<string>|null $candidateFiles */
-    private function renderTransition(string $taskId, ExecutionProjection $projection, string $format, ?array $candidateFiles = null, ?string $candidateWorkspace = null, ?string $recoveryCandidate = null, ?string $driftHostWork = null): int
+    private function renderTransition(string $taskId, ExecutionProjection $projection, string $format, ?array $candidateFiles = null, ?string $candidateWorkspace = null, ?string $recoveryCandidate = null, ?string $driftHostWork = null, bool $candidateNotAdopted = false): int
     {
         $isComplete = $projection->complete();
         $currentStage = $projection->currentStageId;
@@ -1606,7 +1614,7 @@ final readonly class WorkflowPipelineCommand
             "next_action_kind" => $nextActionKind,
             // #1481: the same owner value `pipeline status` reports for this state, so a host
             // driving run/submit/recover sees that commits are denied without a status call.
-            "commit_authority" => CommitAuthority::forPipelineState($status, false, $publication)->toArray($taskId, $plan->runId),
+            "commit_authority" => CommitAuthority::forPipelineState($status, false, $publication, $isComplete && $candidateNotAdopted)->toArray($taskId, $plan->runId),
         ];
 
         $state = (new ExecutionStateStore($this->rootPath))->find($taskId);

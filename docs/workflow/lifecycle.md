@@ -273,6 +273,13 @@ same `commit_authority` for the state they leave, from the same policy:
 
 - `denied` (`pipeline_owns_candidate`) while the pipeline is `not_started`,
   `in_progress`, `waiting_for_attention` or `candidate_changed`.
+- `denied` (`candidate_not_adopted`) when the pipeline is complete but the
+  compared checkout still holds the base on the approved scope, because the
+  reviewed candidate lives in another worktree (#1615). The state is still
+  `candidate_changed` and `next_action` still says to adopt the reviewed
+  candidate; a commit in this checkout would not contain it. Once the candidate
+  is adopted there, or `--workspace` names the worktree that holds it, the
+  pipeline reads `complete` again.
 - `unknown` (`no_pipeline_restriction`) once it is `complete`. agent-loop then
   places no pipeline restriction, but that is not permission: host, sandbox and
   repository rules still apply.
@@ -300,6 +307,7 @@ into one project verdict. Both views use one policy, in this order:
 | --- | --- |
 | `complete` | `unknown` / `no_pipeline_restriction` |
 | any state of a Run that ended (retired, or verified) | `unknown` / `no_active_pipeline` |
+| `candidate_changed` of a complete pipeline whose compared checkout still holds the base | `denied` / `candidate_not_adopted` |
 | `not_started`, `in_progress`, `waiting_for_attention`, `candidate_changed` | `denied` / `pipeline_owns_candidate` |
 | `none`, `selected` (approved, no Run yet) | `unknown` / `no_active_pipeline` |
 | `stale_plan`, `legacy_run`, `unreadable`, `stale_state`, anything else | `unknown` / `pipeline_state_unreadable` |

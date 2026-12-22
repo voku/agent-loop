@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `commit_authority` no longer says the pipeline owns an uncommitted candidate when a completed pipeline is compared with a checkout that still holds the base, because the reviewed candidate lives in another worktree (#1615). `pipeline status <task-id>` without `--workspace`, `pipeline status --all` and `pipeline run` now report `denied` with the new `reason_code` `candidate_not_adopted` and a reason that says to adopt the reviewed candidate first. Commits stay denied in that state; `pipeline_state`, `status` (`candidate_changed`) and `next_action` are unchanged, and every other state keeps its reason. `docs/workflow/lifecycle.md` lists the new reason.
+
 ## [0.21.72] - 2026-12-22
 
 ### Fixed
