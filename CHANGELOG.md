@@ -3,6 +3,7 @@
 ### Fixed
 
 - `workflow context` and `enter` give the same reason as `pipeline status` when a completed pipeline is compared with a checkout that still holds the base (#2011). The Git actions line said the active pipeline owned the candidate; now it reads `commit denied until the reviewed candidate is adopted (candidate_not_adopted; …)`.
+- Workflow reads no longer hash the whole search index (#2010). For an index of 155 MB that was about 0.8 seconds per read, and agent-ui reads every four seconds. The `search_index` reference in the JSON output has no `source` (path and SHA-256) any more; `path`, `state`, `snapshot` and `reason` stay. The stored manifest of an unfinished task shows as `stale` until its next write; for a finished task, `workflow status` and `workflow manifest` name `search_index` as moved after close. Nothing blocks on either.
 
 ## [0.21.73] - 2026-12-22
 

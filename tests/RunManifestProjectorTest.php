@@ -126,6 +126,13 @@ final class RunManifestProjectorTest extends TestCase
         self::assertSame('sha256:current', $manifest->references['map']['snapshot']);
         self::assertSame('stale', $manifest->references['search_index']['state']);
         self::assertSame('sha256:older', $manifest->references['search_index']['snapshot']);
+        self::assertSame('.agent-loop/map/search.sqlite', $manifest->references['search_index']['path']);
+        self::assertArrayNotHasKey('source', $manifest->references['search_index'], 'A read must not hash the whole search index (#2010).');
+        self::assertSame(
+            ['path' => '.agent-loop/map/php-symbols.json', 'sha256' => 'sha256:' . hash_file('sha256', $this->root . '/.agent-loop/map/php-symbols.json')],
+            $manifest->references['map']['source'],
+            'The map reference keeps its digest.',
+        );
 
         file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class ChangedFoo {}\n");
         $stale = (new RunManifestProjector($this->root))->project('ABC-123');

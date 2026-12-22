@@ -1869,6 +1869,9 @@ final class RunManifestProjector
             $readiness->mapSnapshot,
             $readiness->mapFailure,
         );
+        if (is_file($readiness->mapPath)) {
+            $reference['source'] = $this->artifact($readiness->mapPath);
+        }
         if ($readiness->staleEntries !== []) {
             $totalStale = count($readiness->staleEntries);
             $reference['stale_entries_count'] = $totalStale;
@@ -1881,7 +1884,12 @@ final class RunManifestProjector
         return $reference;
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * Without a file digest, unlike the map: a search index can be hundreds of megabytes, every workflow read would
+     * hash it, and `state` and `snapshot` already say which map it belongs to (#2010).
+     *
+     * @return array<string, mixed>
+     */
     private function searchIndexReference(MapReadiness $readiness): array
     {
         return $this->agentMapArtifactReference(
@@ -1906,9 +1914,6 @@ final class RunManifestProjector
         }
         if ($failure !== null) {
             $reference['reason'] = $failure;
-        }
-        if (is_file($path)) {
-            $reference['source'] = $this->artifact($path);
         }
 
         return $reference;
