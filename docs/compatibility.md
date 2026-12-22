@@ -12,7 +12,7 @@ than "0.x means nothing is supported".
 A consumer may rely on these surfaces:
 
 - the documented commands, their documented machine-readable JSON output and
-  their exit codes;
+  their exit codes, except the commands named below;
 - the documented settings in `.agent-loop/init.json`;
 - the durable state in the table below: a newer version reads it, migrates it or
   refuses it with an explicit error.
@@ -23,6 +23,11 @@ durable state is affected, an owner-controlled migration/read/refusal path.
 From 1.0 on, an update within 1.x does not break the documented commands, their
 documented JSON output, their exit codes or the documented settings. Such a
 change waits for 2.0.
+
+Not part of the promise: `board`, `learn`, `recall`, `session`, `map`, `review`
+and `edit`. They may change in any 1.x release, with a release note. The first
+six show the output of packages that are still 0.x, and `edit` is not frozen
+yet.
 
 Human CLI prose is never a sibling-package API. Private artifact filenames,
 `ProjectLayout` paths below owner mount roots, repository tools, dogfood helpers
