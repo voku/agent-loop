@@ -126,6 +126,15 @@ final class RunManifestProjectorTest extends TestCase
         self::assertSame('sha256:current', $manifest->references['map']['snapshot']);
         self::assertSame('stale', $manifest->references['search_index']['state']);
         self::assertSame('sha256:older', $manifest->references['search_index']['snapshot']);
+        // Hashing the index on every read took most of the time of a page that lists tasks (#2010).
+        self::assertSame(
+            ['owner', 'state', 'observation_mode', 'path', 'snapshot'],
+            array_keys($manifest->references['search_index']),
+        );
+        self::assertSame(
+            'sha256:' . hash_file('sha256', $this->root . '/.agent-loop/map/php-symbols.json'),
+            $manifest->references['map']['source']['sha256'],
+        );
 
         file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class ChangedFoo {}\n");
         $stale = (new RunManifestProjector($this->root))->project('ABC-123');

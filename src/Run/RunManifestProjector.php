@@ -1869,6 +1869,9 @@ final class RunManifestProjector
             $readiness->mapSnapshot,
             $readiness->mapFailure,
         );
+        if (is_file($readiness->mapPath)) {
+            $reference['source'] = $this->artifact($readiness->mapPath);
+        }
         if ($readiness->staleEntries !== []) {
             $totalStale = count($readiness->staleEntries);
             $reference['stale_entries_count'] = $totalStale;
@@ -1881,7 +1884,12 @@ final class RunManifestProjector
         return $reference;
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * Without the file's digest: the index can hold hundreds of megabytes and every read would hash it again.
+     * agent-map's state and snapshot say which map it belongs to.
+     *
+     * @return array<string, mixed>
+     */
     private function searchIndexReference(MapReadiness $readiness): array
     {
         return $this->agentMapArtifactReference(
@@ -1906,9 +1914,6 @@ final class RunManifestProjector
         }
         if ($failure !== null) {
             $reference['reason'] = $failure;
-        }
-        if (is_file($path)) {
-            $reference['source'] = $this->artifact($path);
         }
 
         return $reference;

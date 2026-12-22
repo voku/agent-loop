@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- Reading the workflow state no longer hashes the whole code-search index (#2010). With a 155 MB index that took about 0.8 seconds per read, for a list of 85 tasks as for a single one. In the run manifest, `references.search_index` no longer has `source` (path and SHA-256); `state`, `snapshot` and `reason` still say whether the index fits the map. The stored manifest of an unfinished Run reads as stale until agent-loop writes it the next time.
 - `finish --revalidate` runs the declared validation again when a blind-spot report exists already (#1868). A failure caused by the environment could not be cleared then: `finish` and `repair` advised `--revalidate`, but it did nothing, and only a change to the code or a deleted report helped.
 - `enter` and `finish` compare the indexed files with the code map less often (voku/agent-map#257). With a current map, one closing `finish` compared every file 10 or 11 times, now 2 or 3 times; one `enter` that prepares a Run did it 6 to 8 times, now 2 to 4 times. The number depends on the output format and the search index. The comparison that decides whether the map is rebuilt is always a fresh one.
 - `finish` reports the map as it is after it was brought up to date (voku/agent-map#257). The `map` and `search_index` references in its JSON still showed the state from before.
