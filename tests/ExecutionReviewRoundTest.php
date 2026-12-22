@@ -686,7 +686,7 @@ final class ExecutionReviewRoundTest extends TestCase
         $status = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($status);
 
-        return (string) json_encode($status['manifest']['references']['verification'] ?? null);
+        return (string) json_encode($status['verification'] ?? null);
     }
 
     private function plan(): ExecutionPlan

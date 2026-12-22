@@ -248,7 +248,7 @@ MD
     private function status(string $worktree): array
     {
         $result = $this->runCommand([
-            PHP_BINARY, 'bin/agent-loop', 'workflow', 'status', self::TASK, '--format=json',
+            PHP_BINARY, 'bin/agent-loop', 'workflow', 'status', self::TASK, '--details', '--format=json',
         ], $worktree);
         $decoded = json_decode($result['stdout'], true, 512, JSON_THROW_ON_ERROR);
         if (!is_array($decoded)) {

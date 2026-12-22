@@ -74,7 +74,7 @@ step() {
   printf '%s\n' "$code" > "$base.exit"
   local kind='-'
   if jq -e 'type == "object"' "$base.out" > /dev/null 2>&1; then
-    kind="$(jq -r '.next_action_kind // .manifest.next_action_kind // "-"' "$base.out")"
+    kind="$(jq -r '.next_action_kind // .policy.next_action_kind // "-"' "$base.out")"
   fi
   printf '%02d-%s\t%s\t%s\t%s\n' "$step_no" "$name" "$code" "$kind" "$((SECONDS - t0))" >> "$evidence/steps.tsv"
   [[ "$code" == "$want_exit" ]] || fail "$name exited $code, expected $want_exit"
@@ -140,7 +140,7 @@ step workflow-plan 0 decision_required "$loop" workflow plan "$task" \
   --validation 'composer test' \
   --format=json
 step enter-unapproved 2 decision_required "$loop" enter "$task" --format=json
-check '.human_decision.card != null'
+check '.human_decision.brief != null'
 
 # --- Fixture approval: a synthetic actor, recorded as such (quick-start.md:73-86). ---
 step workflow-approve 0 - "$loop" workflow approve "$task" --revision 1 --by "$fixture_actor" --recorded-by "$fixture_recorder"
@@ -198,7 +198,7 @@ check '.next_action | contains("--learning") and contains("follow_up_required") 
 step finish-learning 0 none "$loop" finish "$task" --learning follow_up_required --follow-up-ref "$fixture_ref" --by "$fixture_recorder" --format=json
 check '.complete == true'
 step workflow-status 0 none "$loop" workflow status "$task" --format=json
-check '.manifest.state == "complete" and .policy.state == "complete"'
+check '(.state // .manifest.state) == "complete" and .policy.state == "complete"'
 
 cat "$evidence/steps.tsv"
 printf 'total_seconds=%s\n' "$((SECONDS - started))" | tee "$evidence/timing.txt"

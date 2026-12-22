@@ -131,7 +131,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
             plannedBy: 'codex',
         );
 
-        $before = $this->json($this->runBinary(['enter', 'VISUAL-1', '--format=json'])['stdout']);
+        $before = $this->json($this->runBinary(['enter', 'VISUAL-1', '--details', '--format=json'])['stdout']);
         self::assertSame('decision_required', $before['next_action_kind']);
         self::assertSame('always', $before['context']['interaction']['human_explanations']);
         $plain = $this->runBinary(['enter', 'VISUAL-1', '--details']);
@@ -141,7 +141,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame('card', $before['decision_visual']['source']);
         self::assertFileExists($this->root . '/' . $before['decision_visual']['path']);
         self::assertSame($before['decision_visual']['explanation_digest'], $before['human_decision']['explanation_digest']);
-        $again = $this->json($this->runBinary(['enter', 'VISUAL-1', '--format=json'])['stdout']);
+        $again = $this->json($this->runBinary(['enter', 'VISUAL-1', '--details', '--format=json'])['stdout']);
         self::assertSame($before['decision_visual'], $again['decision_visual']);
         $visual = $this->runBinary(['enter', 'VISUAL-1', '--visual']);
         self::assertSame($plain['exit'], $visual['exit']);
@@ -178,7 +178,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame(0, $text['exit'], $text['stderr']);
         self::assertStringContainsString('Proposed', $text['stdout']);
         self::assertStringContainsString('Review', $text['stdout']);
-        $after = $this->json($this->runBinary(['enter', 'VISUAL-1', '--format=json'])['stdout']);
+        $after = $this->json($this->runBinary(['enter', 'VISUAL-1', '--details', '--format=json'])['stdout']);
         self::assertSame('decision_required', $after['next_action_kind']);
         self::assertSame($before['human_decision']['subject'], $after['human_decision']['subject']);
         self::assertSame('saved', $after['decision_visual']['source']);

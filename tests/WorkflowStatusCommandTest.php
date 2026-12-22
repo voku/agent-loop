@@ -72,7 +72,7 @@ final class WorkflowStatusCommandTest extends TestCase
 
     public function testStatusProjectsLifecyclePolicyResultForDeveloper(): void
     {
-        [$exit, $output] = $this->statusOf('ABC-123', ['--format=json']);
+        [$exit, $output] = $this->statusOf('ABC-123', ['--details', '--format=json']);
         $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(0, $exit);
@@ -87,7 +87,7 @@ final class WorkflowStatusCommandTest extends TestCase
 
     public function testStatusWithJsonFlag(): void
     {
-        [$exit, $output] = $this->statusOf('ABC-123', ['--json']);
+        [$exit, $output] = $this->statusOf('ABC-123', ['--details', '--json']);
         $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(0, $exit);
@@ -183,7 +183,7 @@ final class WorkflowStatusCommandTest extends TestCase
     {
         [$failedExit, $failedOutput] = $this->statusOf(
             'ABC-123',
-            ['--format=json', '--expect=complete'],
+            ['--details', '--format=json', '--expect=complete'],
         );
         $failed = json_decode($failedOutput, true, 512, JSON_THROW_ON_ERROR);
 
@@ -197,7 +197,7 @@ final class WorkflowStatusCommandTest extends TestCase
         $matched = json_decode($matchedOutput, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(0, $matchedExit);
-        self::assertSame('incomplete', $matched['manifest']['state'] ?? null);
+        self::assertSame('incomplete', $matched['state'] ?? null);
     }
 
     public function testUnknownExpectedStateFailsClosed(): void
@@ -329,7 +329,7 @@ final class WorkflowStatusCommandTest extends TestCase
         mkdir($this->root . '/.agent-loop/recall/ABC-123', 0o775, true);
         file_put_contents($this->root . '/.agent-loop/recall/ABC-123/facts.json', '{');
 
-        [$exit, $output] = $this->statusOf('ABC-123', ['--format=json']);
+        [$exit, $output] = $this->statusOf('ABC-123', ['--details', '--format=json']);
         $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(0, $exit);
@@ -356,7 +356,7 @@ final class WorkflowStatusCommandTest extends TestCase
         }
 
         try {
-            [$exit, $output] = $this->statusOf('ABC-123', ['--format=json']);
+            [$exit, $output] = $this->statusOf('ABC-123', ['--details', '--format=json']);
             $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
 
             self::assertSame(2, $exit);
@@ -375,7 +375,7 @@ final class WorkflowStatusCommandTest extends TestCase
         $store = new RunManifestStore($this->root);
         $store->write($projector->project('ABC-123'));
 
-        [$currentExit, $currentOutput] = $this->statusOf('ABC-123', ['--format=json']);
+        [$currentExit, $currentOutput] = $this->statusOf('ABC-123', ['--details', '--format=json']);
         $current = json_decode($currentOutput, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(0, $currentExit);
         self::assertSame('current', $current['storage']['state'] ?? null);
@@ -389,7 +389,7 @@ final class WorkflowStatusCommandTest extends TestCase
             ['vendor/bin/phpunit'],
             'lars',
         );
-        [$staleExit, $staleOutput] = $this->statusOf('ABC-123', ['--format', 'json']);
+        [$staleExit, $staleOutput] = $this->statusOf('ABC-123', ['--details', '--format', 'json']);
         $stale = json_decode($staleOutput, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(0, $staleExit);
         self::assertSame('stale', $stale['storage']['state'] ?? null);

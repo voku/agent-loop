@@ -989,7 +989,7 @@ final class WorkflowDecisionBriefTest extends TestCase
 
     public function testEveryCommandCarriesTheSameBrief(): void
     {
-        $plan = json_decode($this->cli(['plan', 'DEMO-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Add a bar() method to Foo.', '--validation', 'php -l src/Foo.php', '--json']), true, 512, JSON_THROW_ON_ERROR);
+        $plan = json_decode($this->cli(['plan', 'DEMO-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Add a bar() method to Foo.', '--validation', 'php -l src/Foo.php', '--details', '--json']), true, 512, JSON_THROW_ON_ERROR);
         $brief = $plan['human_decision']['brief'];
         self::assertSame('Decision: Approve Contract DEMO-1 revision 1?', $brief['lines'][0]);
 
@@ -1053,7 +1053,7 @@ final class WorkflowDecisionBriefTest extends TestCase
     {
         ob_start();
         try {
-            (new HostFrontDoorApplication($this->root))->run($command, [$taskId, '--format=json']);
+            (new HostFrontDoorApplication($this->root))->run($command, [$taskId, '--details', '--format=json']);
         } finally {
             $output = (string) ob_get_clean();
         }

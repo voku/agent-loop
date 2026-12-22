@@ -329,7 +329,7 @@ next step. Read:
 mutation_ready
 next_action_kind
 next_action
-manifest.references
+states
 ```
 
 Treat `next_action_kind` as follows:

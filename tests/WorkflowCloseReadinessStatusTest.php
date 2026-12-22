@@ -209,7 +209,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertCount(1, $evidenceFiles);
         self::assertTrue(unlink($evidenceFiles[0]));
 
-        [$statusExit, $statusOutput] = $this->runStatus(['--format=json']);
+        [$statusExit, $statusOutput] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(2, $statusExit);
         self::assertSame('blocked', $status['manifest']['state'] ?? null);
@@ -345,7 +345,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     {
         $this->prepareGovernedRun(ValidationStatus::FAILED, 1);
 
-        [$statusExit, $statusOutput] = $this->runStatus(['--format=json']);
+        [$statusExit, $statusOutput] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(2, $statusExit);
@@ -372,7 +372,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     {
         $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
 
-        [$readyExit, $readyOutput] = $this->runStatus(['--format=json']);
+        [$readyExit, $readyOutput] = $this->runStatus(['--details', '--format=json']);
         $ready = json_decode($readyOutput, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(0, $readyExit);
@@ -383,7 +383,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         [$closeExit, $closeOutput] = $this->runClose();
         self::assertSame(0, $closeExit, $closeOutput);
 
-        [$completeExit, $completeOutput] = $this->runStatus(['--format=json']);
+        [$completeExit, $completeOutput] = $this->runStatus(['--details', '--format=json']);
         $complete = json_decode($completeOutput, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(0, $completeExit);
         self::assertSame('complete', $complete['manifest']['state'] ?? null);
@@ -396,7 +396,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
         mkdir($this->root . '/.agent-loop/edit/ABC-123', 0o775, true);
 
-        [$readyExit, $readyOutput] = $this->runStatus(['--format=json']);
+        [$readyExit, $readyOutput] = $this->runStatus(['--details', '--format=json']);
         $ready = json_decode($readyOutput, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(0, $readyExit);
@@ -417,7 +417,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         file_put_contents($this->root . '/.agent-loop/edit/ABC-123-plan2/execution.json', '{}');
         file_put_contents($this->root . '/.agent-loop/edit/ABC-123-plan2/verification-result.json', json_encode(['status' => 'passed']));
 
-        [$readyExit, $readyOutput] = $this->runStatus(['--format=json']);
+        [$readyExit, $readyOutput] = $this->runStatus(['--details', '--format=json']);
         $ready = json_decode($readyOutput, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(0, $readyExit);
@@ -438,7 +438,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         file_put_contents($this->root . '/.agent-loop/edit/ABC-123-plan2/execution.json', '{}');
         // missing verification-result.json
 
-        [$readyExit, $readyOutput] = $this->runStatus(['--format=json']);
+        [$readyExit, $readyOutput] = $this->runStatus(['--details', '--format=json']);
         $ready = json_decode($readyOutput, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(2, $readyExit);
@@ -466,7 +466,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
             ],
         ], JSON_THROW_ON_ERROR));
 
-        [$readyExit, $readyOutput] = $this->runStatus(['--format=json']);
+        [$readyExit, $readyOutput] = $this->runStatus(['--details', '--format=json']);
         $ready = json_decode($readyOutput, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(2, $readyExit);
@@ -529,7 +529,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
             ],
         ], JSON_THROW_ON_ERROR));
 
-        [$exit, $output] = $this->runStatus(['--format=json']);
+        [$exit, $output] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(2, $exit);
@@ -563,7 +563,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
             'scope' => ['status' => 'scope_unproven'],
         ], JSON_THROW_ON_ERROR));
 
-        [, $output] = $this->runStatus(['--format=json']);
+        [, $output] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertArrayNotHasKey('host_work', $status['manifest']['references']['verification']);
@@ -613,7 +613,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
             "{}\n",
         );
 
-        [$statusExit, $statusOutput] = $this->runStatus(['--format=json']);
+        [$statusExit, $statusOutput] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(2, $statusExit);
@@ -1325,7 +1325,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     public function testAMissingExecutionPlanNeverClosesTheRun(): void
     {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
+        $session = $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
         unlink($this->root . '/.agent-loop/runs/ABC-123/execution-plan.json');
         unlink($this->root . '/.agent-loop/runs/ABC-123/execution-state.json');
 
@@ -1346,7 +1346,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(1, $exit);
         self::assertSame('agent-loop enter ABC-123', $payload['next_action'] ?? null);
-        self::assertSame(SessionStatus::ACTIVE, (new SessionStore())->findForTask($this->root . '/.agent-loop/sessions', 'ABC-123')?->status);
+        self::assertSame(SessionStatus::ACTIVE, (new SessionStore())->load($this->root . '/.agent-loop/sessions', $session->id)->status);
     }
 
     private function validationConflict(): AttentionRequest
@@ -1524,7 +1524,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
      */
     private function assertStatusDoesNotRouteToPipelineStatus(string $expectedGate): array
     {
-        [, $statusOutput] = $this->runStatus(['--format=json']);
+        [, $statusOutput] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
         $verification = $status['manifest']['references']['verification'] ?? [];
         self::assertSame('blocked', $verification['state'] ?? null);
@@ -1755,7 +1755,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
      */
     private function assertStatusRoutesToTheAttention(string $attentionId): void
     {
-        [, $statusOutput] = $this->runStatus(['--format=json']);
+        [, $statusOutput] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
         $verification = $status['manifest']['references']['verification'] ?? [];
         self::assertSame('execution_review', $verification['gate'] ?? null);
@@ -1768,7 +1768,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
 
     private function assertStatusRoutesToPipelineStatus(string $expectedReason): void
     {
-        [, $statusOutput] = $this->runStatus(['--format=json']);
+        [, $statusOutput] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
         $verification = $status['manifest']['references']['verification'] ?? [];
         self::assertSame('blocked', $verification['state'] ?? null);

@@ -283,7 +283,7 @@ final class FocusedTestCarryTransparencyTest extends TestCase
      */
     private function commandOutputs(string $command): array
     {
-        $json = json_decode($this->runCommand($command, [self::TASK, '--format', 'json']), true, 512, JSON_THROW_ON_ERROR);
+        $json = json_decode($this->runCommand($command, [self::TASK, ...($command === WorkflowStatusCommand::class ? ['--details'] : []), '--format', 'json']), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($json);
 
         /** @var array<string, mixed> $json */
@@ -335,7 +335,7 @@ final class FocusedTestCarryTransparencyTest extends TestCase
     /** @return array<string, mixed> */
     private function planJson(string ...$scopeArguments): array
     {
-        $output = $this->planOutput([...array_values($scopeArguments), '--format=json']);
+        $output = $this->planOutput([...array_values($scopeArguments), '--details', '--format=json']);
         $result = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($result);
 

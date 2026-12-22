@@ -71,7 +71,7 @@ final class NonAuthoritativeManifestCacheTest extends TestCase
     {
         ob_start();
         try {
-            $exit = (new WorkflowStatusCommand($this->root))->run(['ABC-123', '--format=json']);
+            $exit = (new WorkflowStatusCommand($this->root))->run(['ABC-123', '--details', '--format=json']);
             $output = ob_get_contents();
         } finally {
             ob_end_clean();

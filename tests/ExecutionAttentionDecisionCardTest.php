@@ -296,7 +296,7 @@ final class ExecutionAttentionDecisionCardTest extends TestCase
     private function frontDoor(string $command): array
     {
         ob_start();
-        (new HostFrontDoorApplication($this->fixture->root))->run($command, ['VER-1', '--format=json']);
+        (new HostFrontDoorApplication($this->fixture->root))->run($command, ['VER-1', '--details', '--format=json']);
         $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($payload);
 

@@ -122,7 +122,17 @@ The structured lifecycle result exposes the facts needed for routing:
   exit code;
 - `next_action_kind` — how the host must treat the next step;
 - `next_action` — the canonical next step;
-- `manifest.references` — owner-backed states/reasons supporting that decision.
+- `states` — one state per owner supporting that decision, with `reasons` where
+  an owner gives one, and `verification` with what the open close gate asks for;
+- `disagreements` — only when owners contradict each other.
+
+The JSON of `enter`, `finish`, `quick` and `workflow status <task-id>` is short:
+the next step, the problems, the decision brief and these states. `--details`
+adds the whole `manifest` (every `references` entry with its paths, revisions and
+digests), the complete `context`, the decision card (`human_decision.card`) and
+the brief's `blocks`, and prints the JSON indented. It takes nothing away, so ask
+for it only when a step needs one of those facts. `workflow plan` keeps the card
+behind `--details` in the same way.
 
 Current `next_action_kind` values are:
 
@@ -171,8 +181,8 @@ state), the lines of `human_decision.brief`, and each choice's command once:
 under `Commands:`, or beside its choice when the text goes straight to a
 terminal, where the decision is also the last thing the command prints.
 `--details` adds the full decision card, the Contract
-details, the session question and the context after the brief. JSON output is
-the same with and without `--details`. See
+details, the session question and the context after the brief. The JSON leaves
+the context out in that state too. See
 [humans.md](humans.md#presenting-a-human-decision).
 
 `enter` owns deterministic post-approval preparation/reconciliation. It creates
@@ -1164,7 +1174,7 @@ than deciding from a copied close checklist when those gates apply.
 These remain useful when additional inspection is needed:
 
 ```bash
-vendor/bin/agent-loop workflow status <task-id> --format=json
+vendor/bin/agent-loop workflow status <task-id> --format=json [--details]
 vendor/bin/agent-loop workflow context <task-id> --format=json
 vendor/bin/agent-loop workflow report <task-id> --format=json
 vendor/bin/agent-loop verify --task-id=<task-id>

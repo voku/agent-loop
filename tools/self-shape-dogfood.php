@@ -288,7 +288,7 @@ if (!is_string($metaPath) || $metaPath === '') {
 }
 $recallRoot = dirname($metaPath, 2);
 
-$statusBefore = $decode($loop(['workflow', 'status', TASK, '--format', 'json'])['stdout']);
+$statusBefore = $decode($loop(['workflow', 'status', TASK, '--details', '--format', 'json'])['stdout']);
 $runId = $statusBefore['manifest']['run_id'] ?? null;
 if (!is_string($runId) || !str_starts_with($runId, 'run:')) {
     $fail('Unable to resolve the governed Run id.');
@@ -430,7 +430,7 @@ file_put_contents($root . '/build/self-shape-report.json', $loop($reportArgs)['s
 // validation and review evidence and then reports the exact persisted
 // review-report identity it requires; acknowledging that identity is the
 // authority-bearing decision that lets the same command close the Run.
-$pendingClose = $runner->run([PHP_BINARY, 'bin/agent-loop', 'finish', TASK, '--format', 'json']);
+$pendingClose = $runner->run([PHP_BINARY, 'bin/agent-loop', 'finish', TASK, '--details', '--format', 'json']);
 $reviewDigest = $decode($pendingClose['stdout'])['manifest']['references']['review']['source']['sha256'] ?? null;
 if (!is_string($reviewDigest) || !str_starts_with($reviewDigest, 'sha256:')) {
     $fail('finish did not expose the exact review-report identity it requires to close.');
@@ -438,7 +438,7 @@ if (!is_string($reviewDigest) || !str_starts_with($reviewDigest, 'sha256:')) {
 $loop(['finish', TASK, '--reviewed-report-sha256', $reviewDigest, '--by', PLANNER]);
 
 $assertion = new RunProjectionAssertion();
-$statusRaw = $loop(['workflow', 'status', TASK, '--format', 'json'])['stdout'];
+$statusRaw = $loop(['workflow', 'status', TASK, '--details', '--format', 'json'])['stdout'];
 file_put_contents($root . '/build/self-shape-status.json', $statusRaw);
 $problems = $assertion->beforePrune($decode($statusRaw), $runId, $learningStatus);
 if ($problems !== []) {
@@ -446,7 +446,7 @@ if ($problems !== []) {
 }
 
 $loop(['session', 'prune', '--keep-days', '0', '--status', 'done']);
-$postPruneRaw = $loop(['workflow', 'status', TASK, '--format', 'json'])['stdout'];
+$postPruneRaw = $loop(['workflow', 'status', TASK, '--details', '--format', 'json'])['stdout'];
 file_put_contents($root . '/build/self-shape-status-post-prune.json', $postPruneRaw);
 $problems = $assertion->afterPrune($decode($postPruneRaw), $runId);
 if ($problems !== []) {
