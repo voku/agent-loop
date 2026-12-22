@@ -20,6 +20,7 @@ use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class HostFinishFindingIdContractTest extends TestCase
 {
@@ -238,7 +239,7 @@ final class HostFinishFindingIdContractTest extends TestCase
             mkdir($this->root . '/.agent-loop/learning/findings', 0o775, true);
         }
 
-        $status = $this->runBinary(['workflow', 'status', 'FINISH-1535', '--format=json']);
+        $status = $this->runBinary(['workflow', 'status', 'FINISH-1535', '--details', '--format=json']);
         $sessionId = json_decode($status['stdout'], true, 512, JSON_THROW_ON_ERROR)['manifest']['references']['session']['session_id'] ?? null;
         self::assertSame($session->id, $sessionId, $status['stdout'] . $status['stderr']);
 
@@ -343,7 +344,7 @@ final class HostFinishFindingIdContractTest extends TestCase
         );
         $contract = $contracts->approve($taskId, 'fixture-approver', $contracts->load($taskId)->revision);
         $session = (new SessionStore())->create($this->root . '/.agent-loop/sessions', $taskId, by: 'fixture-agent');
-        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $run = ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
 
         $recall = $this->root . '/.agent-loop/recall/' . $taskId;
         mkdir($recall, 0o775, true);

@@ -47,19 +47,10 @@ final readonly class WorkflowStatusCommand
             $decision = $this->pendingDecision($manifest);
 
             if ($options['format'] === 'json') {
-                echo CanonicalJson::pretty([
-                    'policy' => $this->policyArray($policy),
-                    'manifest' => $manifest->toArray(),
-                    'storage' => $storage,
-                    ...$decision,
-                ]);
+                $answer = JsonAnswer::project($this->answer($manifest, $policy, $storage, $decision, $options['details']), $args);
+                echo $options['details'] ? CanonicalJson::pretty($answer) : CanonicalJson::compact($answer);
             } elseif ($options['format'] === 'toon') {
-                echo AgentOutput::toon([
-                    'policy' => $this->policyArray($policy),
-                    'manifest' => $manifest->toArray(),
-                    'storage' => $storage,
-                    ...$decision,
-                ]);
+                echo AgentOutput::toon(JsonAnswer::project($this->answer($manifest, $policy, $storage, $decision, $options['details']), $args));
             } else {
                 $this->renderText($manifest, $policy, $storage, $decision);
             }
@@ -104,6 +95,24 @@ final readonly class WorkflowStatusCommand
     }
 
     /**
+     * @param array<string, mixed> $storage
+     * @param array<string, mixed> $decision
+     * @return array<string, mixed>
+     */
+    private function answer(RunManifest $manifest, RunPolicyEvaluation $policy, array $storage, array $decision, bool $details): array
+    {
+        return [
+            'schema_version' => '1.0',
+            'command' => 'workflow status',
+            'task_id' => $manifest->taskId,
+            'policy' => $this->policyArray($policy),
+            'manifest' => $manifest->toArray(),
+            'storage' => $details ? $storage : array_intersect_key($storage, ['state' => true, 'reason' => true]),
+            ...$decision,
+        ];
+    }
+
+    /**
      * `workflow status --all`: the read-only coordination view over every task an owner knows of (#1406). It writes
      * nothing and exits 0 whatever the tasks' states; a task that cannot be read is listed as unknown.
      *
@@ -115,6 +124,9 @@ final readonly class WorkflowStatusCommand
             $options = $this->parseOptions($args);
             if ($options['expect'] !== null) {
                 throw new InvalidArgumentException('--expect asserts one task\'s state; it cannot be combined with --all.');
+            }
+            if ($options['details']) {
+                throw new InvalidArgumentException('--details shows one task\'s manifest; it cannot be combined with --all.');
             }
             if ($options['format'] === 'toon') {
                 throw new InvalidArgumentException('workflow status --all supports --format text|json.');
@@ -666,13 +678,15 @@ final readonly class WorkflowStatusCommand
      * @param list<string> $tokens
      * @return array{
      *     format: 'text'|'json'|'toon',
-     *     expect: 'blocked'|'experiment'|'incomplete'|'ready_to_close'|'complete'|'retired'|null
+     *     expect: 'blocked'|'experiment'|'incomplete'|'ready_to_close'|'complete'|'retired'|null,
+     *     details: bool
      * }
      */
     private function parseOptions(array $tokens): array
     {
         $format = 'text';
         $expect = null;
+        $details = false;
         for ($index = 0, $count = count($tokens); $index < $count; ++$index) {
             $token = $tokens[$index];
             if ($token === '--json') {
@@ -681,6 +695,10 @@ final readonly class WorkflowStatusCommand
             }
             if ($token === '--toon') {
                 $format = 'toon';
+                continue;
+            }
+            if ($token === JsonAnswer::DETAILS) {
+                $details = true;
                 continue;
             }
             if (str_starts_with($token, '--format=')) {
@@ -705,7 +723,7 @@ final readonly class WorkflowStatusCommand
             }
         }
 
-        return ['format' => $format, 'expect' => $expect];
+        return ['format' => $format, 'expect' => $expect, 'details' => $details];
     }
 
     /** @param list<string> $args */

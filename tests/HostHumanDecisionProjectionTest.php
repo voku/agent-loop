@@ -19,6 +19,7 @@ use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class HostHumanDecisionProjectionTest extends TestCase
 {
@@ -130,7 +131,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
             plannedBy: 'codex',
         );
 
-        $before = $this->json($this->runBinary(['enter', 'VISUAL-1', '--format=json'])['stdout']);
+        $before = $this->json($this->runBinary(['enter', 'VISUAL-1', '--details', '--format=json'])['stdout']);
         self::assertSame('decision_required', $before['next_action_kind']);
         self::assertSame('always', $before['context']['interaction']['human_explanations']);
         $plain = $this->runBinary(['enter', 'VISUAL-1', '--details']);
@@ -140,7 +141,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame('card', $before['decision_visual']['source']);
         self::assertFileExists($this->root . '/' . $before['decision_visual']['path']);
         self::assertSame($before['decision_visual']['explanation_digest'], $before['human_decision']['explanation_digest']);
-        $again = $this->json($this->runBinary(['enter', 'VISUAL-1', '--format=json'])['stdout']);
+        $again = $this->json($this->runBinary(['enter', 'VISUAL-1', '--details', '--format=json'])['stdout']);
         self::assertSame($before['decision_visual'], $again['decision_visual']);
         $visual = $this->runBinary(['enter', 'VISUAL-1', '--visual']);
         self::assertSame($plain['exit'], $visual['exit']);
@@ -177,7 +178,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame(0, $text['exit'], $text['stderr']);
         self::assertStringContainsString('Proposed', $text['stdout']);
         self::assertStringContainsString('Review', $text['stdout']);
-        $after = $this->json($this->runBinary(['enter', 'VISUAL-1', '--format=json'])['stdout']);
+        $after = $this->json($this->runBinary(['enter', 'VISUAL-1', '--details', '--format=json'])['stdout']);
         self::assertSame('decision_required', $after['next_action_kind']);
         self::assertSame($before['human_decision']['subject'], $after['human_decision']['subject']);
         self::assertSame('saved', $after['decision_visual']['source']);
@@ -233,7 +234,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
     public function testContractApprovalAsksTheAgentForABeforeAfterDiagramByDefault(): void
     {
         (new TaskContractStore($this->root))->create('VIEW-4', 'Show status', ['src'], [], ['php -v'], 'planner');
-        $args = ['enter', 'VIEW-4', '--format=json'];
+        $args = ['enter', 'VIEW-4', '--details', '--format=json'];
 
         $before = $this->json($this->runBinary($args)['stdout']);
         self::assertSame('decision_required', $before['next_action_kind']);
@@ -1020,7 +1021,8 @@ final class HostHumanDecisionProjectionTest extends TestCase
 
         $sessions = new SessionStore();
         $session = $sessions->create($this->root . '/.agent-loop/sessions', $taskId, by: 'codex');
-        $run = (new GovernedRunStore($this->root))->prepare(
+        $run = ManualProfileLifecycleFixture::run(
+            $this->root,
             $contract,
             $session,
             $this->root . '/.agent-loop/learning',

@@ -34,6 +34,7 @@ use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\MapReadinessObservation;
 use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Run\RunManifestTransitionWriter;
 use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
@@ -65,7 +66,7 @@ final readonly class HostFrontDoorCommand
     private const string EXTERNAL_CI_INSTRUCTION = "The project's external CI runs these checks, and a task finishes without waiting for them. Leave them out of --validation and list the focused commands that prove this change. List such a check only when this task must have its result before it finishes; it then blocks like any other validation command.";
     private const string PREPARE_INSTRUCTION = "Before a command from a Git-ignored path such as vendor/bin, list the project's prepare command it needs.";
 
-    private const string DETAILS_HELP = "--details: while a human decision is pending, the text output is the decision brief and each choice's command; --details adds the full decision card and the context. JSON output is the same with and without it.\n";
+    private const string DETAILS_HELP = "--details: while a human decision is pending, the text output is the decision brief and each choice's command; --details adds the full decision card and the context. JSON names the next step, the problems, the decision and one state per owner; --details adds the whole manifest and the context.\n";
 
     private string $rootPath;
 
@@ -342,9 +343,14 @@ final readonly class HostFrontDoorCommand
                 (new BoardArchiveSettlement($this->rootPath))->settle($taskId->value);
             }
             $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
-        } elseif ($this->ownsPreparedRun($manifest)) {
-            // A Run prepared earlier keeps its isolated worktree (#1724): one removed meanwhile is created again.
+        } elseif ($this->ownsPreparedRun($manifest) && !TaskValidity::blocks($manifest->disagreements)) {
+            // A Run prepared earlier keeps its execution plan and its isolated worktree (#1724): one removed meanwhile
+            // is created again, but not while a human has to decide whether the task goes on.
             try {
+                if (($manifest->references['execution_plan']['state'] ?? null) === RunManifestProjector::PLAN_MISSING) {
+                    (new RunManifestTransitionWriter($this->rootPath))->write($taskId->value);
+                    $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+                }
                 (new WorkflowRunPreparer($this->rootPath, $this->recallCompiler))->prepareIsolatedWorkspace($taskId->value);
             } catch (Throwable $exception) {
                 if ($format !== 'json') {
@@ -2287,7 +2293,7 @@ final readonly class HostFrontDoorCommand
     private function quick(array $args): int
     {
         if ($this->helpRequested($args)) {
-            echo "Usage: agent-loop quick [task-id] \"<goal>\" --file=<path> [--file=<path2>] [--verify=\"<cmd>\"] [--actor=<name>] [--recorded-by=<name>] [--format text|json] [--max-lines N] [--max-bytes N]\n";
+            echo "Usage: agent-loop quick [task-id] \"<goal>\" --file=<path> [--file=<path2>] [--verify=\"<cmd>\"] [--actor=<name>] [--recorded-by=<name>] [--details] [--format text|json] [--max-lines N] [--max-bytes N]\n";
             echo "Initiate, approve, and enter a bounded manual fast-path micro-task within up to 2 target files.\n";
             echo "Use agent-loop enter for the standard independent-review pipeline.\n";
 

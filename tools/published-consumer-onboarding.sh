@@ -74,7 +74,7 @@ step() {
   printf '%s\n' "$code" > "$base.exit"
   local kind='-'
   if jq -e 'type == "object"' "$base.out" > /dev/null 2>&1; then
-    kind="$(jq -r '.next_action_kind // .manifest.next_action_kind // "-"' "$base.out")"
+    kind="$(jq -r '.next_action_kind // .policy.next_action_kind // "-"' "$base.out")"
   fi
   printf '%02d-%s\t%s\t%s\t%s\n' "$step_no" "$name" "$code" "$kind" "$((SECONDS - t0))" >> "$evidence/steps.tsv"
   [[ "$code" == "$want_exit" ]] || fail "$name exited $code, expected $want_exit"
@@ -140,7 +140,7 @@ step workflow-plan 0 decision_required "$loop" workflow plan "$task" \
   --validation 'composer test' \
   --format=json
 step enter-unapproved 2 decision_required "$loop" enter "$task" --format=json
-check '.human_decision.card != null'
+check '.human_decision.brief != null'
 
 # --- Fixture approval: a synthetic actor, recorded as such (quick-start.md:73-86). ---
 step workflow-approve 0 - "$loop" workflow approve "$task" --revision 1 --by "$fixture_actor" --recorded-by "$fixture_recorder"
@@ -149,9 +149,12 @@ output="$(< "$last")"
 
 # --- Run the governed pipeline (quick-start.md:88-121). ---
 step enter-approved 0 command "$loop" enter "$task" --format=json
-check '.mutation_ready == true and (.next_action | contains("pipeline status"))'
-step pipeline-status 0 host_work "$loop" pipeline status "$task" --format=json
-check '.next_action | contains("pipeline stage")'
+check '.mutation_ready == true and (.next_action | contains("pipeline stage") or contains("pipeline status"))'
+# Releases up to 0.21.x name pipeline status first; newer ones name the stage.
+if [[ "$(jq -r '.next_action' "$last")" == *'pipeline status'* ]]; then
+  step pipeline-status 0 host_work "$loop" pipeline status "$task" --format=json
+  check '.next_action | contains("pipeline stage")'
+fi
 
 # agent_stage <stage> <submit-kind> <submit args...>: prints the stage prompt, asserts it is the expected stage,
 # then submits the scripted result.
@@ -192,13 +195,18 @@ check '.next_action | contains("--reviewed-report-sha256")'
 template="$(jq -r '.next_action' "$last")"
 [[ "$template" =~ (sha256:[0-9a-f]{64}) ]] || fail 'the review acknowledgement template carries no sha256 digest'
 sha="${BASH_REMATCH[1]}"
-step finish-review-digest 1 command_template "$loop" finish "$task" --reviewed-report-sha256 "$sha" --by "$fixture_recorder" --format=json
+acknowledge=(--reviewed-report-sha256 "$sha")
+# Releases up to 0.21.x ask for the acknowledgement alone first; newer ones ask for both in one call.
+if [[ "$template" != *'--learning'* ]]; then
+  step finish-review-digest 1 command_template "$loop" finish "$task" "${acknowledge[@]}" --by "$fixture_recorder" --format=json
+  acknowledge=()
+fi
 # The reviews recorded observations: no_durable_learning is offered only with a required reason (#1484).
 check '.next_action | contains("--learning") and contains("follow_up_required") and contains("--follow-up-ref") and contains("--learning-reason <required-for-no_durable_learning")'
-step finish-learning 0 none "$loop" finish "$task" --learning follow_up_required --follow-up-ref "$fixture_ref" --by "$fixture_recorder" --format=json
+step finish-learning 0 none "$loop" finish "$task" "${acknowledge[@]}" --learning follow_up_required --follow-up-ref "$fixture_ref" --by "$fixture_recorder" --format=json
 check '.complete == true'
 step workflow-status 0 none "$loop" workflow status "$task" --format=json
-check '.manifest.state == "complete" and .policy.state == "complete"'
+check '(.state // .manifest.state) == "complete" and .policy.state == "complete"'
 
 cat "$evidence/steps.tsv"
 printf 'total_seconds=%s\n' "$((SECONDS - started))" | tee "$evidence/timing.txt"

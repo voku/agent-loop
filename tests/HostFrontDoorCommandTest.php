@@ -28,6 +28,7 @@ use voku\AgentSession\SessionStatus;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class HostFrontDoorCommandTest extends TestCase
 {
@@ -49,7 +50,7 @@ final class HostFrontDoorCommandTest extends TestCase
     public function testEnterMissingWorkflowIsReadOnlyAndPointsToCanonicalPlanAction(): void
     {
         $before = $this->snapshotFiles();
-        $result = $this->runBinary(['enter', 'ABC-123', '--format=json']);
+        $result = $this->runBinary(['enter', 'ABC-123', '--details', '--format=json']);
 
         self::assertSame(1, $result['exit'], $result['stderr']);
         $payload = $this->json($result['stdout']);
@@ -124,7 +125,7 @@ final class HostFrontDoorCommandTest extends TestCase
 
     public function testWorkflowStatusProjectsTypedNextActionInvocationAlongsideLegacyAction(): void
     {
-        $result = $this->runBinary(['workflow', 'status', 'ABC-123', '--format=json']);
+        $result = $this->runBinary(['workflow', 'status', 'ABC-123', '--details', '--format=json']);
 
         self::assertSame(0, $result['exit'], $result['stderr']);
         $payload = $this->json($result['stdout']);
@@ -318,7 +319,7 @@ final class HostFrontDoorCommandTest extends TestCase
         );
         $contracts->approve('JSON-1', 'lars', $contracts->load('JSON-1')->revision);
 
-        $result = $this->runBinary(['enter', 'JSON-1', '--format=json']);
+        $result = $this->runBinary(['enter', 'JSON-1', '--details', '--format=json']);
 
         self::assertSame(0, $result['exit'], $result['stderr']);
         $payload = $this->json($result['stdout']);
@@ -334,7 +335,7 @@ final class HostFrontDoorCommandTest extends TestCase
         $this->prepareGovernedRun();
         $before = $this->snapshotFiles();
 
-        $result = $this->runBinary(['enter', 'ABC-123', '--format=json', '--max-lines=40', '--max-bytes=4096']);
+        $result = $this->runBinary(['enter', 'ABC-123', '--details', '--format=json', '--max-lines=40', '--max-bytes=4096']);
 
         self::assertSame(0, $result['exit'], $result['stderr']);
         $payload = $this->json($result['stdout']);
@@ -356,7 +357,7 @@ final class HostFrontDoorCommandTest extends TestCase
         [, $session] = $this->prepareGovernedRun(withCloseEvidence: true);
         $before = $this->snapshotFiles();
 
-        $entry = $this->runBinary(['enter', 'ABC-123', '--format=json']);
+        $entry = $this->runBinary(['enter', 'ABC-123', '--details', '--format=json']);
 
         self::assertSame(0, $entry['exit'], $entry['stderr']);
         $entryPayload = $this->json($entry['stdout']);
@@ -364,7 +365,7 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertSame('ready_to_close', $entryPayload['manifest']['state']);
         self::assertSame($before, $this->snapshotFiles(), 'enter must stay read-only and must not reopen mutation after verification.');
 
-        $ready = $this->runBinary(['finish', 'ABC-123', '--format=json']);
+        $ready = $this->runBinary(['finish', 'ABC-123', '--details', '--format=json']);
 
         self::assertSame(0, $ready['exit'], $ready['stderr']);
         $readyPayload = $this->json($ready['stdout']);
@@ -381,7 +382,7 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertNotNull((new RunVerificationReceiptStore($this->root))->find('ABC-123'));
 
         $afterClose = $this->snapshotFiles();
-        $complete = $this->runBinary(['finish', 'ABC-123', '--format=json']);
+        $complete = $this->runBinary(['finish', 'ABC-123', '--details', '--format=json']);
 
         self::assertSame(0, $complete['exit'], $complete['stderr']);
         $completePayload = $this->json($complete['stdout']);
@@ -424,7 +425,7 @@ final class HostFrontDoorCommandTest extends TestCase
             ],
         ], JSON_THROW_ON_ERROR));
 
-        $json = $this->runBinary(['finish', 'ABC-123', '--format=json']);
+        $json = $this->runBinary(['finish', 'ABC-123', '--details', '--format=json']);
 
         self::assertSame(0, $json['exit'], $json['stderr']);
         $payload = $this->json($json['stdout']);
@@ -529,11 +530,11 @@ final class HostFrontDoorCommandTest extends TestCase
             'Fix docblock in QuickTarget',
             '--file=src/QuickTarget.php',
             '--verify=php -r "exit(0);"',
-            '--format=json',
+            '--details', '--format=json',
         ]);
         self::assertSame(0, $quickResult['exit'], $quickResult['stderr']);
 
-        $finishResult = $this->runBinary(['finish', 'QUICK-FINISH-1', '--format=json']);
+        $finishResult = $this->runBinary(['finish', 'QUICK-FINISH-1', '--details', '--format=json']);
         self::assertSame(0, $finishResult['exit'], $finishResult['stderr']);
         $finishPayload = $this->json($finishResult['stdout']);
         self::assertTrue($finishPayload['complete'], $finishResult['stdout']);
@@ -742,6 +743,36 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertTrue($finishPayload['complete']);
     }
 
+    public function testAMissingExecutionPlanKeepsTheRunOpenUntilEnterRestoresIt(): void
+    {
+        $this->prepareGovernedRun(withCloseEvidence: true);
+        $plan = $this->root . '/.agent-loop/runs/ABC-123/execution-plan.json';
+        $before = file_get_contents($plan);
+        unlink($plan);
+
+        $finish = $this->runBinary(['finish', 'ABC-123', '--details', '--format=json']);
+        $payload = $this->json($finish['stdout']);
+        self::assertSame(1, $finish['exit'], $finish['stderr']);
+        self::assertFalse($payload['complete']);
+        self::assertSame('agent-loop enter ABC-123', $payload['next_action']);
+        self::assertFileDoesNotExist($plan);
+
+        $enter = $this->runBinary(['enter', 'ABC-123', '--details', '--format=json']);
+        self::assertSame(0, $enter['exit'], $enter['stderr']);
+        self::assertSame($before, file_get_contents($plan), 'enter restores the same plan, so the kept state still belongs to it');
+
+        $finish = $this->runBinary(['finish', 'ABC-123', '--details', '--format=json']);
+        self::assertSame(0, $finish['exit'], $finish['stderr']);
+        self::assertTrue($this->json($finish['stdout'])['complete']);
+
+        // A closed Run is history: losing its plan later does not reopen it.
+        unlink($plan);
+        $enter = $this->runBinary(['enter', 'ABC-123', '--details', '--format=json']);
+        self::assertSame(0, $enter['exit'], $enter['stderr']);
+        self::assertSame('complete', $this->json($enter['stdout'])['manifest']['state']);
+        self::assertFileDoesNotExist($plan);
+    }
+
     /** @return array{0: SessionStore, 1: Session} */
     private function prepareGovernedRun(bool $withCloseEvidence = false): array
     {
@@ -766,7 +797,7 @@ final class HostFrontDoorCommandTest extends TestCase
 
         $sessions = new SessionStore();
         $session = $sessions->create($this->root . '/.agent-loop/sessions', 'ABC-123', by: 'lars');
-        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $run = ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
 
         $recallDirectory = $this->root . '/.agent-loop/recall/ABC-123';
         if (!mkdir($recallDirectory, 0o775, true) && !is_dir($recallDirectory)) {

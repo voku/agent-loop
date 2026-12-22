@@ -182,7 +182,7 @@ final class ContractValidationGuidanceTest extends TestCase
     {
         $base = $this->commit(self::GUIDANCE);
 
-        $json = $this->plan(['GUIDE-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--validation', 'true', '--base-commit', $base, '--format', 'json']);
+        $json = $this->plan(['GUIDE-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--validation', 'true', '--base-commit', $base, '--details', '--format', 'json']);
         self::assertContains('validation omits the project check declared in contract.validation.checks: composer ci', $json['warnings']);
         self::assertSame('decision_required', $json['next_action_kind'], 'Guidance is advisory; the plan still routes to approval.');
         $subject = $json['human_decision']['card']['subject']['validation_guidance'];
@@ -261,7 +261,7 @@ final class ContractValidationGuidanceTest extends TestCase
             ...array_merge(...array_map(static fn (string $command): array => ['--validation', $command], $validation)),
         ];
 
-        $json = $this->plan([...$plan('EXT-1', 'composer test'), '--format', 'json']);
+        $json = $this->plan([...$plan('EXT-1', 'composer test'), '--details', '--format', 'json']);
         $subject = $json['human_decision']['card']['subject'];
         self::assertSame([['command' => 'composer ci', 'ci_file' => 'ci.yml', 'verified_by_loop' => false]], $subject['external_ci']);
         self::assertSame([], $subject['validation_guidance']['findings'], 'A check left to external CI is not a missing check.');
@@ -272,7 +272,7 @@ final class ContractValidationGuidanceTest extends TestCase
 
         // A command the Contract lists, before review or for acceptance, is a Loop check and not left to CI.
         foreach ([['EXT-3', ['composer test', 'CI=1 composer ci'], []], ['EXT-4', ['composer test'], ['--pre-review-validation', 'composer ci']]] as [$task, $validation, $extra]) {
-            $listed = $this->plan([...$plan($task, ...$validation), ...$extra, '--format', 'json']);
+            $listed = $this->plan([...$plan($task, ...$validation), ...$extra, '--details', '--format', 'json']);
             self::assertArrayNotHasKey('external_ci', $listed['human_decision']['card']['subject'], $task);
         }
     }
@@ -281,7 +281,7 @@ final class ContractValidationGuidanceTest extends TestCase
     public function testADeclaredCheckTheContractRunsBeforeReviewIsNotMissing(): void
     {
         $base = $this->commit('{"contract": {"validation": {"checks": ["composer lint", "composer test"]}}}');
-        $args = ['PRE-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--base-commit', $base, '--validation', 'composer ci', '--format', 'json'];
+        $args = ['PRE-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--base-commit', $base, '--validation', 'composer ci', '--details', '--format', 'json'];
 
         $json = $this->plan([...$args, '--pre-review-validation', 'CI=1 composer lint']);
 

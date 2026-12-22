@@ -460,9 +460,9 @@ final class ContractApprovalPolicyTest extends TestCase
         $this->git('add', '-A');
         $this->git('commit', '-qm', 'base');
         $artifacts = [
-            'plan' => $this->workflow('plan', self::TASK, '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Edit Foo.', '--validation', 'php -l src/Foo.php', '--format=json')[1],
+            'plan' => $this->workflow('plan', self::TASK, '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Edit Foo.', '--validation', 'php -l src/Foo.php', '--details', '--format=json')[1],
             'plan_text' => $this->workflow('plan', 'T-2', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Edit Foo.', '--validation', 'php -l src/Foo.php')[1],
-            'enter' => $this->frontDoor('enter', self::TASK, '--format=json')[1],
+            'enter' => $this->frontDoor('enter', self::TASK, '--details', '--format=json')[1],
             'approve' => $this->workflow('approve', self::TASK, '--revision', '1', '--by', 'lars', '--format=json')[1],
             'contract' => (string) file_get_contents($this->contractPath()),
             'approval_reference' => (string) json_encode((new RunManifestProjector($this->root))->project(self::TASK)->references['approval'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
@@ -554,7 +554,7 @@ final class ContractApprovalPolicyTest extends TestCase
             $arguments[] = $option;
             $arguments[] = $value;
         }
-        [$exit, $output] = $this->workflow('plan', self::TASK, '--by', 'planner', ...[...$arguments, '--format=json']);
+        [$exit, $output] = $this->workflow('plan', self::TASK, '--by', 'planner', ...[...$arguments, '--details', '--format=json']);
         self::assertSame(0, $exit, $output);
 
         return $this->decode($output);
@@ -563,7 +563,7 @@ final class ContractApprovalPolicyTest extends TestCase
     /** @return array<string, mixed> */
     private function enter(): array
     {
-        return $this->decode($this->frontDoor('enter', self::TASK, '--format=json')[1]);
+        return $this->decode($this->frontDoor('enter', self::TASK, '--details', '--format=json')[1]);
     }
 
     /** @return array<string, mixed> */

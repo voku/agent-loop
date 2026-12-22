@@ -213,7 +213,7 @@ final class InterviewDecisionHandoffTest extends TestCase
         $level = ob_get_level();
         ob_start();
         try {
-            $exit = (new HostFrontDoorCommand($this->root))->run('enter', [self::TASK, '--format=json']);
+            $exit = (new HostFrontDoorCommand($this->root))->run('enter', [self::TASK, '--details', '--format=json']);
             $output = (string) ob_get_clean();
         } finally {
             while (ob_get_level() > $level) {
@@ -241,7 +241,7 @@ final class InterviewDecisionHandoffTest extends TestCase
     /** @return array<string, mixed> */
     private function workflowStatus(): array
     {
-        [$exit, $output] = $this->cli(['status', self::TASK, '--format=json']);
+        [$exit, $output] = $this->cli(['status', self::TASK, '--details', '--format=json']);
         self::assertSame(0, $exit, $output);
         $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($status);

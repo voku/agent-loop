@@ -149,7 +149,7 @@ final class ContractApprovalChoicesTest extends TestCase
     /** @return array<string, mixed> */
     private function plan(string $task, string ...$extra): array
     {
-        [$exit, $output] = $this->workflow('plan', $task, '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Edit Foo.', '--validation', 'php -l src/Foo.php', ...[...$extra, '--format=json']);
+        [$exit, $output] = $this->workflow('plan', $task, '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Edit Foo.', '--validation', 'php -l src/Foo.php', ...[...$extra, '--details', '--format=json']);
         self::assertSame(0, $exit, $output);
 
         return $this->decode($output);

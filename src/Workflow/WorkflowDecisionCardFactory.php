@@ -402,7 +402,7 @@ final readonly class WorkflowDecisionCardFactory
                 if ($digest === null) {
                     $unknown[] = $this->t('The review report digest, so no acknowledgement command can be offered.');
                 }
-                // Same template RunPolicyEvaluator routes for an unacknowledged report.
+                // The acknowledgement alone; the next action may ask for the Learning conclusion in the same call.
                 $choices = [
                     $this->choice('review_acknowledgement', 'acknowledge', $this->t('Acknowledge'), $this->t('Bind the acknowledgement to this report digest.'), $digest === null ? null : $this->finishCommand($taskId, ' --reviewed-report-sha256 ' . $digest . ' --by <actor>')),
                     $this->choice('review_acknowledgement', 'inspect', $this->t('Inspect first'), $this->t('Open the report presentation; no decision is recorded.'), 'agent-loop workflow review ' . $taskId),

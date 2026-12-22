@@ -122,7 +122,17 @@ The structured lifecycle result exposes the facts needed for routing:
   exit code;
 - `next_action_kind` — how the host must treat the next step;
 - `next_action` — the canonical next step;
-- `manifest.references` — owner-backed states/reasons supporting that decision.
+- `states` — one state per owner supporting that decision, with `reasons` where
+  an owner gives one, and `verification` with what the open close gate asks for;
+- `disagreements` — only when owners contradict each other.
+
+The JSON of `enter`, `finish`, `quick` and `workflow status <task-id>` is short:
+the next step, the problems, the decision brief and these states. `--details`
+adds the whole `manifest` (every `references` entry with its paths, revisions and
+digests), the complete `context`, the decision card (`human_decision.card`) and
+the brief's `blocks`, and prints the JSON indented. It takes nothing away, so ask
+for it only when a step needs one of those facts. `workflow plan` keeps the card
+behind `--details` in the same way.
 
 Current `next_action_kind` values are:
 
@@ -171,8 +181,8 @@ state), the lines of `human_decision.brief`, and each choice's command once:
 under `Commands:`, or beside its choice when the text goes straight to a
 terminal, where the decision is also the last thing the command prints.
 `--details` adds the full decision card, the Contract
-details, the session question and the context after the brief. JSON output is
-the same with and without `--details`. See
+details, the session question and the context after the brief. The JSON leaves
+the context out in that state too. See
 [humans.md](humans.md#presenting-a-human-decision).
 
 `enter` owns deterministic post-approval preparation/reconciliation. It creates
@@ -310,7 +320,7 @@ into one project verdict. Both views use one policy, in this order:
 | `candidate_changed` of a complete pipeline whose compared checkout still holds the base | `denied` / `candidate_not_adopted` |
 | `not_started`, `in_progress`, `waiting_for_attention`, `candidate_changed` | `denied` / `pipeline_owns_candidate` |
 | `none`, `selected` (approved, no Run yet) | `unknown` / `no_active_pipeline` |
-| `stale_plan`, `legacy_run`, `unreadable`, `stale_state`, anything else | `unknown` / `pipeline_state_unreadable` |
+| `stale_plan`, `missing_plan`, `unreadable`, `stale_state`, anything else | `unknown` / `pipeline_state_unreadable` |
 
 A completed pipeline is compared with the owner checkout exactly as
 `pipeline status <task-id>` compares it, so a candidate changed after
@@ -521,8 +531,9 @@ The recovered candidate must pass through the ordinary owner-side candidate
 observation, then the plan's deterministic pre-review validation gate, before a
 build result can advance to review. Correctness review, blind-spot review and
 final deterministic verification then run against the current candidate. Until that pipeline completes, close readiness remains blocked and
-`workflow status` routes to `pipeline status`, ahead of older close-out reports
-or Learning decisions. The exception is a recovered pipeline that stopped again
+`workflow status` routes to `pipeline stage` (or to `pipeline status`, when the
+candidate has to be settled first), ahead of older close-out reports or Learning
+decisions. The exception is a recovered pipeline that stopped again
 for execution Attention (#1480). Failing declared validation still comes first.
 Otherwise `workflow status`, `enter` and `finish` name the same decision as
 `pipeline status`:
@@ -1164,7 +1175,7 @@ than deciding from a copied close checklist when those gates apply.
 These remain useful when additional inspection is needed:
 
 ```bash
-vendor/bin/agent-loop workflow status <task-id> --format=json
+vendor/bin/agent-loop workflow status <task-id> --format=json [--details]
 vendor/bin/agent-loop workflow context <task-id> --format=json
 vendor/bin/agent-loop workflow report <task-id> --format=json
 vendor/bin/agent-loop verify --task-id=<task-id>

@@ -17,6 +17,7 @@ use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\UnreadableSessionEntry;
 use voku\AgentSession\UnreadableSessionMetadata;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 /**
  * #1263: a command that fails because agent-session cannot read Session metadata names the repair and the
@@ -157,11 +158,11 @@ final class UnreadableSessionRecoveryTest extends TestCase
     public function testFindingIdFinishWithAnUnreadableSessionExitsOneWhileADecisionIsPending(): void
     {
         $this->entered();
-        [, $first] = $this->cli('finish', self::TASK, '--format=json');
+        [, $first] = $this->cli('finish', self::TASK, '--details', '--format=json');
         $review = json_decode($first, true, 512, JSON_THROW_ON_ERROR);
         $sha = $review['review_presentation']['review_sha256'] ?? null;
         self::assertIsString($sha, $first);
-        $this->cli('finish', self::TASK, '--reviewed-report-sha256', $sha, '--by', 'lars', '--format=json');
+        $this->cli('finish', self::TASK, '--reviewed-report-sha256', $sha, '--by', 'lars', '--details', '--format=json');
         [$planExit, , $planErr] = $this->cli(
             'workflow',
             'plan',
@@ -181,7 +182,7 @@ final class UnreadableSessionRecoveryTest extends TestCase
         self::assertSame('decision_required', json_decode($status, true, 512, JSON_THROW_ON_ERROR)['policy']['next_action_kind'] ?? null, $status);
         $this->corrupt($this->runSessionId());
 
-        [$exit, $stdout] = $this->cli('finish', self::TASK, '--finding', 'finding.x', '--by', 'lars', '--format=json');
+        [$exit, $stdout] = $this->cli('finish', self::TASK, '--finding', 'finding.x', '--by', 'lars', '--details', '--format=json');
         $result = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
         [$textExit, , $stderr] = $this->cli('finish', self::TASK, '--finding', 'finding.x', '--by', 'lars');
 
@@ -291,7 +292,7 @@ final class UnreadableSessionRecoveryTest extends TestCase
 
         [, $result] = $this->json(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', [self::TASK, '--format=json']));
 
-        self::assertSame('agent-loop pipeline status ' . self::TASK . ' --format=json', $result['next_action']);
+        self::assertSame('agent-loop pipeline stage ' . self::TASK, $result['next_action']);
         self::assertArrayNotHasKey('unreadable_sessions', $result);
     }
 
@@ -486,7 +487,7 @@ final class UnreadableSessionRecoveryTest extends TestCase
         $contracts->create(self::TASK, 'Exercise.', ['src/Foo.php'], [], ['php -r "exit(0);"'], 'planner');
         $contract = $contracts->approve(self::TASK, 'approver', $contracts->load(self::TASK)->revision);
         $session = (new SessionStore())->create($this->sessionsRoot(), self::TASK, by: 'agent');
-        (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
         $recall = (new ProjectLayout($this->root))->recallTaskDirectory(self::TASK);
         mkdir($recall, 0o775, true);
         file_put_contents($recall . '/meta.json', json_encode([

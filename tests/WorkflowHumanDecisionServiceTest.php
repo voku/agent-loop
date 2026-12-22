@@ -31,6 +31,7 @@ use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class WorkflowHumanDecisionServiceTest extends TestCase
 {
@@ -334,7 +335,7 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
             (new TaskContractStore($root))->create('UI-10', 'Goal', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'planner');
             [$exit, , $error] = $this->invokeCli($root, ['workflow', 'reject', 'UI-10', '--revision', '1', '--by', 'lars', '--reason', 'Scope needs revision']);
             self::assertSame(0, $exit, is_string($error) ? $error : '');
-            [$status, $output] = $this->invokeCli($root, ['workflow', 'status', 'UI-10', '--format=json']);
+            [$status, $output] = $this->invokeCli($root, ['workflow', 'status', 'UI-10', '--details', '--format=json']);
             self::assertSame(0, $status);
             self::assertIsString($output);
             $projection = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
@@ -1224,7 +1225,7 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
         $contract = $contracts->approve('ABC-123', 'lars', 1);
         $snapshot = ImplementationSnapshot::capture($root, $contract);
         $session = (new SessionStore())->create($root . '/.agent-loop/sessions', 'ABC-123', by: 'lars');
-        $run = (new GovernedRunStore($root))->prepare($contract, $session, $root . '/.agent-loop/learning');
+        $run = ManualProfileLifecycleFixture::run($root, $contract, $session, $root . '/.agent-loop/learning');
         (new ValidationEvidenceStore())->record($session, 1, 'vendor/bin/phpunit', ValidationStatus::PASSED, 0, 10, 'lars', implementationSnapshot: $snapshot->digest);
 
         $recall = $root . '/.agent-loop/recall/ABC-123';

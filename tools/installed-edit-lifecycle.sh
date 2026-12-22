@@ -284,7 +284,7 @@ $loop review blindspots "$task"
 $loop workflow learn "$task" --status no_durable_learning --by "$by" --reason "The installed $scenario proof added no reusable project-specific guidance."
 $loop verify --task-id="$task"
 
-$loop workflow status "$task" --format=json > status.json || test "${residue:-0}" = 1
+$loop workflow status "$task" --details --format=json > status.json || test "${residue:-0}" = 1
 review_sha="$(jq -er '.manifest.references.review.source.sha256' status.json)"
 case "$review_sha" in sha256:*) ;; *) echo 'Missing exact review digest.' >&2; exit 1 ;; esac
 if [ "${residue:-0}" = 1 ]; then
@@ -295,7 +295,7 @@ if [ "${residue:-0}" = 1 ]; then
   fi
   # Stage 2: Loop hands the open residue to the host as structured host_work.
   set +e
-  $loop workflow status "$task" --format=json > status.json
+  $loop workflow status "$task" --details --format=json > status.json
   set -e
   jq -e '
     (.policy.next_action_kind == "host_work") and (.manifest.state == "blocked")

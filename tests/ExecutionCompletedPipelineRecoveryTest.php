@@ -260,7 +260,7 @@ final class ExecutionCompletedPipelineRecoveryTest extends TestCase
         $manifest = (new \voku\AgentLoop\Run\RunManifestProjector($this->run->root))->project('VER-1');
         self::assertSame('blocked', $manifest->references['verification']['state']);
         self::assertSame('execution_review', $manifest->references['verification']['gate']);
-        self::assertSame('agent-loop pipeline status VER-1 --format=json', $manifest->nextAction);
+        self::assertSame('agent-loop pipeline stage VER-1', $manifest->nextAction);
         self::assertSame($receiptBefore, file_get_contents($receipts->path('VER-1')));
         $this->assertCloseReadinessWaitsForRecoveredPipeline();
     }

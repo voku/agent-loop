@@ -208,18 +208,20 @@ final class PipelineCandidateDriftTest extends TestCase
             self::assertStringStartsWith('agent-loop finish VER-1 --reviewed-report-sha256 ', $acknowledge['next_action']);
             self::assertStringEndsWith(' --workspace ' . escapeshellarg($finishTree), $acknowledge['next_action']);
             $acknowledgeChoices = $this->finishChoiceCommands($finishTree, $acknowledge['next_action']);
-            self::assertNotSame([], $acknowledgeChoices);
-            foreach ($acknowledgeChoices as $choice) {
-                self::assertSame($acknowledge['next_action'], $choice, 'the acknowledge choice runs the projected next action');
-            }
+            // The next action asks for the Learning conclusion in the same call; the card also offers the acknowledgement alone.
+            self::assertStringContainsString(' --learning <no_durable_learning|findings_recorded|follow_up_required> --by <actor> ', $acknowledge['next_action']);
+            $review = (new \voku\AgentLoop\Workflow\WorkflowReviewReportReader($this->run->root))->read('VER-1');
+            self::assertIsString($review['sha256']);
+            self::assertSame([
+                'agent-loop finish VER-1 --reviewed-report-sha256 ' . $review['sha256'] . ' --by <actor> --workspace ' . escapeshellarg($finishTree),
+                $acknowledge['next_action'],
+            ], $acknowledgeChoices);
             // The review page the reviewer acknowledges is built from the worktree's reviewed content too.
             $presentation = $acknowledge['review_presentation'] ?? null;
             self::assertIsArray($presentation, 'finish --workspace keeps the review presentation');
             self::assertTrue($presentation['exists']);
             self::assertSame($reviewedSnapshot, $presentation['implementation_snapshot']);
             self::assertNull(\voku\AgentLoop\Workflow\ObservedWorkspace::bound($this->run->root), 'no binding outlives the call');
-            $review = (new \voku\AgentLoop\Workflow\WorkflowReviewReportReader($this->run->root))->read('VER-1');
-            self::assertIsString($review['sha256']);
             self::assertSame($review['sha256'], $presentation['review_sha256']);
             $learning = $this->finishPayload(['--workspace', $finishTree, '--reviewed-report-sha256', $review['sha256'], '--by', 'fixture-reviewer']);
             self::assertStringStartsWith('agent-loop finish VER-1 --learning ', $learning['next_action']);

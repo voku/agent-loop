@@ -158,7 +158,7 @@ final class WorkflowStatusAllCommandTest extends TestCase
         ], $groupOf);
 
         foreach (['KAN-1', 'KAN-2', 'KAN-3', 'KAN-4'] as $taskId) {
-            [, $single] = $this->workflowStatus([$taskId, '--format=json']);
+            [, $single] = $this->workflowStatus([$taskId, '--details', '--format=json']);
             $single = json_decode($single, true, 512, JSON_THROW_ON_ERROR);
             $policy = $single['policy'];
             self::assertSame(
@@ -230,7 +230,7 @@ final class WorkflowStatusAllCommandTest extends TestCase
         file_put_contents($this->root . '/.agent-loop/contracts/KAN-1/history/contract.001.json', '{');
 
         $view = $this->statusView();
-        [$exit, $single] = $this->workflowStatus(['KAN-1', '--format=json']);
+        [$exit, $single] = $this->workflowStatus(['KAN-1', '--details', '--format=json']);
 
         self::assertSame(['KAN-1'], array_column($view['groups'][WorkflowCoordinationProjector::UNKNOWN], 'task_id'));
         $entry = $view['groups'][WorkflowCoordinationProjector::UNKNOWN][0];

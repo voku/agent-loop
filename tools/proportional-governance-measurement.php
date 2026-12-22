@@ -243,14 +243,12 @@ function capabilityActivation(string $workspace, array $commands): array
             continue;
         }
         $payload = jsonFile(logPath($workspace, $entry['command'], 'stdout_log'));
-        $manifest = $payload['manifest'] ?? null;
-        $references = is_array($manifest) ? ($manifest['references'] ?? null) : null;
-        if (!is_array($references)) {
+        $observedStates = $payload['states'] ?? null;
+        if (!is_array($observedStates)) {
             continue;
         }
         foreach (CAPABILITIES as $capability) {
-            $reference = $references[$capability] ?? null;
-            $state = is_array($reference) ? ($reference['state'] ?? null) : null;
+            $state = $observedStates[$capability] ?? null;
             if (is_string($state) && $state !== '') {
                 $states[$capability][] = $state;
             }

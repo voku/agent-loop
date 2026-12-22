@@ -176,7 +176,7 @@ final class ExecutionGatewayExecutionContractTest extends TestCase
 
         self::assertTrue($payload['mutation_ready']);
         self::assertSame('command', $payload['next_action_kind']);
-        self::assertSame('agent-loop pipeline status ' . self::TASK . ' --format=json', $payload['next_action']);
+        self::assertSame('agent-loop pipeline stage ' . self::TASK, $payload['next_action']);
         self::assertStringContainsString('Governed execution contract:', $context);
         self::assertStringContainsString('.agent-loop/recall/' . self::TASK . '/execution-contract.md', $context);
         self::assertStringContainsString('## Goal', $context);
@@ -194,7 +194,7 @@ final class ExecutionGatewayExecutionContractTest extends TestCase
 
         self::assertTrue($payload['mutation_ready']);
         self::assertSame('command', $payload['next_action_kind']);
-        self::assertSame('agent-loop pipeline status ' . self::TASK . ' --format=json', $payload['next_action']);
+        self::assertSame('agent-loop pipeline stage ' . self::TASK, $payload['next_action']);
         self::assertStringNotContainsString('Governed execution contract:', $context);
     }
 

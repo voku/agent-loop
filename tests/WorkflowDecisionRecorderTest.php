@@ -18,6 +18,7 @@ use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowCli;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\SessionStore;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 /**
  * Who decided (approved_by / rejected_by / acknowledged_by) and who entered the
@@ -347,7 +348,7 @@ final class WorkflowDecisionRecorderTest extends TestCase
         $contracts = new TaskContractStore($this->root);
         $contract = $contracts->approve('T-1', 'Lars Moelleken', 1);
         $session = (new SessionStore())->create($this->root . '/.agent-loop/sessions', 'T-1', by: 'fixture-agent');
-        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $run = ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
         $recall = $this->root . '/.agent-loop/recall/T-1';
         mkdir($recall, 0o775, true);
         file_put_contents($recall . '/meta.json', json_encode([

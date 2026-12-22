@@ -28,6 +28,7 @@ use voku\AgentMap\Search\ChunkPolicy;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStatus;
 use voku\AgentSession\SessionStore;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class RunManifestProjectorTest extends TestCase
 {
@@ -530,7 +531,7 @@ MD,
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('non-reserved approved Contract');
-        (new GovernedRunStore($this->root))->prepare($legacy, $session, $this->root . '/.agent-loop/learning');
+        ManualProfileLifecycleFixture::run($this->root, $legacy, $session, $this->root . '/.agent-loop/learning');
     }
 
     public function testFailedReviewCannotProduceCompletedRunOrCloseAction(): void
@@ -653,7 +654,7 @@ MD,
 
         $sessions = new SessionStore();
         $session = $sessions->create($this->root . '/.agent-loop/sessions', 'ABC-123', by: 'lars');
-        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $run = ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
 
         mkdir($this->root . '/.agent-loop/recall/ABC-123/reviews', 0o775, true);
         file_put_contents(

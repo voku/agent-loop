@@ -71,6 +71,12 @@ final readonly class WorkflowCloseReadinessInspector
             return new WorkflowCloseReadiness(null, $nonWaivable, [], [], []);
         }
 
+        if ((new ExecutionPlanStore($this->rootPath))->find($contract->taskId) === null) {
+            $nonWaivable[] = ['gate' => 'execution_plan', 'detail' => self::missingPlan($contract->taskId)];
+
+            return new WorkflowCloseReadiness(null, $nonWaivable, [], [], []);
+        }
+
         $pendingExecution = $this->pendingExecution($contract, $run);
         $recoveredExecutionPending = $pendingExecution === 'recovered';
         $executionStageInProgress = $pendingExecution !== null;
@@ -353,13 +359,17 @@ final readonly class WorkflowCloseReadinessInspector
         );
     }
 
+    /** Without the plan nothing says which reviews the Run requires, so it never closes as if it required none. */
+    private static function missingPlan(string $taskId): string
+    {
+        return 'the execution plan of the current governed Run is missing, so its required reviews are unknown; restore it with agent-loop enter ' . $taskId;
+    }
+
     private function independentReviewPipelineFailure(TaskContract $contract, GovernedRun $run): ?string
     {
         $plan = (new ExecutionPlanStore($this->rootPath))->find($contract->taskId);
         if ($plan === null) {
-            // Runs created before execution plans became part of the governed
-            // path remain on the legacy/manual close contract.
-            return null;
+            return self::missingPlan($contract->taskId);
         }
         if (!$plan->isBoundToRun($run)) {
             return 'execution plan is stale for the current Run and Contract';

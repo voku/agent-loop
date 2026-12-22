@@ -232,7 +232,7 @@ PHP,
 
         $app = new HostFrontDoorApplication($this->root);
 
-        $enter1 = $this->runApp($app, 'enter', [$taskId, '--format=json']);
+        $enter1 = $this->runApp($app, 'enter', [$taskId, '--details', '--format=json']);
         self::assertSame(0, $enter1['exit']);
         self::assertTrue($enter1['payload']['mutation_ready'] ?? false);
 
@@ -255,7 +255,7 @@ PHP,
 
         // 3. When entering with an unapproved contract revision, execution is blocked
         // and requires human decision.
-        $enter2 = $this->runApp($app, 'enter', [$taskId, '--format=json']);
+        $enter2 = $this->runApp($app, 'enter', [$taskId, '--details', '--format=json']);
         self::assertSame(2, $enter2['exit']);
         self::assertFalse($enter2['payload']['mutation_ready'] ?? true);
         self::assertSame('blocked', $enter2['payload']['manifest']['state'] ?? null);
@@ -274,7 +274,7 @@ PHP,
         $contracts->approve($taskId, 'human-approver', $contracts->load($taskId)->revision);
 
         // 5. Agent can now enter and mutate the expanded scope
-        $enter3 = $this->runApp($app, 'enter', [$taskId, '--format=json']);
+        $enter3 = $this->runApp($app, 'enter', [$taskId, '--details', '--format=json']);
         self::assertSame(0, $enter3['exit']);
         self::assertTrue($enter3['payload']['mutation_ready'] ?? false);
         self::assertSame('host_work', $enter3['payload']['next_action_kind'] ?? null);

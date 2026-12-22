@@ -139,7 +139,7 @@ final class AcceptanceCriteriaDogfood
     private function assertWorkflowProjections(): void
     {
         $statusResult = $this->runCommand([
-            'vendor/bin/agent-loop', 'workflow', 'status', self::TASK_ID, '--format=json',
+            'vendor/bin/agent-loop', 'workflow', 'status', self::TASK_ID, '--details', '--format=json',
         ]);
         $status = $this->json($statusResult['stdout'], 'workflow status');
         $contract = $status['manifest']['references']['contract'] ?? null;

@@ -32,6 +32,7 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
+use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\PostExecutionEvidenceBoundary;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
@@ -42,9 +43,11 @@ use voku\AgentLoop\Workflow\WorkflowCloseReadinessInspector;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentLoop\Workflow\WorkflowStatusCommand;
 use voku\AgentSession\Session;
+use voku\AgentSession\SessionStatus;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class WorkflowCloseReadinessStatusTest extends TestCase
 {
@@ -98,7 +101,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertSame('incomplete', $policy->state);
         self::assertFalse($policy->mutationAllowed);
         self::assertFalse($policy->ordinaryCloseAllowed);
-        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $policy->nextAction);
+        self::assertSame('agent-loop pipeline stage ABC-123', $policy->nextAction);
     }
 
     public function testMissingPersistedReviewEvidenceStaysOnExecutionReviewGate(): void
@@ -109,7 +112,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         $this->git('add', 'src/Foo.php');
         $this->git('commit', '-qm', 'base');
 
-        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
         $contract = (new TaskContractStore($this->root))->load('ABC-123');
         $run = (new GovernedRunStore($this->root))->findForContract($contract);
         self::assertNotNull($run);
@@ -207,7 +210,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertCount(1, $evidenceFiles);
         self::assertTrue(unlink($evidenceFiles[0]));
 
-        [$statusExit, $statusOutput] = $this->runStatus(['--format=json']);
+        [$statusExit, $statusOutput] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(2, $statusExit);
         self::assertSame('blocked', $status['manifest']['state'] ?? null);
@@ -245,7 +248,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         array $expectedIntegrity,
     ): void {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
         $this->writeExecutionState('correctness-review', null);
         $this->makeIntegrityEvidenceStale($staleValidation, $staleReview);
 
@@ -270,13 +273,13 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
             self::assertStringNotContainsString('stale validation evidence', $integrity);
         }
 
-        $this->assertStatusRoutesToPipelineStatus('independent review pipeline is incomplete at stage correctness-review');
+        $this->assertStatusRoutesToThePipelineStage('independent review pipeline is incomplete at stage correctness-review');
     }
 
     public function testPendingPipelineAttentionOutranksStaleIntegrityEvidence(): void
     {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
         $this->writeExecutionState(null, new AttentionRequest(
             'attention:fixture',
             'ABC-123',
@@ -299,7 +302,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     public function testAnInProgressStageIsReportedWhenTheImplementationSnapshotIsUnavailable(): void
     {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
         $this->writeExecutionState('correctness-review', null);
         unlink($this->root . '/src/Foo.php');
 
@@ -315,8 +318,8 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     public function testNotStartedPipelineKeepsStaleIntegrityEvidenceFirst(): void
     {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
-        $this->prepareExecutionPlan();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
+        unlink($this->root . '/.agent-loop/runs/ABC-123/execution-state.json');
         $this->makeIntegrityEvidenceStale(true, false);
 
         $readiness = $this->inspectReadiness();
@@ -331,7 +334,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     public function testFailedValidationStillOutranksAnInProgressPipelineStage(): void
     {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::FAILED, 1);
+        $this->prepareGovernedRun(ValidationStatus::FAILED, 1, ExecutionProfileName::STANDARD);
         $this->writeExecutionState('correctness-review', null);
 
         $readiness = $this->inspectReadiness();
@@ -343,7 +346,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     {
         $this->prepareGovernedRun(ValidationStatus::FAILED, 1);
 
-        [$statusExit, $statusOutput] = $this->runStatus(['--format=json']);
+        [$statusExit, $statusOutput] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(2, $statusExit);
@@ -370,7 +373,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     {
         $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
 
-        [$readyExit, $readyOutput] = $this->runStatus(['--format=json']);
+        [$readyExit, $readyOutput] = $this->runStatus(['--details', '--format=json']);
         $ready = json_decode($readyOutput, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(0, $readyExit);
@@ -381,7 +384,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         [$closeExit, $closeOutput] = $this->runClose();
         self::assertSame(0, $closeExit, $closeOutput);
 
-        [$completeExit, $completeOutput] = $this->runStatus(['--format=json']);
+        [$completeExit, $completeOutput] = $this->runStatus(['--details', '--format=json']);
         $complete = json_decode($completeOutput, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(0, $completeExit);
         self::assertSame('complete', $complete['manifest']['state'] ?? null);
@@ -394,7 +397,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
         mkdir($this->root . '/.agent-loop/edit/ABC-123', 0o775, true);
 
-        [$readyExit, $readyOutput] = $this->runStatus(['--format=json']);
+        [$readyExit, $readyOutput] = $this->runStatus(['--details', '--format=json']);
         $ready = json_decode($readyOutput, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(0, $readyExit);
@@ -415,7 +418,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         file_put_contents($this->root . '/.agent-loop/edit/ABC-123-plan2/execution.json', '{}');
         file_put_contents($this->root . '/.agent-loop/edit/ABC-123-plan2/verification-result.json', json_encode(['status' => 'passed']));
 
-        [$readyExit, $readyOutput] = $this->runStatus(['--format=json']);
+        [$readyExit, $readyOutput] = $this->runStatus(['--details', '--format=json']);
         $ready = json_decode($readyOutput, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(0, $readyExit);
@@ -436,7 +439,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         file_put_contents($this->root . '/.agent-loop/edit/ABC-123-plan2/execution.json', '{}');
         // missing verification-result.json
 
-        [$readyExit, $readyOutput] = $this->runStatus(['--format=json']);
+        [$readyExit, $readyOutput] = $this->runStatus(['--details', '--format=json']);
         $ready = json_decode($readyOutput, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(2, $readyExit);
@@ -464,7 +467,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
             ],
         ], JSON_THROW_ON_ERROR));
 
-        [$readyExit, $readyOutput] = $this->runStatus(['--format=json']);
+        [$readyExit, $readyOutput] = $this->runStatus(['--details', '--format=json']);
         $ready = json_decode($readyOutput, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(2, $readyExit);
@@ -527,7 +530,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
             ],
         ], JSON_THROW_ON_ERROR));
 
-        [$exit, $output] = $this->runStatus(['--format=json']);
+        [$exit, $output] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(2, $exit);
@@ -561,7 +564,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
             'scope' => ['status' => 'scope_unproven'],
         ], JSON_THROW_ON_ERROR));
 
-        [, $output] = $this->runStatus(['--format=json']);
+        [, $output] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertArrayNotHasKey('host_work', $status['manifest']['references']['verification']);
@@ -611,7 +614,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
             "{}\n",
         );
 
-        [$statusExit, $statusOutput] = $this->runStatus(['--format=json']);
+        [$statusExit, $statusOutput] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
 
         self::assertSame(2, $statusExit);
@@ -635,7 +638,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     public function testStaleLearningBindingAloneStaysBehindAnInProgressStage(): void
     {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
         $this->writeExecutionState('correctness-review', null);
         $this->recordLearningDecisionForAnotherImplementation();
 
@@ -650,14 +653,14 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertSame('integrity', $readiness->nonWaivableFailures[1]['gate']);
         self::assertStringStartsWith('stale Learning decision: current Contract revision 1 / implementation ', $readiness->nonWaivableFailures[1]['detail']);
 
-        $this->assertStatusRoutesToPipelineStatus('independent review pipeline is incomplete at stage correctness-review');
+        $this->assertStatusRoutesToThePipelineStage('independent review pipeline is incomplete at stage correctness-review');
     }
 
     public function testStaleLearningBindingAloneOutranksANotStartedPipeline(): void
     {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
-        $this->prepareExecutionPlan();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
+        unlink($this->root . '/.agent-loop/runs/ABC-123/execution-state.json');
         $this->recordLearningDecisionForAnotherImplementation();
 
         $readiness = $this->inspectReadiness();
@@ -1006,7 +1009,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     public function testStaleExecutionStateStaysBehindStaleIntegrityEvidence(): void
     {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
         $this->writeExecutionState('correctness-review', null, 'sha256:' . str_repeat('1', 64));
 
         // Alone, the stale state is the first failure but has no stage to resume.
@@ -1083,7 +1086,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     public function testDeterministicVerifyStageOutranksStaleIntegrityEvidence(): void
     {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
         $this->writeExecutionState('verify', null);
         $this->makeIntegrityEvidenceStale(true, true);
 
@@ -1094,13 +1097,13 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         );
         self::assertSame('integrity', $readiness->nonWaivableFailures[1]['gate'] ?? null);
 
-        $this->assertStatusRoutesToPipelineStatus('independent review pipeline is incomplete at stage verify');
+        $this->assertStatusRoutesToThePipelineStage('independent review pipeline is incomplete at stage verify');
     }
 
     public function testValidationConflictAttentionOutranksStaleIntegrityWhenSessionValidationPassed(): void
     {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
         $this->writeExecutionState(null, $this->validationConflict());
         $this->makeIntegrityEvidenceStale(false, true);
 
@@ -1117,7 +1120,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     public function testFailedSessionValidationOutranksValidationConflictAttention(): void
     {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::FAILED, 1);
+        $this->prepareGovernedRun(ValidationStatus::FAILED, 1, ExecutionProfileName::STANDARD);
         $this->writeExecutionState(null, $this->validationConflict());
 
         $readiness = $this->inspectReadiness();
@@ -1141,7 +1144,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     public function testReservedStandingLearningActorIsListedBehindAPendingStage(): void
     {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
         $this->writeExecutionState('correctness-review', null);
         $this->writeReservedStandingLearningDecision();
 
@@ -1159,8 +1162,8 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertStringContainsString('standing:', (string) ($manifest['learning']['reason'] ?? ''));
         self::assertSame('execution_review', $manifest['verification']['gate'] ?? null);
         // The pending stage keeps the route; the Learning template is not offered yet.
-        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $manifest['verification']['action'] ?? null);
-        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $policy->nextAction);
+        self::assertSame('agent-loop pipeline stage ABC-123', $manifest['verification']['action'] ?? null);
+        self::assertSame('agent-loop pipeline stage ABC-123', $policy->nextAction);
         self::assertSame(RunPolicyEvaluation::KIND_COMMAND, $policy->nextActionKind);
     }
 
@@ -1207,8 +1210,8 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     public function testReservedStandingLearningActorOutranksANotStartedPipeline(): void
     {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
-        $this->prepareExecutionPlan();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
+        unlink($this->root . '/.agent-loop/runs/ABC-123/execution-state.json');
         $this->writeReservedStandingLearningDecision();
 
         self::assertSame(
@@ -1282,7 +1285,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     public function testProjectedVerificationActionEqualsPolicyNextActionForARecoveredPipeline(): void
     {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
         $this->writeExecutionState('build', null, null, [[
             'recovered_at' => '2026-10-20T00:05:00+00:00',
             'previous_candidate_revision' => 'git-tree-v1:fixture:previous',
@@ -1299,7 +1302,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
             'recovered execution pipeline: independent review pipeline is incomplete at stage build',
             $verification['reason'] ?? null,
         );
-        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $verification['action'] ?? null);
+        self::assertSame('agent-loop pipeline stage ABC-123', $verification['action'] ?? null);
         self::assertSame($verification['action'], $policy->nextAction);
         self::assertSame(RunPolicyEvaluation::KIND_COMMAND, $policy->nextActionKind);
     }
@@ -1307,16 +1310,77 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     public function testProjectedVerificationActionEqualsPolicyNextActionForANotStartedPipeline(): void
     {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
-        $this->prepareExecutionPlan();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
+        unlink($this->root . '/.agent-loop/runs/ABC-123/execution-state.json');
 
         [$manifest, $policy] = $this->projectManifestAndPolicy();
         $verification = $manifest['verification'];
         self::assertSame('execution_review', $verification['gate'] ?? null);
         self::assertSame('independent review pipeline has not started', $verification['reason'] ?? null);
-        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $verification['action'] ?? null);
+        self::assertSame('agent-loop pipeline stage ABC-123', $verification['action'] ?? null);
         self::assertSame($verification['action'], $policy->nextAction);
         self::assertSame(RunPolicyEvaluation::KIND_COMMAND, $policy->nextActionKind);
+    }
+
+    /** Without the plan nothing says that this Run requires two reviews, so it must not close as if it required none. */
+    public function testAMissingExecutionPlanNeverClosesTheRun(): void
+    {
+        $this->commitFixtureBase();
+        $session = $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
+        unlink($this->root . '/.agent-loop/runs/ABC-123/execution-plan.json');
+        unlink($this->root . '/.agent-loop/runs/ABC-123/execution-state.json');
+
+        self::assertSame(
+            [['gate' => 'execution_plan', 'detail' => 'the execution plan of the current governed Run is missing, so its required reviews are unknown; restore it with agent-loop enter ABC-123']],
+            $this->inspectReadiness()->nonWaivableFailures,
+        );
+        [$manifest, $policy] = $this->projectManifestAndPolicy();
+        self::assertSame('missing_plan', $manifest['execution_plan']['state'] ?? null);
+        self::assertSame('execution_plan', $manifest['verification']['gate'] ?? null);
+        self::assertFalse($policy->mutationAllowed);
+        self::assertSame('agent-loop enter ABC-123', $policy->nextAction);
+        self::assertSame($policy->nextAction, $manifest['verification']['action'] ?? null);
+        self::assertSame(RunPolicyEvaluation::KIND_COMMAND, $policy->nextActionKind);
+
+        ob_start();
+        $exit = (new WorkflowCloseCommand($this->root))->run(['ABC-123', '--status', 'done', '--accept-risk', 'No plan.', '--accept-risk-by', 'lars', '--format=json']);
+        $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(1, $exit);
+        self::assertSame('agent-loop enter ABC-123', $payload['next_action'] ?? null);
+        self::assertSame(SessionStatus::ACTIVE, (new SessionStore())->load($this->root . '/.agent-loop/sessions', $session->id)->status);
+    }
+
+    /** A new plan the recorded stage results do not belong to would hide the loss; enter refuses and writes nothing. */
+    public function testEnterRestoresNoPlanThatTheRecordedStageResultsDoNotBelongTo(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
+        $plan = $this->root . '/.agent-loop/runs/ABC-123/execution-plan.json';
+        $original = (string) file_get_contents($plan);
+        unlink($plan);
+        // This Contract pins no base commit, so a plan resolved now would bind the new HEAD.
+        $this->git('commit', '--allow-empty', '-qm', 'later');
+
+        foreach (['first', 'repeated'] as $round) {
+            $payload = $this->enterPayload();
+            self::assertFalse($payload['mutation_ready'], $round);
+            self::assertStringContainsString('does not match its recorded stage results', (string) json_encode($payload['blockers'] ?? null), $round);
+            self::assertFileDoesNotExist($plan, $round);
+        }
+
+        file_put_contents($plan, $original);
+        self::assertNotContains('enter.preparation_failed', array_column($this->enterPayload()['blockers'] ?? [], 'code'));
+    }
+
+    /** @return array<string, mixed> */
+    private function enterPayload(): array
+    {
+        ob_start();
+        (new HostFrontDoorApplication($this->root))->run('enter', ['ABC-123', '--format=json']);
+        $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+
+        return $payload;
     }
 
     private function validationConflict(): AttentionRequest
@@ -1494,7 +1558,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
      */
     private function assertStatusDoesNotRouteToPipelineStatus(string $expectedGate): array
     {
-        [, $statusOutput] = $this->runStatus(['--format=json']);
+        [, $statusOutput] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
         $verification = $status['manifest']['references']['verification'] ?? [];
         self::assertSame('blocked', $verification['state'] ?? null);
@@ -1545,7 +1609,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
 
         $sessions = new SessionStore();
         $session = $sessions->create($this->root . '/.agent-loop/sessions', 'ABC-123', by: 'lars');
-        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $run = ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
 
         mkdir($this->root . '/.agent-loop/recall/ABC-123/reviews', 0o775, true);
         file_put_contents(
@@ -1725,7 +1789,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
      */
     private function assertStatusRoutesToTheAttention(string $attentionId): void
     {
-        [, $statusOutput] = $this->runStatus(['--format=json']);
+        [, $statusOutput] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
         $verification = $status['manifest']['references']['verification'] ?? [];
         self::assertSame('execution_review', $verification['gate'] ?? null);
@@ -1736,21 +1800,21 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertSame('decision_required', $status['policy']['next_action_kind'] ?? null);
     }
 
-    private function assertStatusRoutesToPipelineStatus(string $expectedReason): void
+    private function assertStatusRoutesToThePipelineStage(string $expectedReason): void
     {
-        [, $statusOutput] = $this->runStatus(['--format=json']);
+        [, $statusOutput] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
         $verification = $status['manifest']['references']['verification'] ?? [];
         self::assertSame('blocked', $verification['state'] ?? null);
         self::assertSame('execution_review', $verification['gate'] ?? null);
         self::assertSame($expectedReason, $verification['reason'] ?? null);
         // The verification reference names the same command as the policy, not an extra hop through workflow status (#1252).
-        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $verification['action'] ?? null);
+        self::assertSame('agent-loop pipeline stage ABC-123', $verification['action'] ?? null);
         self::assertEquals(
-            ['executable' => 'agent-loop', 'arguments' => ['pipeline', 'status', 'ABC-123', '--format=json'], 'template' => false],
+            ['executable' => 'agent-loop', 'arguments' => ['pipeline', 'stage', 'ABC-123'], 'template' => false],
             $verification['action_invocation'] ?? null,
         );
-        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $status['manifest']['next_action'] ?? null);
+        self::assertSame('agent-loop pipeline stage ABC-123', $status['manifest']['next_action'] ?? null);
         self::assertSame('command', $status['policy']['next_action_kind'] ?? null);
     }
 

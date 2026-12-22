@@ -952,7 +952,7 @@ final class WorkflowPipelineCommandTest extends TestCase
 
         $expected = [
             "RO-STATE" => ["not_started", CommitAuthority::DENIED],
-            "RO-PLAN" => ["legacy_run", CommitAuthority::UNKNOWN],
+            "RO-PLAN" => ["missing_plan", CommitAuthority::UNKNOWN],
         ];
         foreach ($expected as $taskId => [$pipelineState, $authority]) {
             $before = $this->agentLoopFiles();
@@ -1009,7 +1009,7 @@ final class WorkflowPipelineCommandTest extends TestCase
         // state, which is never permission.
         self::assertSame(["in_progress", CommitAuthority::UNKNOWN, CommitAuthority::REASON_NO_ACTIVE_PIPELINE], $this->entry($byTask["ALL-RETIRED"]));
         self::assertSame(["stale_plan", CommitAuthority::UNKNOWN, CommitAuthority::REASON_PIPELINE_STATE_UNREADABLE], $this->entry($byTask["ALL-NEWER"]));
-        self::assertSame(["legacy_run", CommitAuthority::UNKNOWN, CommitAuthority::REASON_PIPELINE_STATE_UNREADABLE], $this->entry($byTask["ALL-NOPLAN"]));
+        self::assertSame(["missing_plan", CommitAuthority::UNKNOWN, CommitAuthority::REASON_PIPELINE_STATE_UNREADABLE], $this->entry($byTask["ALL-NOPLAN"]));
         self::assertSame(["stale_plan", CommitAuthority::UNKNOWN, CommitAuthority::REASON_PIPELINE_STATE_UNREADABLE], $this->entry($byTask["ALL-REJECTED"]));
         self::assertFileDoesNotExist($this->root . "/.agent-loop/runs/ALL-NOPLAN/execution-plan.json");
     }
@@ -1072,9 +1072,9 @@ final class WorkflowPipelineCommandTest extends TestCase
         foreach (["none", "selected"] as $state) {
             self::assertSame(CommitAuthority::REASON_NO_ACTIVE_PIPELINE, CommitAuthority::forPipelineState($state, false)->reasonCode, $state);
         }
-        // A stale plan or a legacy Run may still own an uncommitted candidate: unreadable while the Run is open,
+        // A stale or missing plan may still own an uncommitted candidate: unreadable while the Run is open,
         // confirmed absence only once it ended.
-        foreach (["stale_plan", "legacy_run"] as $state) {
+        foreach (["stale_plan", "missing_plan"] as $state) {
             self::assertSame(CommitAuthority::REASON_PIPELINE_STATE_UNREADABLE, CommitAuthority::forPipelineState($state, false)->reasonCode, $state);
             self::assertSame(CommitAuthority::REASON_NO_ACTIVE_PIPELINE, CommitAuthority::forPipelineState($state, true)->reasonCode, $state);
         }

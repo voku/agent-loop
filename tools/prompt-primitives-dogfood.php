@@ -234,7 +234,7 @@ final class PromptPrimitivesDogfood
     private function status(): array
     {
         $result = $this->runCommand([
-            'vendor/bin/agent-loop', 'workflow', 'status', self::TASK_ID, '--format=json',
+            'vendor/bin/agent-loop', 'workflow', 'status', self::TASK_ID, '--details', '--format=json',
         ]);
 
         return $this->json($result['stdout'], 'workflow status');

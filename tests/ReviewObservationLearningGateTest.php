@@ -26,6 +26,7 @@ use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
 use voku\AgentLoop\Workflow\WorkflowLearningRecorder;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\SessionStore;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 /**
  * Drives `finish` and `workflow learn` through the review-observation gate at
@@ -234,7 +235,7 @@ final class ReviewObservationLearningGateTest extends TestCase
         $contracts->create(self::TASK, 'Exercise the review-observation Learning gate.', ['src/Foo.php'], [], ['php -r "exit(0);"'], 'fixture-planner');
         $contract = $contracts->approve(self::TASK, 'fixture-approver', $contracts->load(self::TASK)->revision);
         $session = (new SessionStore())->create($this->root . '/.agent-loop/sessions', self::TASK, by: 'fixture-agent');
-        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $run = ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
 
         $recall = $this->root . '/.agent-loop/recall/' . self::TASK;
         mkdir($recall, 0o775, true);
