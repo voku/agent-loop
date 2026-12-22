@@ -285,7 +285,7 @@ final class DecisionFirstPresentationTest extends TestCase
     private function enterJson(): array
     {
         ob_start();
-        (new HostFrontDoorApplication($this->root))->run('enter', ['DEMO-1', '--format=json']);
+        (new HostFrontDoorApplication($this->root))->run('enter', ['DEMO-1', '--details', '--format=json']);
         $decoded = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decoded);
 
@@ -304,7 +304,7 @@ final class DecisionFirstPresentationTest extends TestCase
     private function finish(string $root, string ...$options): void
     {
         ob_start();
-        (new HostFrontDoorApplication($root))->run('finish', array_values(['VER-1', '--format=json', ...$options]));
+        (new HostFrontDoorApplication($root))->run('finish', array_values(['VER-1', '--details', '--format=json', ...$options]));
         ob_end_clean();
     }
 }

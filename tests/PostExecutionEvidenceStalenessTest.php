@@ -17,6 +17,7 @@ use voku\AgentLoop\Workflow\WorkflowCloseCommand;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class PostExecutionEvidenceStalenessTest extends TestCase
 {
@@ -41,7 +42,7 @@ final class PostExecutionEvidenceStalenessTest extends TestCase
         $contracts->create('STALE-1', 'Freeze post-execution evidence.', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'fixture');
         $contract = $contracts->approve('STALE-1', 'fixture', $contracts->load('STALE-1')->revision);
         $session = (new SessionStore())->create($this->root . '/.agent-loop/sessions', 'STALE-1', by: 'fixture');
-        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $run = ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
 
         $this->writeRecallMeta('STALE-1');
         $this->writeReview('STALE-1', ['status' => 'ok']);
@@ -76,7 +77,7 @@ final class PostExecutionEvidenceStalenessTest extends TestCase
         $contracts->create('STALE-2', 'Freeze review identity.', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'fixture');
         $contract = $contracts->approve('STALE-2', 'fixture', $contracts->load('STALE-2')->revision);
         $session = (new SessionStore())->create($this->root . '/.agent-loop/sessions', 'STALE-2', by: 'fixture');
-        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $run = ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
         $a = ImplementationSnapshot::capture($this->root, $contract);
 
         $this->writeRecallMeta('STALE-2');
@@ -118,7 +119,7 @@ final class PostExecutionEvidenceStalenessTest extends TestCase
         $contracts->create('STALE-3', 'Freeze Learning identity.', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'fixture');
         $contract = $contracts->approve('STALE-3', 'fixture', $contracts->load('STALE-3')->revision);
         $session = (new SessionStore())->create($this->root . '/.agent-loop/sessions', 'STALE-3', by: 'fixture');
-        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $run = ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
         $a = ImplementationSnapshot::capture($this->root, $contract);
 
         $this->writeRecallMeta('STALE-3');

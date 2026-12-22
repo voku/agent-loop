@@ -776,7 +776,7 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
     private function statusPayload(): array
     {
         ob_start();
-        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--format=json']);
+        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--details', '--format=json']);
         $decoded = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decoded);
 

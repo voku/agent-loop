@@ -580,7 +580,7 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
     {
         ob_start();
         try {
-            (new HostFrontDoorApplication($this->root))->run('enter', ['DEMO-1', '--format=json']);
+            (new HostFrontDoorApplication($this->root))->run('enter', ['DEMO-1', '--details', '--format=json']);
         } finally {
             $output = (string) ob_get_clean();
         }

@@ -18,6 +18,7 @@ use voku\AgentLearning\FindingCreator;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\StageArtifactObservation;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Execution\StageResult;
@@ -886,6 +887,18 @@ final class TaskValidityTest extends TestCase
         self::assertSame('decision_required', $finish['next_action_kind']);
         self::assertSame([TaskValidity::ISSUE_INACTIVE_REMOTELY], array_column($finish['blockers'], 'code'));
         self::assertSame($before, $this->stateSnapshot(), 'finish does no close-out while the issue is inactive');
+
+        // A missing execution plan is restored only once the task may go on again (#1868).
+        $plan = (new ExecutionPlanStore($this->root))->path(self::TASK);
+        self::assertTrue(unlink($plan));
+        [, $blocked] = $this->frontDoor('enter', [], $provider);
+        self::assertFalse($blocked['mutation_ready']);
+        self::assertSame([TaskValidity::ISSUE_INACTIVE_REMOTELY], array_column($blocked['blockers'], 'code'));
+        self::assertFileDoesNotExist($plan);
+
+        $provider->activeKeys = [self::TASK];
+        self::assertTrue($this->frontDoor('enter', [], $provider)[1]['mutation_ready']);
+        self::assertFileExists($plan);
     }
 
     public function testAnIssueAbsentFromAListingOnlyProvidersQueryIsUnknownAndBlocksNothing(): void
@@ -1547,7 +1560,7 @@ final class TaskValidityTest extends TestCase
         chdir($this->root);
         ob_start();
         try {
-            $exit = (new Dispatcher($this->root))->run($json ? [...$argv, '--format=json'] : $argv);
+            $exit = (new Dispatcher($this->root))->run($json ? [...$argv, '--details', '--format=json'] : $argv);
         } finally {
             $output = (string) ob_get_clean();
             if (is_string($cwd)) {
@@ -2037,7 +2050,7 @@ final class TaskValidityTest extends TestCase
     private function reviewSha256(): string
     {
         ob_start();
-        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--format=json']);
+        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--details', '--format=json']);
         $status = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($status);
         $sha = $status['manifest']['references']['review']['source']['sha256'] ?? null;
@@ -2090,7 +2103,7 @@ final class TaskValidityTest extends TestCase
         chdir($this->root);
         ob_start();
         try {
-            $exit = (new HostFrontDoorApplication($this->root, $provider, 'status = open'))->run($command, [$taskId, ...$rest, '--format=json']);
+            $exit = (new HostFrontDoorApplication($this->root, $provider, 'status = open'))->run($command, [$taskId, ...$rest, '--details', '--format=json']);
         } finally {
             $output = (string) ob_get_clean();
             if (is_string($cwd)) {

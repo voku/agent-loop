@@ -20,6 +20,7 @@ use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowLearningRoot;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\SessionStore;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class HostLearningNoteFollowUpApplicationTest extends TestCase
 {
@@ -55,7 +56,8 @@ final class HostLearningNoteFollowUpApplicationTest extends TestCase
             $taskId,
             by: 'fixture-agent',
         );
-        $run = (new GovernedRunStore($this->root))->prepare(
+        $run = ManualProfileLifecycleFixture::run(
+            $this->root,
             $contract,
             $session,
             $this->root . '/.agent-loop/learning',

@@ -135,6 +135,10 @@ final readonly class HostFrontDoorApplication
 
             return $exitCode;
         }
+        if (!in_array($command, ['enter', 'finish', 'quick'], true)) {
+            // `pipeline` and `repair` already say only what their one step needs.
+            $args[] = JsonAnswer::DETAILS;
+        }
 
         $taskId = $payload['task_id'] ?? null;
         $nextAction = $payload['next_action'] ?? null;
@@ -151,10 +155,7 @@ final readonly class HostFrontDoorApplication
                 && ($payload['mutation_status'] ?? null) === 'refused'
                 && !isset($payload['manifest']))
         ) {
-            echo json_encode(
-                $payload,
-                JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR,
-            ) . "\n";
+            echo JsonAnswer::encode($payload, $args);
 
             return $exitCode;
         }
@@ -238,10 +239,7 @@ final readonly class HostFrontDoorApplication
             }
         }
 
-        echo json_encode(
-            $payload,
-            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR,
-        ) . "\n";
+        echo JsonAnswer::encode($payload, $args);
 
         return $exitCode;
     }

@@ -292,7 +292,7 @@ final class PhpRuntimeAuditPra2RecoveryReplay
                 (string) ($workflowStatus->manifest->references->verification->reason ?? ''),
                 'recovered execution pipeline:',
             )
-            || ($workflowStatus->policy->next_action ?? null) !== 'agent-loop pipeline status ' . $task . ' --format=json') {
+            || ($workflowStatus->policy->next_action ?? null) !== 'agent-loop pipeline stage ' . $task) {
             throw new RuntimeException('Canonical workflow status did not route the recovered, incomplete pipeline to its current stage.');
         }
 
@@ -458,7 +458,7 @@ final class PhpRuntimeAuditPra2RecoveryReplay
         $level = ob_get_level();
         ob_start();
         try {
-            $exit = $command->run([$taskId, '--format=json']);
+            $exit = $command->run([$taskId, '--details', '--format=json']);
             $output = (string) ob_get_clean();
         } finally {
             while (ob_get_level() > $level) {

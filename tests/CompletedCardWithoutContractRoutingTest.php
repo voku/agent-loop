@@ -238,7 +238,7 @@ final class CompletedCardWithoutContractRoutingTest extends TestCase
         chdir($this->root);
         ob_start();
         try {
-            $exit = (new HostFrontDoorApplication($this->root))->run('enter', ['ABC-123', '--format=json']);
+            $exit = (new HostFrontDoorApplication($this->root))->run('enter', ['ABC-123', '--details', '--format=json']);
         } finally {
             $output = (string) ob_get_clean();
             if (is_string($cwd)) {

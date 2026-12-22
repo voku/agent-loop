@@ -123,18 +123,14 @@ final class StaleVerificationConvergenceTest extends TestCase
                 'obeying the canonical action repeated "' . $action . '" without changing the lifecycle',
             );
             $seen[$action] = true;
-            if (str_contains($action, '--learning <')) {
-                // A command template's placeholders are model-owned; filling
-                // them is exactly what a host does when it obeys the action.
-                $this->frontDoor('finish', [
-                    '--learning', 'no_durable_learning',
-                    '--learning-reason', 're-verifying the amended implementation',
-                    '--by', 'lars',
-                ]);
-                continue;
-            }
-            if (str_contains($action, '--reviewed-report-sha256 ')) {
-                $this->frontDoor('finish', ['--reviewed-report-sha256', $this->reviewSha256(), '--by', 'lars']);
+            // A command template's placeholders are model-owned; filling them is exactly what a host does when it obeys
+            // the action. One template can ask for the acknowledgement, the Learning conclusion or both.
+            $filled = [
+                ...(str_contains($action, '--reviewed-report-sha256 ') ? ['--reviewed-report-sha256', $this->reviewSha256()] : []),
+                ...(str_contains($action, '--learning <') ? ['--learning', 'no_durable_learning', '--learning-reason', 're-verifying the amended implementation'] : []),
+            ];
+            if ($filled !== []) {
+                $this->frontDoor('finish', [...$filled, '--by', 'lars']);
                 continue;
             }
             if (str_starts_with($action, 'perform the approved host-native implementation for ')) {
@@ -206,7 +202,7 @@ final class StaleVerificationConvergenceTest extends TestCase
     private function statusPayload(): array
     {
         ob_start();
-        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--format=json']);
+        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--details', '--format=json']);
         $output = (string) ob_get_clean();
         $decoded = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decoded);

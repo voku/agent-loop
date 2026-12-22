@@ -18,10 +18,22 @@ final class CanonicalJson
     /** @param array<array-key, mixed> $value */
     public static function pretty(array $value): string
     {
+        return self::encode($value, JSON_PRETTY_PRINT);
+    }
+
+    /** @param array<array-key, mixed> $value */
+    public static function compact(array $value): string
+    {
+        return self::encode($value, 0);
+    }
+
+    /** @param array<array-key, mixed> $value */
+    private static function encode(array $value, int $flags): string
+    {
         try {
             return json_encode(
                 self::normalize($value),
-                JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR,
+                $flags | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR,
             ) . "\n";
         } catch (JsonException $exception) {
             throw new RuntimeException('Unable to encode canonical run-manifest JSON: ' . $exception->getMessage(), 0, $exception);

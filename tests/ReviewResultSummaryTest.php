@@ -356,7 +356,7 @@ final class ReviewResultSummaryTest extends TestCase
                 [, $json] = $this->finish(['--format=json']);
                 $payload = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
                 self::assertSame('command', $payload['next_action_kind']);
-                self::assertStringStartsWith('agent-loop pipeline status RVW-1', $payload['next_action']);
+                self::assertStringStartsWith('agent-loop pipeline stage RVW-1', $payload['next_action']);
                 self::assertSame('next_step_first', $payload['review_presentation']['summary']['acknowledgement']);
                 self::assertStringNotContainsString('agent work', implode("\n", $payload['review_presentation']['summary']['lines']));
             }

@@ -20,6 +20,7 @@ use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class PostExecutionEvidenceRecoveryTest extends TestCase
 {
@@ -44,7 +45,7 @@ final class PostExecutionEvidenceRecoveryTest extends TestCase
         $contracts->create('RECOVER-1', 'Recover after stale implementation evidence.', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'fixture');
         $contract = $contracts->approve('RECOVER-1', 'fixture', $contracts->load('RECOVER-1')->revision);
         $session = (new SessionStore())->create($this->root . '/.agent-loop/sessions', 'RECOVER-1', by: 'fixture');
-        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $run = ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
         $this->writeRecallMeta('RECOVER-1');
 
         $a = ImplementationSnapshot::capture($this->root, $contract);

@@ -513,7 +513,7 @@ final readonly class WorkflowContextCommand
                 'stale' => 'stale_plan',
                 'none' => 'none',
                 'selected' => 'selected',
-                'legacy_run' => 'legacy_run',
+                RunManifestProjector::PLAN_MISSING => RunManifestProjector::PLAN_MISSING,
                 default => 'unreadable',
             };
             $gateway = new ExecutionGateway($this->rootPath);

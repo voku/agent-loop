@@ -158,12 +158,12 @@ final class WorkflowRequestChangesTest extends TestCase
     {
         [$exit] = $this->cli(['request-changes', 'T-1', '--revision', '1', '--by', 'Lars', '--reason', 'Narrow it.']);
         self::assertSame(0, $exit);
-        [$exit, $output] = $this->cli(['plan', 'T-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Narrower.', '--validation', 'php -l src/Foo.php', '--supersede', '--replan-rejected', '1', '--format=json']);
+        [$exit, $output] = $this->cli(['plan', 'T-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Narrower.', '--validation', 'php -l src/Foo.php', '--supersede', '--replan-rejected', '1', '--details', '--format=json']);
         self::assertSame(1, $exit);
         self::assertStringContainsString('applies only to a rejected Contract', $output);
         self::assertSame(1, $this->contract()->revision);
 
-        [$exit, $output] = $this->cli(['plan', 'T-2', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'New.', '--validation', 'php -l src/Foo.php', '--replan-rejected', '1', '--format=json']);
+        [$exit, $output] = $this->cli(['plan', 'T-2', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'New.', '--validation', 'php -l src/Foo.php', '--replan-rejected', '1', '--details', '--format=json']);
         self::assertSame(1, $exit);
         self::assertStringContainsString('requires an existing rejected Contract revision', $output);
     }
@@ -243,7 +243,7 @@ final class WorkflowRequestChangesTest extends TestCase
         self::assertNull($choices['keep_blocked']);
         self::assertSame('agent-loop workflow retire T-1 --revision 3 --status abandoned --reason <reason> --by <named-human>', $choices['retire'], 'The rejected revision can be retired without a Run.');
         foreach ([[], ['--supersede'], ['--supersede', '--replan-rejected', '2']] as $extra) {
-            [$exit, $output] = $this->cli(['plan', 'T-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo anyway.', '--validation', 'php -l src/Foo.php', ...$extra, '--format=json']);
+            [$exit, $output] = $this->cli(['plan', 'T-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo anyway.', '--validation', 'php -l src/Foo.php', ...$extra, '--details', '--format=json']);
             self::assertSame(1, $exit, $output);
             // The refusal is the same human-only gate status reports, never host work.
             self::assertSame('decision_required', json_decode($output, true, 512, JSON_THROW_ON_ERROR)['next_action_kind'], $output);
@@ -286,7 +286,7 @@ final class WorkflowRequestChangesTest extends TestCase
         self::assertNotNull($contract->retiredAt);
         self::assertNull((new \voku\AgentLoop\Run\RunRetirementStore($this->root))->find('T-1'), 'No Run is fabricated.');
 
-        [$exit, $output] = $this->cli(['status', 'T-1', '--format=json']);
+        [$exit, $output] = $this->cli(['status', 'T-1', '--details', '--format=json']);
         self::assertSame(0, $exit, $output);
         $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame('retired', $status['manifest']['state']);
@@ -302,7 +302,7 @@ final class WorkflowRequestChangesTest extends TestCase
         foreach (['enter' => 0, 'finish' => 0] as $command => $expectedExit) {
             ob_start();
             try {
-                $exit = (new \voku\AgentLoop\Workflow\HostFrontDoorCommand($this->root))->run($command, ['T-1', '--format=json']);
+                $exit = (new \voku\AgentLoop\Workflow\HostFrontDoorCommand($this->root))->run($command, ['T-1', '--details', '--format=json']);
                 $json = ob_get_contents();
                 self::assertIsString($json);
                 $payload = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
@@ -319,7 +319,7 @@ final class WorkflowRequestChangesTest extends TestCase
         // Retirement is final: re-planning and a repeat are refused without writing.
         $before = $this->read($contract->path);
         foreach ([['--supersede', '--replan-rejected', '1'], ['--supersede']] as $extra) {
-            [$exit, $output] = $this->cli(['plan', 'T-1', '--by', 'Lars', '--file', 'src/Foo.php', '--goal', 'Again.', '--validation', 'php -l src/Foo.php', ...$extra, '--format=json']);
+            [$exit, $output] = $this->cli(['plan', 'T-1', '--by', 'Lars', '--file', 'src/Foo.php', '--goal', 'Again.', '--validation', 'php -l src/Foo.php', ...$extra, '--details', '--format=json']);
             self::assertSame(1, $exit, $output);
             self::assertStringContainsString('cannot be re-planned', $output);
         }
@@ -428,7 +428,7 @@ final class WorkflowRequestChangesTest extends TestCase
      */
     private function planRevision(string $goal, array $extra = []): array
     {
-        [$exit, $output] = $this->cli(['plan', 'T-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', $goal, '--validation', 'php -l src/Foo.php', ...$extra, '--format=json']);
+        [$exit, $output] = $this->cli(['plan', 'T-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', $goal, '--validation', 'php -l src/Foo.php', ...$extra, '--details', '--format=json']);
         self::assertSame(0, $exit, $output);
         $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
 

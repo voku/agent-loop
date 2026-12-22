@@ -35,6 +35,8 @@ vendor/bin/agent-loop workflow status <task-id> --format=json
 
 ## Learning Disposition Inputs
 
+When only the acknowledgement and the Learning conclusion are open, `finish` returns one template for both. Read `review_presentation` and `verification.learning_disposition`, then fill both in the same call.
+
 Supply exactly one truthful conclusion when `finish` prompts for it:
 - `findings_recorded`: reusable evidence-backed findings exist (reference validated IDs).
 - `no_durable_learning`: changes are task-local or already covered by authoritative guidance; while passing reviews recorded observations (`review_observations` is non-empty), `finish` also needs `--learning-reason <why they need no durable Learning>`.

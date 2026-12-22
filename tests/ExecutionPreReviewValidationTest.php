@@ -1039,7 +1039,7 @@ final class ExecutionPreReviewValidationTest extends TestCase
         ob_start();
         $exit = (new WorkflowPlanCommand($root))->run([
             $taskId, '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.',
-            '--validation', 'composer ci', ...$arguments, '--format=json',
+            '--validation', 'composer ci', ...$arguments, '--details', '--format=json',
         ]);
 
         return [$exit, (string) ob_get_clean()];

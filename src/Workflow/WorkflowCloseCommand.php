@@ -14,6 +14,7 @@ use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\PipelineNextStep;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunManifestTransitionWriter;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
@@ -161,6 +162,7 @@ final readonly class WorkflowCloseCommand
                 'message' => match ($route) {
                     'contract_binding' => 'accepted risk cannot waive Contract binding; session was not closed.',
                     'execution_contract' => "Run agent-loop workflow status {$taskId} --format=json and satisfy or revise the execution contract. Accepted risk does not bypass this contract gate.",
+                    'execution_plan' => "the execution plan is missing; restore it with agent-loop enter {$taskId}. Accepted risk does not replace it; session was not closed.",
                     'execution_review' => 'independent review must complete before successful close; session was not closed.',
                     'learning_authority' => "a Learning decision signed by the reserved standing: actor carries no authority and cannot be accepted as risk; a named actor must record the Learning decision again (agent-loop workflow status {$taskId} --format=json names the next step); session was not closed.",
                     'stale_learning_binding' => "the Learning decision was recorded on an older evidence boundary (stale Learning decision) and cannot be accepted as risk; a named actor must record the Learning decision again (agent-loop workflow status {$taskId} --format=json names the next step); session was not closed.",
@@ -169,13 +171,14 @@ final readonly class WorkflowCloseCommand
                 'failures' => $readiness->nonWaivableFailures,
                 'next_action' => match ($route) {
                     'execution_contract' => "agent-loop workflow status {$taskId} --format=json",
-                    'execution_review' => "agent-loop pipeline status {$taskId} --format=json",
+                    'execution_plan' => "agent-loop enter {$taskId}",
+                    'execution_review' => PipelineNextStep::action($taskId, $readiness->nonWaivableFailures[0]['detail']),
                     // The Learning template needs an acknowledged review first;
                     // workflow status names whichever step comes next.
                     'learning_authority', 'stale_learning_binding' => "agent-loop workflow status {$taskId} --format=json",
                     default => 'none',
                 },
-                'next_action_kind' => in_array($route, ['execution_review', 'learning_authority', 'stale_learning_binding'], true) ? 'command' : 'host_work',
+                'next_action_kind' => in_array($route, ['execution_plan', 'execution_review', 'learning_authority', 'stale_learning_binding'], true) ? 'command' : 'host_work',
             ];
         }
 
@@ -387,8 +390,10 @@ final readonly class WorkflowCloseCommand
                     echo "[FAIL] workflow close: accepted risk cannot waive Contract binding; session was not closed.\n";
                 } elseif ($result['gate'] === 'execution_contract') {
                     echo "[ACTION REQUIRED] Run agent-loop workflow status {$taskId} --format=json and satisfy or revise the execution contract. Accepted risk does not bypass this contract gate.\n";
+                } elseif ($result['gate'] === 'execution_plan') {
+                    echo "[ACTION REQUIRED] The execution plan is missing. Run agent-loop enter {$taskId} to restore it, then complete its stages. Accepted risk does not replace it.\n";
                 } elseif ($result['gate'] === 'execution_review') {
-                    echo "[ACTION REQUIRED] Run agent-loop pipeline status {$taskId} --format=json, complete the independent review stages, then close again.\n";
+                    echo "[ACTION REQUIRED] Run {$result['next_action']}, complete the independent review stages, then close again.\n";
                 } elseif ($result['route'] === 'learning_authority' || $result['route'] === 'stale_learning_binding') {
                     echo "[FAIL] workflow close: {$result['message']}\n";
                 } else {

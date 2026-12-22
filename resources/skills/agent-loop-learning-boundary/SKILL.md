@@ -48,7 +48,7 @@ Findings are **not** durable memory. A Run learning close-out records what happe
    - Reusable lesson: capture it through the Learning owner with the governed Run's session, then reference the resulting Finding. `finish` and `workflow learn` accept only a validated Finding whose task and session match the Run; without `--session` the owner stores `manual:<finding-id>` and both refuse the Finding for this Run. A captured Finding stays a candidate until a human validates it; when the human's validated conclusion is already known at finish time, `finish` records it with the Run's session instead, from one aligned set of `--finding-observation`, `--finding-hypothesis`, `--finding-conclusion`, `--finding-confidence` and `--finding-sensitivity`.
    - A Finding's scope decides where Recall later offers the lesson. `finish --finding-*` gives it the Contract scope, where the fix happened. When the lesson applies elsewhere, capture it with `--scope <where it applies>` (repeatable; the directory when sibling files must receive it).
      ```bash
-     vendor/bin/agent-loop workflow status <task-id> --format=json  # session id: manifest.references.session.session_id
+     vendor/bin/agent-loop workflow status <task-id> --details --format=json  # session id: manifest.references.session.session_id
      vendor/bin/agent-loop learn capture \
        --task <task-id> \
        --session <session-id> \

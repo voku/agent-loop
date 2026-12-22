@@ -19,6 +19,7 @@ use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class WorkflowFinishValidationConvergenceTest extends TestCase
 {
@@ -161,7 +162,7 @@ final class WorkflowFinishValidationConvergenceTest extends TestCase
         self::assertIsString($review['sha256']);
         $result = $this->finish($taskId, ['--reviewed-report-sha256', $review['sha256'], '--by', 'fixture-reviewer']);
         ob_start();
-        $exit = (new HostFrontDoorApplication($this->root))->run('finish', [$taskId, '--format=json', '--learning', 'no_durable_learning', '--by', 'fixture-reviewer']);
+        $exit = (new HostFrontDoorApplication($this->root))->run('finish', [$taskId, '--details', '--format=json', '--learning', 'no_durable_learning', '--by', 'fixture-reviewer']);
         $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(1, $exit);
         self::assertSame('refused', $payload['mutation_status'] ?? null);
@@ -171,7 +172,7 @@ final class WorkflowFinishValidationConvergenceTest extends TestCase
         self::assertCount(2, $evidence);
         self::assertSame(ValidationStatus::FAILED, $evidence[1]->status);
         self::assertSame('host_work', $result['payload']['next_action_kind'] ?? null);
-        self::assertNotSame('decided', $result['payload']['manifest']['references']['learning']['state'] ?? null);
+        self::assertNotSame('decided', $result['payload']['manifest']['references']['learning']['state']);
         $this->finish($taskId, []);
         self::assertCount(2, (new ValidationEvidenceStore())->all($session), 'Current failed validation must not be retried automatically.');
     }
@@ -196,7 +197,7 @@ final class WorkflowFinishValidationConvergenceTest extends TestCase
 
         self::assertCount(3, (new ValidationEvidenceStore())->all($session));
         self::assertSame('host_work', $result['payload']['next_action_kind'] ?? null);
-        self::assertNotSame('decided', $result['payload']['manifest']['references']['learning']['state'] ?? null);
+        self::assertNotSame('decided', $result['payload']['manifest']['references']['learning']['state']);
     }
 
     public function testCurrentValidationWithStaleReviewRequiresNewAcknowledgement(): void
@@ -310,7 +311,7 @@ final class WorkflowFinishValidationConvergenceTest extends TestCase
         );
         $contract = $contracts->approve($taskId, 'fixture-approver', $contracts->load($taskId)->revision);
         $session = (new SessionStore())->create($this->root . '/.agent-loop/sessions', $taskId, by: 'fixture-agent');
-        (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
 
         $recallDirectory = $this->root . '/.agent-loop/recall/' . $taskId;
         if (!mkdir($recallDirectory, 0o775, true) && !is_dir($recallDirectory)) {

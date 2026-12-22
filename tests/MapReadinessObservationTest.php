@@ -74,7 +74,7 @@ final class MapReadinessObservationTest extends TestCase
         $this->frontDoor('enter');
         $this->writeImplementation('Hello ', '!');
 
-        [, $output] = $this->frontDoor('finish', ['--format=json']);
+        [, $output] = $this->frontDoor('finish', ['--details', '--format=json']);
         $before = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame('stale', $before['manifest']['references']['map']['state'], 'the edit made the map stale');
         $this->frontDoor('finish', ['--reviewed-report-sha256', $this->reviewSha256(), '--by', 'lars']);
@@ -155,7 +155,7 @@ final class MapReadinessObservationTest extends TestCase
     private function reviewSha256(): string
     {
         ob_start();
-        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--format=json']);
+        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--details', '--format=json']);
         $status = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($status);
         $sha = $status['manifest']['references']['review']['source']['sha256'] ?? null;

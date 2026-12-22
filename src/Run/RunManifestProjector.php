@@ -62,6 +62,9 @@ use voku\AgentSession\SessionStore;
  */
 final class RunManifestProjector
 {
+    /** The `execution_plan` state of an open Run whose execution plan file is gone. */
+    public const string PLAN_MISSING = 'missing_plan';
+
     /** Disagreement code for a card past DOING that has no Contract, governed Run or receipt (GH-1156). */
     public const string COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE = 'board.completed_without_governance_evidence';
     /** Board reference state of a card a human archived with the `completed` disposition. */
@@ -1104,9 +1107,9 @@ final class RunManifestProjector
                 ] + ($bound ? ['pipeline' => $this->pipelineProgress($taskId, $plan)] : []);
             }
             if ($run !== null) {
-                // A Run without a plan predates execution plans; finish holds it
-                // to the legacy close contract, not to a pipeline.
-                return ['owner' => 'agent-loop', 'state' => 'legacy_run', 'observation_mode' => 'checked'];
+                // Every Run is prepared with a plan, so a missing one hides which reviews this Run requires:
+                // it cannot close, and enter restores the plan.
+                return ['owner' => 'agent-loop', 'state' => self::PLAN_MISSING, 'observation_mode' => 'checked'];
             }
             if ($contract === null || $contract->status !== TaskContract::APPROVED) {
                 return ['owner' => 'agent-loop', 'state' => 'none', 'observation_mode' => 'checked'];
@@ -1299,7 +1302,7 @@ final class RunManifestProjector
                     ? (new WorkflowCloseReadinessInspector($this->rootPath))->pendingRecoveredExecutionFailure($contract, $run, $learningDecisionReader)
                     : null;
                 if ($recoveryFailure !== null) {
-                    $invocation = new RunCommandInvocation('agent-loop', ['pipeline', 'status', $taskId, '--format=json']);
+                    $invocation = new RunCommandInvocation('agent-loop', PipelineNextStep::arguments($taskId, $recoveryFailure));
 
                     return [
                         'owner' => 'agent-loop',
@@ -1307,7 +1310,7 @@ final class RunManifestProjector
                         'observation_mode' => 'checked',
                         'gate' => 'execution_review',
                         'reason' => $recoveryFailure,
-                        'action' => 'agent-loop pipeline status ' . $taskId . ' --format=json',
+                        'action' => PipelineNextStep::action($taskId, $recoveryFailure),
                         'action_invocation' => $invocation->toArray(),
                         'source' => $this->artifact($receipt->path),
                     ];
@@ -1410,7 +1413,7 @@ final class RunManifestProjector
                     $reference['host_work'] = $work;
                 }
             }
-            if (($failure['gate'] ?? null) === 'learning_decision') {
+            if (($failure['gate'] ?? null) === 'learning_decision' || $readiness->needsOnlyReviewAndLearning()) {
                 $observations = $this->reviewObservations($taskId, $run);
                 $reference['learning_disposition'] = [
                     'evaluate_reusable_learning' => true,
@@ -1607,8 +1610,11 @@ final class RunManifestProjector
         ?string $recallOutcomeDraft,
     ): string {
         $failure = $readiness->firstFailure();
-        if (self::isPendingExecutionReview($failure)) {
-            return 'agent-loop pipeline status ' . $taskId . ' --format=json';
+        if (($failure['gate'] ?? null) === 'execution_plan') {
+            return 'agent-loop enter ' . $taskId;
+        }
+        if ($failure !== null && self::isPendingExecutionReview($failure)) {
+            return PipelineNextStep::action($taskId, $failure['detail']);
         }
         if (($failure['gate'] ?? null) === 'validation') {
             return $readiness->firstUnsatisfiedValidationCommand()
@@ -1647,15 +1653,15 @@ final class RunManifestProjector
      * An execution_review blocker that the pipeline can still advance (not
      * started, a current stage, or pending Attention, recovered or not), as
      * opposed to a terminal review failure. The same reasons route the policy
-     * next action to `pipeline status` (RunPolicyEvaluator), so the
+     * next action through PipelineNextStep (RunPolicyEvaluator), so the
      * verification reference names that command too instead of an extra hop
      * through `workflow status` (#1252).
      *
-     * @param array{gate: string, detail: string}|null $failure
+     * @param array{gate: string, detail: string} $failure
      */
-    private static function isPendingExecutionReview(?array $failure): bool
+    private static function isPendingExecutionReview(array $failure): bool
     {
-        if (($failure['gate'] ?? null) !== 'execution_review') {
+        if ($failure['gate'] !== 'execution_review') {
             return false;
         }
         $reason = $failure['detail'];
@@ -1672,8 +1678,11 @@ final class RunManifestProjector
     private function closeReadinessInvocation(string $taskId, WorkflowCloseReadiness $readiness): ?array
     {
         $failure = $readiness->firstFailure();
-        if (self::isPendingExecutionReview($failure)) {
-            return (new RunCommandInvocation('agent-loop', ['pipeline', 'status', $taskId, '--format=json']))->toArray();
+        if (($failure['gate'] ?? null) === 'execution_plan') {
+            return (new RunCommandInvocation('agent-loop', ['enter', $taskId]))->toArray();
+        }
+        if ($failure !== null && self::isPendingExecutionReview($failure)) {
+            return (new RunCommandInvocation('agent-loop', PipelineNextStep::arguments($taskId, $failure['detail'])))->toArray();
         }
         if (($failure['gate'] ?? null) === 'verify') {
             return (new RunCommandInvocation('agent-loop', ['verify', '--task-id=' . $taskId]))->toArray();

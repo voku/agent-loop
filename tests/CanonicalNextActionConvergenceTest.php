@@ -120,7 +120,7 @@ final class CanonicalNextActionConvergenceTest extends TestCase
     {
         $this->enterStandardPipeline();
 
-        self::assertSame('agent-loop pipeline status CONV-001 --format=json', $this->nextStep()[0]);
+        self::assertSame('agent-loop pipeline stage CONV-001', $this->nextStep()[0]);
         $this->repairDeclaredValidation();
 
         ob_start();
@@ -129,8 +129,8 @@ final class CanonicalNextActionConvergenceTest extends TestCase
         self::assertNotSame(0, $exit);
         self::assertSame('execution_review', $finish['manifest']['references']['verification']['gate'] ?? null);
         self::assertSame('unacknowledged', $finish['manifest']['references']['review']['state'] ?? null);
-        self::assertSame('agent-loop pipeline status CONV-001 --format=json', $finish['next_action'] ?? null);
-        self::assertSame(['agent-loop pipeline status CONV-001 --format=json', 'command'], $this->nextStep());
+        self::assertSame('agent-loop pipeline stage CONV-001', $finish['next_action'] ?? null);
+        self::assertSame(['agent-loop pipeline stage CONV-001', 'command'], $this->nextStep());
     }
 
     public function testInvalidReportDoesNotPreemptAnIncompleteStandardPipeline(): void
@@ -149,7 +149,7 @@ final class CanonicalNextActionConvergenceTest extends TestCase
             'workflow',
             'status',
             'CONV-001',
-            '--format=json',
+            '--details', '--format=json',
         ]);
         $statusOutput = (string) ob_get_clean();
         $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
@@ -163,7 +163,7 @@ final class CanonicalNextActionConvergenceTest extends TestCase
             $status['manifest']['references']['verification']['reason'] ?? '',
         );
         self::assertSame(
-            'agent-loop pipeline status CONV-001 --format=json',
+            'agent-loop pipeline stage CONV-001',
             $status['manifest']['next_action'] ?? null,
         );
         self::assertSame('command', $status['manifest']['next_action_kind'] ?? null);
@@ -174,7 +174,7 @@ final class CanonicalNextActionConvergenceTest extends TestCase
 
         self::assertNotSame(0, $finishExit);
         self::assertSame('review.report_invalid', $finish['manifest']['disagreements'][0]['code'] ?? null);
-        self::assertSame('agent-loop pipeline status CONV-001 --format=json', $finish['next_action'] ?? null);
+        self::assertSame('agent-loop pipeline stage CONV-001', $finish['next_action'] ?? null);
         self::assertStringNotContainsString('--reviewed-report-sha256', $finish['next_action'] ?? '');
     }
 
@@ -239,7 +239,7 @@ final class CanonicalNextActionConvergenceTest extends TestCase
     private function nextStep(): array
     {
         ob_start();
-        $this->dispatchInRoot(['agent-loop', 'workflow', 'status', 'CONV-001', '--format=json']);
+        $this->dispatchInRoot(['agent-loop', 'workflow', 'status', 'CONV-001', '--details', '--format=json']);
         $output = (string) ob_get_clean();
         $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($status);
@@ -325,7 +325,7 @@ final class CanonicalNextActionConvergenceTest extends TestCase
     private function nextAction(): string
     {
         ob_start();
-        $this->dispatchInRoot(['agent-loop', 'workflow', 'status', 'CONV-001', '--format=json']);
+        $this->dispatchInRoot(['agent-loop', 'workflow', 'status', 'CONV-001', '--details', '--format=json']);
         $output = (string) ob_get_clean();
         $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($status);

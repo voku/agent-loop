@@ -10,6 +10,7 @@ use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
@@ -117,7 +118,7 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
         self::assertSame(0, $exit, json_encode($all, JSON_THROW_ON_ERROR));
         self::assertStringNotContainsString('candidate_changed', json_encode($all, JSON_THROW_ON_ERROR));
         self::assertStringNotContainsString('pipeline_owns_candidate', json_encode($all, JSON_THROW_ON_ERROR));
-        [, $finish] = $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', ['ISO-1', '--format=json']));
+        [, $finish] = $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', ['ISO-1', '--details', '--format=json']));
         $finished = json_decode($finish, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($finished);
         self::assertStringNotContainsString('STALE_CANDIDATE', $finish, 'finish observes the worktree that holds the reviewed candidate');
@@ -137,7 +138,7 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
         file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo { public int \$unrelated = 2; }\n");
         $ownerBefore = $this->fixture->git($this->root, 'status', '--porcelain');
 
-        [, $finish] = $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', ['ISO-1', '--format=json']));
+        [, $finish] = $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', ['ISO-1', '--details', '--format=json']));
         self::assertStringNotContainsString('STALE_CANDIDATE', $finish);
         $ran = file($this->log, FILE_IGNORE_NEW_LINES);
         self::assertIsArray($ran, $finish);
@@ -148,13 +149,13 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
         // finish names the bound worktree in its own follow-up actions; following them is never refused.
         $next = (string) (json_decode($finish, true, 512, JSON_THROW_ON_ERROR)['next_action'] ?? '');
         self::assertStringContainsString("--workspace '" . $workspace . "'", $next, $finish);
-        [$exit, $followed] = $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', ['ISO-1', '--format=json', '--workspace=' . $workspace]));
+        [$exit, $followed] = $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', ['ISO-1', '--details', '--format=json', '--workspace=' . $workspace]));
         self::assertStringNotContainsString('STALE_CANDIDATE', $followed);
         $ran = file($this->log, FILE_IGNORE_NEW_LINES);
         self::assertIsArray($ran, 'exit ' . $exit);
         self::assertSame([$workspace], array_values(array_unique(array_map(static fn (string $cwd): string => (string) realpath($cwd), $ran))));
 
-        [$exit, $refused] = $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', ['ISO-1', '--format=json', '--workspace=' . $this->root]));
+        [$exit, $refused] = $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', ['ISO-1', '--details', '--format=json', '--workspace=' . $this->root]));
         self::assertSame(1, $exit);
         self::assertStringContainsString('WORKSPACE_BOUND', $refused);
 
@@ -196,6 +197,34 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
         $enter = $this->enter();
         self::assertStringContainsString('STALE_CANDIDATE', json_encode($enter['blockers'] ?? [], JSON_THROW_ON_ERROR));
         self::assertSame('not a worktree', file_get_contents($workspace . '/keep.txt'), 'enter never replaces what is at the bound path');
+    }
+
+    /** While a human has to decide whether the task goes on, enter prepares nothing for it (#1868). */
+    public function testEnterCreatesNoRemovedWorktreeAgainWhileTheTaskWaitsForADecision(): void
+    {
+        $this->commitProject(['workspace' => 'isolated']);
+        $this->plan();
+        $workspace = $this->enter()['workspace'] ?? null;
+        self::assertIsString($workspace);
+        $this->fixture->git($this->root, 'worktree', 'remove', '--force', $workspace);
+
+        // A board that names this task but no longer holds its card.
+        mkdir($this->root . '/.agent-loop/todo/cards', 0o775, true);
+        $config = $this->root . '/.agent-loop/todo/kanban.config.json';
+        file_put_contents($config, json_encode([
+            'projectPrefix' => 'ISO',
+            'cardDirectory' => 'todo/cards',
+            'archiveDirectory' => 'todo/archive',
+            'lanes' => ['READY', 'DOING'],
+            'transitions' => ['READY' => ['DOING'], 'DOING' => ['READY']],
+            'requiredFieldsByLane' => ['READY' => ['taskBrief']],
+        ], JSON_THROW_ON_ERROR));
+        self::assertSame([TaskValidity::CARD_MISSING], array_column($this->enter()['blockers'] ?? [], 'code'));
+        self::assertDirectoryDoesNotExist($workspace);
+
+        unlink($config);
+        $this->enter();
+        self::assertDirectoryExists($workspace);
     }
 
     public function testAFailingPrepareCommandFailsEnterAndEnterRetriesItInTheSameWorktree(): void
@@ -323,7 +352,7 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
         $validation = 'php -r ' . escapeshellarg('file_put_contents(' . var_export($this->log, true) . ', getcwd() . "\n", FILE_APPEND);');
         [$exit, $output] = $this->capture(fn (): int => (new WorkflowPlanCommand($this->root))->run([
             'ISO-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.', '--validation', $validation,
-            '--base-commit', $this->base, '--format=json',
+            '--base-commit', $this->base, '--details', '--format=json',
         ]));
         self::assertSame(0, $exit, $output);
         $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
@@ -350,7 +379,7 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
             $this->capture(fn (): int => (new WorkflowApproveCommand($this->root))->run(['ISO-1', '--revision', '1', '--by', 'approver']));
             $this->capture(fn (): int => (new WorkflowExecutionProfileCommand($this->root))->run(['ISO-1', '--profile', $profile, '--by', 'approver']));
         }
-        [$exit, $output] = $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('enter', ['ISO-1', '--format=json']));
+        [$exit, $output] = $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('enter', ['ISO-1', '--details', '--format=json']));
         $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($payload, $output . ' (exit ' . $exit . ')');
 

@@ -264,7 +264,7 @@ final class ExecutionRequiredReviewersTest extends TestCase
         $this->plan();
 
         ob_start();
-        (new HostFrontDoorApplication($this->root))->run('enter', ['DEMO-1', '--format=json']);
+        (new HostFrontDoorApplication($this->root))->run('enter', ['DEMO-1', '--details', '--format=json']);
         $card = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR)['human_decision']['card'];
         self::assertSame(['security'], $card['subject']['review_budget']['required_reviewers']);
         self::assertSame('committed_config', $card['subject']['review_budget']['required_reviewers_source']);
@@ -481,7 +481,7 @@ final class ExecutionRequiredReviewersTest extends TestCase
     private function enterOutput(): string
     {
         ob_start();
-        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1', '--format=json']);
+        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1', '--details', '--format=json']);
 
         return (string) ob_get_clean();
     }

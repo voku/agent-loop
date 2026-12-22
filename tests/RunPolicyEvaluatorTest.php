@@ -580,7 +580,7 @@ final class RunPolicyEvaluatorTest extends TestCase
         }
 
         $recovered = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $this->attentionReferences('recovered execution pipeline: independent review pipeline is incomplete at stage correctness-review', null), []);
-        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $recovered->nextAction, 'without an Attention the recovered route is unchanged');
+        self::assertSame('agent-loop pipeline stage ABC-123', $recovered->nextAction, 'without an Attention the recovered route is unchanged');
 
         $failing = $this->attentionReferences('independent review pipeline is waiting for Attention', 'attention:abc');
         $failing['verification'] = ['owner' => 'agent-loop', 'state' => 'blocked', 'gate' => 'validation', 'validation_failed' => true, 'reason' => 'phpunit failed'];
