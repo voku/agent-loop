@@ -58,7 +58,7 @@ Findings are **not** durable memory. A Run learning close-out records what happe
        --evidence "<where it was observed>" \
        --scope <where the lesson applies>
      ```
-     The captured Finding is a candidate, and `workflow learn` refuses a candidate. Ask the human to confirm the conclusion, then run both commands, the first with the human's name. Without an answer, record `follow_up_required` with a reference instead.
+     The captured Finding is a candidate, and `workflow learn` refuses a candidate. Ask the human to confirm the conclusion, then run both commands, the first under the name of that human. Without an answer, record `follow_up_required` with a reference instead.
      ```bash
      vendor/bin/agent-loop learn finding-transition <finding-id> validated \
        --by <human> \
