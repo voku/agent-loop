@@ -1,0 +1,37 @@
+{
+    "id": "finding.2026-12-22.ed4c12",
+    "task_id": "GH-1868",
+    "session": "command-names-2026-12-22",
+    "created_at": "2026-12-22T13:12:42+00:00",
+    "created_by": "claude",
+    "scope": [
+        "MEMORY.md",
+        "src/Init/InitCli.php",
+        "tools/Dogfood/SelfShapeEvidence.php"
+    ],
+    "observation": "The change that gives every agent-loop command one name (init becomes setup, sync-skills ends) left two rows of MEMORY.md naming old commands. No test noticed: with the old names back in MEMORY.md, the memory, guidance-path and command tests of that branch still pass. The self-shape job then refused the updated rows, because the pull request changed MEMORY.md without a Finding.",
+    "evidence": [
+        {
+            "type": "file_reference",
+            "path": "tools/Dogfood/SelfShapeEvidence.php",
+            "line": 104,
+            "sha256": "8c6b2ca0585db56868f2ac5dcf3bb3edef6bab5b6b26334746c6102adcb4bca7"
+        },
+        {
+            "type": "file_reference",
+            "path": "tests/MemoryCanonicalHomesResolveTest.php",
+            "line": 30,
+            "sha256": "7ef796e0c22109593a0ad4be1f745c0ffd7ffb615a00f7c4f4527c90ddab4a91"
+        },
+        {
+            "type": "runtime_observation",
+            "summary": "GitHub Actions job 157659801162 (Agent-loop shapes itself, commit 0e44cfc0) failed with: MEMORY.md changed but no project finding was recorded; a durable rule needs evidence."
+        }
+    ],
+    "hypothesis": "MemoryCanonicalHomesResolveTest checks the paths, files, classes and methods in the canonical-home column. The command names in the rule text are outside that check.",
+    "validated_conclusion": "Treat the command names in MEMORY.md as part of a command rename: search the file for the old name, update the rows and record the Finding in the same change. finding.2026-09-04.100138 says the same for paths; command names have no test that catches them.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "public"
+}
