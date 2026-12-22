@@ -20,5 +20,11 @@ report includes vulnerability or exploit details.
 
 ## Supported versions
 
-This project is pre-1.0; only the latest commit on the default branch
-receives security fixes until a 1.0.0 stability policy is published.
+Only the newest version gets fixes, security fixes included. Fixes are not
+backported to older versions.
+
+- Until 1.0: the newest release.
+- From 1.0 on: the newest 1.x release.
+
+To get a fix, update. [Compatibility](docs/compatibility.md) says what an
+update within 1.x does not break.

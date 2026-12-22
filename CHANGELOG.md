@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- `SECURITY.md` and `UPGRADING.md` say what 1.0 promises and which versions get fixes (#1868). From 1.0 on, only the newest 1.x release gets fixes, and a change that breaks a documented command, its JSON output, an exit code or a setting waits for 2.0.
+
 ## [0.21.70] - 2026-12-22
 
 ### Changed

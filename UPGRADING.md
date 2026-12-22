@@ -1,8 +1,14 @@
 # Upgrading agent-loop
 
-Pre-1.0. Breaking changes are deliberate and there are no compatibility
+Until 1.0, breaking changes are deliberate and there are no compatibility
 fallbacks: a wrong path or a stale artifact fails loudly instead of being
 guessed at.
+
+From 1.0 on, an update within 1.x does not break the documented commands, their
+documented JSON output, their exit codes or the documented settings. Such a
+change waits for 2.0. Only the newest 1.x release gets fixes.
+[Compatibility](docs/compatibility.md) has the details, also for saved state and
+for the internal PHP classes.
 
 To see where your project actually keeps its state, ask:
 

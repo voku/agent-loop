@@ -40,4 +40,14 @@ final class CompatibilityContractDocumentationTest extends TestCase
         self::assertStringNotContainsString('voku\\AgentLoop\\', $document);
         self::assertStringNotContainsString('stable candidate', $document);
     }
+
+    public function testSecurityAndUpgradeDocumentsNameTheOnePointXRule(): void
+    {
+        foreach (['SECURITY.md', 'UPGRADING.md'] as $file) {
+            $document = (string) file_get_contents(dirname(__DIR__) . '/' . $file);
+
+            self::assertStringContainsString('the newest 1.x release', $document, $file);
+            self::assertStringContainsString('](docs/compatibility.md)', $document, $file);
+        }
+    }
 }
