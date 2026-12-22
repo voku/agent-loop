@@ -3,6 +3,7 @@
 ### Fixed
 
 - A task whose execution plan file is missing no longer closes without its reviews (#1868). `finish` treated such a task as one from before execution plans existed, asked only for the report confirmation and reported `complete`, also when the approved profile requires two independent reviews. Now `finish` and `workflow close` refuse it, accepted risk does not help, and every command names `agent-loop enter <task-id>`, which restores the same plan, so stages already done stay done. The manifest and `pipeline status` report the state as `missing_plan`; it was `legacy_run`. A task that is already closed stays closed.
+- While a task waits for a human decision about its card or issue, `enter` no longer creates a removed worktree again and runs no prepare commands for it (#1868).
 - Each release publishes the standalone archives for machines without PHP. Nothing started their build after the automatic tag, so the versions after 0.21.39 had none until 0.21.74, and the documented download answered "not found".
 
 ## [0.21.74] - 2026-12-22

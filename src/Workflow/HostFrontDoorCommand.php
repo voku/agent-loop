@@ -343,12 +343,11 @@ final readonly class HostFrontDoorCommand
                 (new BoardArchiveSettlement($this->rootPath))->settle($taskId->value);
             }
             $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
-        } elseif ($this->ownsPreparedRun($manifest)) {
+        } elseif ($this->ownsPreparedRun($manifest) && !TaskValidity::blocks($manifest->disagreements)) {
             // A Run prepared earlier keeps its execution plan and its isolated worktree (#1724): one removed meanwhile
-            // is created again.
+            // is created again, but not while a human has to decide whether the task goes on.
             try {
-                if (($manifest->references['execution_plan']['state'] ?? null) === RunManifestProjector::PLAN_MISSING
-                    && !TaskValidity::blocks($manifest->disagreements)) {
+                if (($manifest->references['execution_plan']['state'] ?? null) === RunManifestProjector::PLAN_MISSING) {
                     (new RunManifestTransitionWriter($this->rootPath))->write($taskId->value);
                     $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
                 }
