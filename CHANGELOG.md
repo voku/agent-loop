@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- The approval card lists a changed check before each review, and a changed proof of an acceptance criterion. When a new Contract revision changed only one of them, the card said "No Contract field changed".
+
 ## [0.22.1] - 2026-12-22
 
 ### Changed
