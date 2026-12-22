@@ -17,6 +17,9 @@ For an affected first-party contract:
 4. accept an alias, adapter, fallback, dual-read, or legacy layer only when a
    verified external consumer or an explicit compatibility promise requires it.
 
+From 1.0 on, the surfaces promised in [Compatibility](../compatibility.md) are
+such an explicit compatibility promise.
+
 Breaking change is not permission for speculative redesign. The change must
 remove a demonstrated contradiction, defect, duplicate rule, or wrong ownership
 boundary. Historical evidence remains readable, and unrelated public contracts

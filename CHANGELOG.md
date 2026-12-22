@@ -4,6 +4,7 @@
 
 - The filter bar of the HTML review page stands above the reviewer results (#1868). It also filters them, but stood below them in "Review hotspots".
 - The compatibility document says what 1.0 promises: the documented commands with their JSON output and exit codes, the settings and the durable state (#1868). PHP classes are internal; the services it listed as stable candidates are no longer listed. agent-ui and agent-loop-runner, which use them, require one minor version from 1.0 on. A pull request that changes `src/` now runs agent-ui's PHPStan and tests and warns when it breaks them.
+- `SECURITY.md` and `UPGRADING.md` say what 1.0 promises and which versions get fixes (#1868). From 1.0 on, only the newest 1.x release gets fixes, and a change that breaks a documented command, its JSON output, an exit code or a setting waits for 2.0.
 
 ### Fixed
 

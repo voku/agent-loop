@@ -160,7 +160,7 @@ init          repository setup and managed agent assets
 | Use it in a TypeScript/JavaScript project | [Non-PHP projects](docs/reference/non-php-projects.md) |
 | Run it without local PHP | [Standalone distribution](docs/standalone.md) or [Docker setup](docs/docker.md) |
 | Know what becomes durable memory | [Learning and durable-memory boundary](docs/workflow/learning-boundary.md) |
-| Check pre-1.0 compatibility guarantees | [Compatibility and durable-state contract](docs/compatibility.md) |
+| Check what stays compatible | [Compatibility and durable-state contract](docs/compatibility.md) |
 | See how it is tested on real issues | [Real-issue acceptance](docs/dogfood/real-issue-acceptance.md) and [first-party dogfood](docs/dogfood/2026-08-07-first-party-discipline.md) |
 | Check third-party sources and licences | [Third-party notices](docs/reference/third-party-notices.md) |
 | Browse everything | [Documentation index](docs/README.md), [CHANGELOG](CHANGELOG.md), [AGENTS.md](AGENTS.md) |
