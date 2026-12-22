@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "42e1417800296da7fe46dfd66e8f6c9d",
+    "content-hash": "beaaef9bf2e86b8737f5b3370a372604",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1195,16 +1195,16 @@
         },
         {
             "name": "voku/agent-loop",
-            "version": "0.21.74",
+            "version": "0.22.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-loop.git",
-                "reference": "9c9ebb1c3f71e09fb2b6ac87fee2914c1c55bcec"
+                "reference": "5aa195aa3545e2098e6a3afb31aab95b844475be"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-loop/zipball/9c9ebb1c3f71e09fb2b6ac87fee2914c1c55bcec",
-                "reference": "9c9ebb1c3f71e09fb2b6ac87fee2914c1c55bcec",
+                "url": "https://api.github.com/repos/voku/agent-loop/zipball/5aa195aa3545e2098e6a3afb31aab95b844475be",
+                "reference": "5aa195aa3545e2098e6a3afb31aab95b844475be",
                 "shasum": ""
             },
             "require": {
@@ -1239,7 +1239,7 @@
             "type": "library",
             "extra": {
                 "branch-alias": {
-                    "dev-main": "0.21.x-dev"
+                    "dev-main": "0.22.x-dev"
                 }
             },
             "autoload": {
@@ -1282,21 +1282,20 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-22T09:36:34+00:00",
-            "published-time": "2026-12-22T10:19:56+00:00"
+            "time": "2026-12-22T12:03:49+00:00"
         },
         {
             "name": "voku/agent-map",
-            "version": "0.26.8",
+            "version": "0.26.15",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-map.git",
-                "reference": "54e12d8738e89c608e29866354189ea88f522cc0"
+                "reference": "5cd47581db8cd4865adbb5ff8dcb1c05a3d462d5"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-map/zipball/54e12d8738e89c608e29866354189ea88f522cc0",
-                "reference": "54e12d8738e89c608e29866354189ea88f522cc0",
+                "url": "https://api.github.com/repos/voku/agent-map/zipball/5cd47581db8cd4865adbb5ff8dcb1c05a3d462d5",
+                "reference": "5cd47581db8cd4865adbb5ff8dcb1c05a3d462d5",
                 "shasum": ""
             },
             "require": {
@@ -1360,8 +1359,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-12T11:02:04+00:00",
-            "published-time": "2026-12-12T11:17:19+00:00"
+            "time": "2026-12-22T12:46:34+00:00"
         },
         {
             "name": "voku/agent-recall-compiler",
@@ -1551,24 +1549,24 @@
         },
         {
             "name": "voku/agent-ui",
-            "version": "0.31.0",
+            "version": "0.32.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-ui.git",
-                "reference": "13c8ea72ec84dc96c5550dea37c2e869f4cbf71d"
+                "reference": "f56fe3636798654f96e3cda3c2b0a627b6b6b313"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-ui/zipball/13c8ea72ec84dc96c5550dea37c2e869f4cbf71d",
-                "reference": "13c8ea72ec84dc96c5550dea37c2e869f4cbf71d",
+                "url": "https://api.github.com/repos/voku/agent-ui/zipball/f56fe3636798654f96e3cda3c2b0a627b6b6b313",
+                "reference": "f56fe3636798654f96e3cda3c2b0a627b6b6b313",
                 "shasum": ""
             },
             "require": {
                 "php": "^8.3",
                 "voku/agent-kanban": "^0.5.5",
                 "voku/agent-learning": "^0.27.1",
-                "voku/agent-loop": "^0.21.74",
-                "voku/agent-map": "^0.22.3 || ^0.23.0 || ^0.24.0 || ^0.25.0 || ^0.26.0",
+                "voku/agent-loop": "^0.22.0",
+                "voku/agent-map": "^0.26.14",
                 "voku/agent-recall-compiler": "^0.31.2"
             },
             "conflict": {
@@ -1579,7 +1577,7 @@
                 "friendsofphp/php-cs-fixer": "^3.75",
                 "phpstan/phpstan": "^2.1.56",
                 "phpunit/phpunit": "^12.0",
-                "voku/agent-loop-runner": "^0.1.21"
+                "voku/agent-loop-runner": "^0.1.22"
             },
             "suggest": {
                 "voku/agent-loop-runner": "Install to enable the optional managed execution surface."
@@ -1629,7 +1627,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-22T11:17:17+00:00"
+            "time": "2026-12-22T13:39:50+00:00"
         },
         {
             "name": "voku/portable-ascii",

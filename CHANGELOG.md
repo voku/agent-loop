@@ -10,6 +10,12 @@
 - `setup install-assets` works for a project that switches the package skills or roles off and has none of its own (#1868). It stopped with "No subagents roots configured or found". Now it warns, installs the other kind and removes package copies that are no longer wanted.
 - The Make include has one target for skills, roles and instructions, `install_client_assets` (#1868). `AGENT=codex` limits it to one client. It replaces 16 targets.
 
+## [0.22.1] - 2026-12-22
+
+### Changed
+
+- Require `voku/agent-map` `^0.26.15`, up from `^0.26.5`. A map no longer contains the files of agent-map's own PHPStan cache, which made it grow with every PHPStan-backed build; an existing map loses them at its next full build. A search result no longer names a map snapshot that its line numbers do not belong to, for example after an interrupted index refresh; an index that an earlier version left in that state needs one `agent-loop map search-index build`. agent-map now refuses a symbols file and a relations file from different builds. The five refactoring workflows test this version instead of 0.26.5.
+
 ## [0.22.0] - 2026-12-22
 
 This release has breaking changes for scripts: the JSON answers of `enter`, `finish`, `quick`, `workflow plan` and `workflow status` are shorter, and two steps of the workflow are gone. [UPGRADING.md](UPGRADING.md) names what to change. Whoever follows `next_action` changes nothing.
