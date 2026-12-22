@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Fixed
+
+- `enter` and `finish` compare the indexed files with the code map less often (voku/agent-map#257). One closing `finish` compared every file 11 times, one `enter` that prepares a Run 6 times; now it is 2 times each while the map is current. The comparison that decides whether the map is rebuilt is always a fresh one.
+- `finish` reports the map as it is after it was brought up to date (voku/agent-map#257). The `map` and `search_index` references in its JSON still showed the state from before.
+
 ## [0.21.72] - 2026-12-22
 
 ### Fixed
