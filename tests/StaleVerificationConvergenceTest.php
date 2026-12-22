@@ -206,7 +206,7 @@ final class StaleVerificationConvergenceTest extends TestCase
     private function statusPayload(): array
     {
         ob_start();
-        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--format=json']);
+        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--details', '--format=json']);
         $output = (string) ob_get_clean();
         $decoded = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decoded);

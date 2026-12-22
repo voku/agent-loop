@@ -236,7 +236,7 @@ final class WorkflowFinishBoardReportTest extends TestCase
     private function reviewSha256(): string
     {
         ob_start();
-        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--format=json']);
+        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--details', '--format=json']);
         $status = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($status);
         $sha = $status['manifest']['references']['review']['source']['sha256'] ?? null;

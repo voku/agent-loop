@@ -400,7 +400,7 @@ final class ExecutionDecisionMatrixTest extends TestCase
     /** The workflow status manifest state for $root, read through the CLI. */
     private function manifestState(string $root): string
     {
-        [$exit, $output] = LifecycleCellFixture::cliIn($root, ['workflow', 'status', LifecycleCellFixture::TASK, '--format=json']);
+        [$exit, $output] = LifecycleCellFixture::cliIn($root, ['workflow', 'status', LifecycleCellFixture::TASK, '--details', '--format=json']);
         $status = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
         self::assertIsArray($status, 'workflow status exit ' . $exit);
         self::assertIsArray($status['manifest'] ?? null);
@@ -526,7 +526,7 @@ final class ExecutionDecisionMatrixTest extends TestCase
     /** @return array<string, mixed> */
     private function frontDoor(string $command): array
     {
-        return $this->json(fn (): int => (new HostFrontDoorApplication($this->root()))->run($command, ['VER-1', '--format=json']));
+        return $this->json(fn (): int => (new HostFrontDoorApplication($this->root()))->run($command, ['VER-1', '--details', '--format=json']));
     }
 
     /**
