@@ -26,6 +26,7 @@ use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 use voku\AgentLoop\Workflow\WorkflowLearningRoot;
 use voku\AgentLoop\Workflow\WorkflowCloseReadinessInspector;
+use voku\AgentLoop\Workflow\WorkflowContextCommand;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
 use voku\AgentSession\SessionStore;
 
@@ -481,6 +482,8 @@ final class PipelineCandidateDriftTest extends TestCase
         [, $all] = $this->pipeline(['status', '--all']);
         self::assertSame('candidate_changed', $all['pipelines'][0]['pipeline_state']);
         self::assertSame($notAdopted, $all['pipelines'][0]['commit_authority']);
+        // #2011: workflow context's Git actions line reads the same reason.
+        self::assertStringStartsWith('Git actions: commit denied until the reviewed candidate is adopted (candidate_not_adopted; project: unset);', $this->gitActionsLine());
 
         [, $named] = $this->pipeline(['status', 'VER-1', '--workspace=' . $this->run->workspace]);
         self::assertSame('complete', $named['status']);
@@ -490,11 +493,13 @@ final class PipelineCandidateDriftTest extends TestCase
         [, $adopted] = $this->pipeline(['status', 'VER-1']);
         self::assertSame('complete', $adopted['status']);
         self::assertSame(CommitAuthority::completedPipeline()->toArray('VER-1', $adopted['commit_authority']['run_id']), $adopted['commit_authority']);
+        self::assertStringStartsWith('Git actions: commit unset (default);', $this->gitActionsLine(), 'Adopted, the line has no pipeline restriction.');
 
         file_put_contents($this->run->root . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 3; }\n");
         [, $changed] = $this->pipeline(['status', 'VER-1']);
         self::assertSame('candidate_changed', $changed['status']);
         self::assertSame(CommitAuthority::activePipeline()->toArray('VER-1', $changed['commit_authority']['run_id']), $changed['commit_authority'], 'Other drift keeps pipeline_owns_candidate.');
+        self::assertStringStartsWith('Git actions: commit denied by the active pipeline (pipeline_owns_candidate; project: unset);', $this->gitActionsLine());
     }
 
     public function testNamingTheUntouchedOwnerCheckoutAsWorkspaceNeverRecoversToTheBase(): void
@@ -1965,5 +1970,14 @@ final class PipelineCandidateDriftTest extends TestCase
         }
 
         return [$exit, json_decode($output, true, 512, JSON_THROW_ON_ERROR)];
+    }
+
+    private function gitActionsLine(): string
+    {
+        $lines = (new WorkflowContextCommand($this->run->root))->build('VER-1', 120, 12000)['lines'];
+        $matching = array_values(array_filter($lines, static fn (string $line): bool => str_starts_with(ltrim($line), 'Git actions: ')));
+        self::assertCount(1, $matching);
+
+        return ltrim($matching[0]);
     }
 }

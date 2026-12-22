@@ -516,8 +516,14 @@ final readonly class WorkflowContextCommand
                 default => 'unreadable',
             };
             $gateway = new ExecutionGateway($this->rootPath);
-            if ($state === 'complete' && !$runEnded && !in_array($gateway->observeCandidateDrift($taskId)[0], ['none', 'unchanged'], true)) {
-                $state = 'candidate_changed';
+            $notAdopted = false;
+            if ($state === 'complete' && !$runEnded) {
+                $drift = $gateway->observeCandidateDrift($taskId)[0];
+                if (!in_array($drift, ['none', 'unchanged'], true)) {
+                    $state = 'candidate_changed';
+                    // The same reason pipeline status reports when this checkout still holds the base (#2011).
+                    $notAdopted = $drift === 'awaiting_adoption';
+                }
             }
             $publication = null;
             if ($state === 'in_progress' && !$runEnded) {
@@ -528,7 +534,7 @@ final readonly class WorkflowContextCommand
                 $publication = $observed === null ? null : $gateway->remoteAcceptancePublication($observed[0], $observed[1]);
             }
 
-            return CommitAuthority::forPipelineState($state, $runEnded, $publication);
+            return CommitAuthority::forPipelineState($state, $runEnded, $publication, $notAdopted);
         } catch (Throwable) {
             return CommitAuthority::unreadable();
         }

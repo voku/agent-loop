@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- `workflow context` names the same commit authority as `pipeline status` for a completed pipeline whose checkout still holds the base (#2011). Its Git actions line said `commit denied by the active pipeline (pipeline_owns_candidate; …)`; it now says `commit denied until the reviewed candidate is adopted (candidate_not_adopted; …)`. Commits stay denied; every other state renders as before.
 - `finish --revalidate` runs the declared validation again when a blind-spot report exists already (#1868). A failure caused by the environment could not be cleared then: `finish` and `repair` advised `--revalidate`, but it did nothing, and only a change to the code or a deleted report helped.
 - `enter` and `finish` compare the indexed files with the code map less often (voku/agent-map#257). With a current map, one closing `finish` compared every file 10 or 11 times, now 2 or 3 times; one `enter` that prepares a Run did it 6 to 8 times, now 2 to 4 times. The number depends on the output format and the search index. The comparison that decides whether the map is rebuilt is always a fresh one.
 - `finish` reports the map as it is after it was brought up to date (voku/agent-map#257). The `map` and `search_index` references in its JSON still showed the state from before.

@@ -165,9 +165,11 @@ final readonly class GitActionPolicy
             return null;
         }
 
-        return match ($pipeline->status) {
-            CommitAuthority::DENIED => 'denied by the active pipeline',
-            CommitAuthority::PUBLISH_CANDIDATE_ONLY => 'limited by the active pipeline to publishing its exact candidate',
+        return match (true) {
+            // A completed pipeline is no longer active; its candidate is just not in this checkout yet (#2011).
+            $pipeline->reasonCode === CommitAuthority::REASON_CANDIDATE_NOT_ADOPTED => 'denied until the reviewed candidate is adopted',
+            $pipeline->status === CommitAuthority::DENIED => 'denied by the active pipeline',
+            $pipeline->status === CommitAuthority::PUBLISH_CANDIDATE_ONLY => 'limited by the active pipeline to publishing its exact candidate',
             default => 'not to be run while the pipeline state is unreadable',
         };
     }
