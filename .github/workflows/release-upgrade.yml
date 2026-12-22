@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       from_version:
-        description: agent-loop release to upgrade from (0.20.68 or newer), or latest for the newest one the tested commit contains
+        description: agent-loop release to upgrade from (0.20.108 or newer, the first with the setup command), or latest for the newest one the tested commit contains
         required: false
         default: latest
 
