@@ -44,13 +44,13 @@
         "exit_code": 0,
         "commit": "fcc56948b00d565054177124f7795cd2eed75ed2",
         "target_source_ref": "MEMORY.md",
-        "target_content_hash": "dcd01cbdf58c6c700609c996348adfeeca60835c6f430c77bb7866a8014e8343",
+        "target_content_hash": "b1d3afc78ff24f9512f28c52ecfb53d8273987713737a54211b96af0fb05328b",
         "summary": "Exact approved wording of proposal.2026-08-14.003 is present in MEMORY.md as of fcc56948b00d565054177124f7795cd2eed75ed2 (Dream follow-up 2026-11-29, maintainer-approved).",
         "evidence": [
             "vendor/bin/agent-loop learn validate"
         ],
         "reanchored_by": "auto-reanchor",
-        "reanchored_at": "2026-12-22T13:12:42+00:00",
+        "reanchored_at": "2026-12-22T14:02:19+00:00",
         "reanchor_reason": "Automated re-anchor: target file changed, anchored guidance content demonstrably identical"
     }
 }

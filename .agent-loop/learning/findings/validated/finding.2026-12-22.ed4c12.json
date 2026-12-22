@@ -20,7 +20,7 @@
         {
             "type": "file_reference",
             "path": "tests/MemoryCanonicalHomesResolveTest.php",
-            "line": 31,
+            "line": 30,
             "sha256": "7ef796e0c22109593a0ad4be1f745c0ffd7ffb615a00f7c4f4527c90ddab4a91"
         },
         {
