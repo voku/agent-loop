@@ -63,9 +63,9 @@ final class InteractionPreferenceTest extends TestCase
             self::assertSame('autonomous', (new InteractionPreferenceStore($directory))->bindSession('future-host')?->defaultMode);
             ob_end_clean();
             self::assertSame('autonomous', (new InteractionPreferenceStore($directory))->find('new-host')?->modeFor('1052'));
-            $found = (new InteractionPreferenceStore($directory))->find('host');
-            self::assertSame('collaborative', $found->modeFor('1052'));
-            self::assertSame('autonomous', $found->modeFor('TASK-2'));
+            $store = new InteractionPreferenceStore($directory);
+            $found = $store->find('host');
+            self::assertSame(['collaborative', 'autonomous'], [$found?->modeFor('1052'), $found?->modeFor('TASK-2')]);
         } finally {
             putenv('AGENT_LOOP_INTERACTION_DIR');
             foreach (glob($directory . '/*') ?: [] as $file) {

@@ -633,9 +633,10 @@ final class ExecutionReviewRoundCapTest extends TestCase
         $statePath = $archives[0] . '/execution-state.json';
         $state = (string) file_get_contents($statePath);
         file_put_contents($statePath, str_replace($rows[0]['execution']['run'], 'run:other', $state));
-        self::assertSame(['status' => 'unavailable'], $history->revisions('SUB-1')[0]['execution']);
+        $ofAnotherRun = $history->revisions('SUB-1')[0]['execution'];
         unlink($statePath);
-        self::assertSame(['status' => 'unavailable'], $history->revisions('SUB-1')[0]['execution']);
+        $lost = $history->revisions('SUB-1')[0]['execution'];
+        self::assertSame([['status' => 'unavailable'], ['status' => 'unavailable']], [$ofAnotherRun, $lost]);
         file_put_contents($statePath, $state);
         self::assertSame($rows, $history->revisions('SUB-1'));
 

@@ -285,6 +285,7 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
         self::assertSame([$enter[0], $enter[1]], [$exit, $payload['next_action_kind'] ?? null], $label . "\n" . json_encode($payload));
         $current = $fixture->run();
         $after = $current?->runId;
+        $sessionId = (string) $current?->sessionId;
         match ($enter[2]) {
             'prepares' => self::assertTrue($run === null && $after !== null, $label . ': a Run is prepared'),
             'keeps' => self::assertTrue($run !== null && $after === $run, $label . ': the Run is kept'),
@@ -293,7 +294,7 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
             default => self::fail('Unknown enter expectation ' . $enter[2]),
         };
         if ($enter[2] === 'keeps' && str_contains($cell, 'Session done')) {
-            $session = (new SessionStore())->load((new ProjectLayout($fixture->root))->sessionsRoot(), (string) $current?->sessionId);
+            $session = (new SessionStore())->load((new ProjectLayout($fixture->root))->sessionsRoot(), $sessionId);
             self::assertSame(SessionStatus::ACTIVE, $session->status, $label . ': enter reopens the Session the Run is bound to');
         }
     }
