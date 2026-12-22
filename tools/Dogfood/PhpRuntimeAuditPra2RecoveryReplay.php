@@ -458,7 +458,7 @@ final class PhpRuntimeAuditPra2RecoveryReplay
         $level = ob_get_level();
         ob_start();
         try {
-            $exit = $command->run([$taskId, '--format=json']);
+            $exit = $command->run([$taskId, '--details', '--format=json']);
             $output = (string) ob_get_clean();
         } finally {
             while (ob_get_level() > $level) {
