@@ -4,6 +4,10 @@
 
 - A project can leave checks to its external CI without a task waiting for them (#1974). `contract.validation.external_ci` in `.agent-loop/init.json` maps each check to the CI file that runs it. A Contract that does not list the check finishes after its own validation and reviews. The approval card, the `finish` result, the report and the review page name the check as left to external CI and not verified. `enter` tells the planner which checks these are, and the setup wizard names the project's GitHub or GitLab CI files. A check the Contract lists still blocks, and `remote_acceptance` is unchanged.
 
+### Changed
+
+- `SECURITY.md` and `UPGRADING.md` say what 1.0 promises and which versions get fixes (#1868). From 1.0 on, only the newest 1.x release gets fixes, and a change that breaks a documented command, its JSON output, an exit code or a setting waits for 2.0.
+
 ## [0.21.70] - 2026-12-22
 
 ### Changed

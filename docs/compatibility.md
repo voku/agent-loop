@@ -1,9 +1,8 @@
-# Pre-1.0 compatibility and durable-state contract
+# Compatibility and durable-state contract
 
-This document defines the compatibility boundary that `voku/agent-loop` intends
-to carry through the final pre-1.0 release line. It classifies contracts by
-semantic ownership and consumer use, not by PHP visibility or filesystem
-location.
+This document defines the compatibility boundary that `voku/agent-loop` carries
+into 1.0. It classifies contracts by semantic ownership and consumer use, not by
+PHP visibility or filesystem location.
 
 It is deliberately narrower than "every public class is stable" and stronger
 than "0.x means nothing is supported".
@@ -20,6 +19,10 @@ A consumer may rely on these surfaces:
 
 Breaking one of them requires an explicit release note and, where persisted
 durable state is affected, an owner-controlled migration/read/refusal path.
+
+From 1.0 on, an update within 1.x does not break the documented commands, their
+documented JSON output, their exit codes or the documented settings. Such a
+change waits for 2.0.
 
 Human CLI prose is never a sibling-package API. Private artifact filenames,
 `ProjectLayout` paths below owner mount roots, repository tools, dogfood helpers
