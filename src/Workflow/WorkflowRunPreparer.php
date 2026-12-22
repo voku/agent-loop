@@ -15,10 +15,10 @@ use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\MapReadinessObservation;
 use voku\AgentLoop\Run\RunManifestTransitionWriter;
 use Throwable;
 use voku\AgentMap\Inspect\MapReadiness;
-use voku\AgentMap\Inspect\MapReadinessInspector;
 use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
@@ -86,6 +86,8 @@ final readonly class WorkflowRunPreparer
             return $readiness;
         }
 
+        // A failed rebuild may have changed the map too.
+        MapReadinessObservation::forget($this->rootPath);
         try {
             $this->rebuildMap($contract, $readiness);
         } catch (Throwable $exception) {
@@ -539,14 +541,10 @@ final readonly class WorkflowRunPreparer
         return array_keys($existingPhpScope);
     }
 
+    /** Whether the map must be rebuilt, or is usable, is decided on the files as they are now. */
     private function mapReadiness(): MapReadiness
     {
-        $layout = new ProjectLayout($this->rootPath);
-
-        return (new MapReadinessInspector())->inspect(
-            MapArtifactPaths::forProject($this->rootPath, $layout->mapRoot()),
-            false,
-        );
+        return MapReadinessObservation::observe($this->rootPath);
     }
 
     private function prepareSession(TaskContract $contract): Session

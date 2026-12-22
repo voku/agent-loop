@@ -2,6 +2,8 @@
 
 ### Fixed
 
+- `enter` and `finish` compare the indexed files with the code map less often (voku/agent-map#257). With a current map, one closing `finish` compared every file 10 or 11 times, now 2 or 3 times; one `enter` that prepares a Run did it 6 to 8 times, now 2 to 4 times. The number depends on the output format and the search index. The comparison that decides whether the map is rebuilt is always a fresh one.
+- `finish` reports the map as it is after it was brought up to date (voku/agent-map#257). The `map` and `search_index` references in its JSON still showed the state from before.
 - `commit_authority` no longer says the pipeline owns an uncommitted candidate when a completed pipeline is compared with a checkout that still holds the base, because the reviewed candidate lives in another worktree (#1615). `pipeline status <task-id>` without `--workspace`, `pipeline status --all` and `pipeline run` now report `denied` with the new `reason_code` `candidate_not_adopted` and a reason that says to adopt the reviewed candidate first. Commits stay denied in that state; `pipeline_state`, `status` (`candidate_changed`) and `next_action` are unchanged, and every other state keeps its reason. `docs/workflow/lifecycle.md` lists the new reason.
 
 ## [0.21.72] - 2026-12-22

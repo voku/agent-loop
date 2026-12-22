@@ -48,8 +48,6 @@ use voku\AgentLoop\Workflow\WorkflowLearningRoot;
 use voku\AgentLoop\Workflow\Transparency\ReviewDetail;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentMap\Inspect\MapReadiness;
-use voku\AgentMap\Inspect\MapReadinessInspector;
-use voku\AgentMap\MapArtifactPaths;
 use voku\AgentRecallCompiler\Output\CompiledRecallOutput;
 use voku\AgentRecallCompiler\Output\CompiledRecallOutputPaths;
 use voku\AgentRecallCompiler\Output\CompiledRecallOutputReader;
@@ -310,17 +308,35 @@ final class RunManifestProjector
         );
     }
 
+    /** The same projection with the map as it is now, after a step that may have rebuilt it. */
+    public function withCurrentMap(RunManifest $manifest): RunManifest
+    {
+        $readiness = $this->mapReadiness();
+
+        return new RunManifest(
+            $manifest->taskId,
+            $manifest->runId,
+            $manifest->mode,
+            $manifest->state,
+            [
+                ...$manifest->references,
+                'map' => $this->mapReference($readiness),
+                'search_index' => $this->searchIndexReference($readiness),
+            ],
+            $manifest->disagreements,
+            $manifest->nextAction,
+            $manifest->nextActionKind,
+            $manifest->nextActionInvocation,
+        );
+    }
+
     private function mapReadiness(): MapReadiness
     {
         if ($this->batchProjectionActive && $this->batchMapReadiness !== null) {
             return $this->batchMapReadiness;
         }
 
-        $layout = new ProjectLayout($this->rootPath);
-        $readiness = (new MapReadinessInspector())->inspect(
-            MapArtifactPaths::forProject($this->rootPath, $layout->mapRoot()),
-            false,
-        );
+        $readiness = MapReadinessObservation::current($this->rootPath);
         if ($this->batchProjectionActive) {
             $this->batchMapReadiness = $readiness;
         }

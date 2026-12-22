@@ -31,6 +31,7 @@ use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\CanonicalJson;
+use voku\AgentLoop\Run\MapReadinessObservation;
 use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunRetirementStore;
@@ -125,8 +126,8 @@ final readonly class HostFrontDoorCommand
     ): int {
         try {
             return match ($command) {
-                'enter' => $this->enter($args, $showDecisionPresentation),
-                'finish' => $this->finish($args, $showDecisionPresentation),
+                'enter' => MapReadinessObservation::during($this->rootPath, fn (): int => $this->enter($args, $showDecisionPresentation)),
+                'finish' => MapReadinessObservation::during($this->rootPath, fn (): int => $this->finish($args, $showDecisionPresentation)),
                 'quick' => $this->quick($args),
                 'repair' => (new WorkflowRepairCommand($this->rootPath))->run($args),
                 'pipeline' => (new WorkflowPipelineCommand($this->rootPath))->run($args),
@@ -1098,6 +1099,7 @@ final readonly class HostFrontDoorCommand
                 $revalidate = OptionTokens::hasFlag($tokens, 'revalidate');
                 if (($policy->mutationAllowed || $this->needsValidationReconciliation($manifest)) && ($revalidate || !$this->hasCurrentFailedValidation($manifest))) {
                     [$contract, $run, $session] = $this->currentRunContext($taskId->value);
+                    MapReadinessObservation::forget($this->rootPath);
                     (new WorkflowValidationRunner($this->rootPath))->run($contract, $run, $session);
                     $boundary = PostExecutionEvidenceBoundary::inspect($this->rootPath, $contract, $session);
                     if ($this->validationComplete($boundary)) {
@@ -1294,9 +1296,13 @@ final readonly class HostFrontDoorCommand
             } catch (Throwable) {
                 // Discovery reconciliation on finish is best-effort
             }
+            $manifest = (new RunManifestProjector($this->rootPath))->withCurrentMap($manifest);
 
             try {
                 $hookResults = (new WorkflowHookRunner($this->rootPath))->run('finish', $taskId->value);
+                if ($hookResults !== []) {
+                    MapReadinessObservation::forget($this->rootPath);
+                }
             } catch (Throwable $exception) {
                 // An unreadable Session is no closeout failure the manifest can route: run() names its repair.
                 if ($format !== 'json' || self::isUnreadableSession($exception)) {
