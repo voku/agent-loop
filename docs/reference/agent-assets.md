@@ -157,7 +157,7 @@ Use narrow roles only when their verified scope fits:
 7. `agent-loop-simplify-audit`: bounded repository-wide simplicity audit.
 8. Ambiguous, architectural, new-feature, or broader work stays in the main governed workflow.
 
-Narrow roles return deterministic terminal status instead of hiding escalation in prose.
+Narrow roles end with the fixed status or verdict that their skill or the stage prompt defines instead of hiding escalation in prose.
 
 ## Evidence and human gates
 

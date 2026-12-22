@@ -199,7 +199,7 @@ final readonly class WorkflowLearningRecorder
             implode("\n- ", $observations),
             $workflowLearn
                 ? 'State why they carry no reusable lesson or follow-up (--reason <text>), capture them as Findings (learn capture, then --finding <id>) or link the issue that tracks them (--follow-up <ref>).'
-                : 'State why they carry no reusable lesson or follow-up (--learning-reason <text>), record them as Findings (--finding-observation ... or --finding <id>, both imply findings_recorded) or link the issue that tracks them (--follow-up-ref <ref>, implies follow_up_required).',
+                : 'State why they carry no reusable lesson or follow-up (--learning-reason <text>), record them as Findings (--finding-observation ... with a conclusion a human confirmed, or --finding <id>, both imply findings_recorded) or link the issue that tracks them (--follow-up-ref <ref>, implies follow_up_required).',
         ));
     }
 

@@ -10,34 +10,37 @@ use voku\AgentLoop\Execution\ReviewTriageGuidance;
 
 /**
  * The review triage rule has one source (#345). A governed review stage renders it from ReviewTriageGuidance; a
- * review a host runs outside the pipeline reads it from the review skills and reviewer subagents, which quote it
- * verbatim. This test fails as soon as a copy drifts from the source.
+ * review a host runs outside the pipeline reads it from references/triage.md of the review skill, which quotes it
+ * verbatim. This test fails as soon as a copy drifts from the source, and when a stage reviewer would read it twice:
+ * the stage prompt names the skill, and the subagent loads it.
  */
 final class ReviewTriageGuidanceTest extends TestCase
 {
-    /** @return iterable<string, array{string}> */
-    public static function reviewGuidanceFiles(): iterable
+    /** @return iterable<string, array{string, string}> */
+    public static function reviewers(): iterable
     {
-        foreach ([
-            'resources/skills/agent-loop-code-review/SKILL.md',
-            'resources/skills/agent-loop-blindspot-review/SKILL.md',
-            'resources/subagents/agent-loop-code-reviewer.md',
-            'resources/subagents/agent-loop-blindspot-reviewer.md',
-        ] as $path) {
-            yield $path => [$path];
-        }
+        yield 'code review' => ['agent-loop-code-review', 'agent-loop-code-reviewer'];
+        yield 'blind-spot review' => ['agent-loop-blindspot-review', 'agent-loop-blindspot-reviewer'];
     }
 
-    #[DataProvider('reviewGuidanceFiles')]
-    public function testEveryReviewGuidanceFileQuotesTheTriageRuleVerbatim(string $path): void
+    #[DataProvider('reviewers')]
+    public function testOneReviewReadsTheTriageRuleOnce(string $skill, string $subagent): void
     {
-        $text = file_get_contents(dirname(__DIR__) . '/' . $path);
-        self::assertIsString($text);
+        $resources = dirname(__DIR__) . '/resources';
+        $reference = file_get_contents($resources . '/skills/' . $skill . '/references/triage.md');
+        $skillText = file_get_contents($resources . '/skills/' . $skill . '/SKILL.md');
+        $subagentText = file_get_contents($resources . '/subagents/' . $subagent . '.md');
+        self::assertIsString($reference);
+        self::assertIsString($skillText);
+        self::assertIsString($subagentText);
 
         $expected = implode("\n", array_map(static fn (string $line): string => '- ' . $line, ReviewTriageGuidance::REVIEW));
-        self::assertStringContainsString("## Triage Before Blocking\n", $text);
-        self::assertStringContainsString($expected . "\n", $text, $path . ' must quote ReviewTriageGuidance::REVIEW unchanged.');
-        self::assertStringContainsString('needs_clarification', $text, $path . ' must name the pipeline outcome for a question.');
+        self::assertStringEndsWith("\n\n" . $expected . "\n", $reference, $skill . ' must quote ReviewTriageGuidance::REVIEW unchanged.');
+        self::assertStringContainsString('[references/triage.md](references/triage.md)', $skillText);
+        self::assertStringContainsString('Load the installed `' . $skill . '` skill', $subagentText);
+        foreach (ReviewTriageGuidance::REVIEW as $line) {
+            self::assertStringNotContainsString($line, $skillText . $subagentText);
+        }
     }
 
     public function testTheRuleSeparatesBlockingFromObservationAndUnknown(): void

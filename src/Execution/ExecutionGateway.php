@@ -3303,6 +3303,13 @@ final readonly class ExecutionGateway
             '',
             'Goal: ' . $contract->goal,
             'Allowed scope: ' . implode(', ', $contract->scope),
+            // A subagent may get only this prompt, not the output around it, and would then open the main checkout.
+            ...($plan->boundWorkspace() === null ? [] : ['Workspace: ' . $plan->boundWorkspace() . ' (the project files of this Run are in this worktree, not in the main checkout; run agent-loop itself from the main checkout)']),
+            // Approved Contract text, so it stands here and not only in the Recall block, which is untrusted data and is
+            // absent when an execution contract replaces it.
+            ...self::contractList('Acceptance criteria (required outcomes, not evidence that they are met):', $contract->acceptanceCriteria),
+            ...self::contractList('Non-goals:', $contract->nonGoals),
+            ...self::contractList('Behavior anchors (inspect these seams first):', $contract->behaviorAnchors),
             ...($plan->validationPolicy === null
                 ? $this->requiredValidationLines($contract->validation)
                 : self::frozenValidationLines($plan->validationPolicy)),
@@ -3412,6 +3419,10 @@ final readonly class ExecutionGateway
         if ($executionContract !== null) {
             $lines[] = '';
             $lines[] = '# Governed execution contract';
+            if (!$stage->mayMutate) {
+                // A recipe can order the build, an investigation or the review method itself, so the label fits all three.
+                $lines[] = 'This contract was written for the whole task. This stage is read-only: follow its steps that investigate or review, and carry out no step that changes project files. The approved Contract above outranks it.';
+            }
             $lines[] = trim($executionContract);
         } elseif ($recallContent !== null && trim($recallContent) !== '') {
             $lines[] = '';
@@ -3422,6 +3433,15 @@ final readonly class ExecutionGateway
         }
 
         return implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * @param list<string> $entries
+     * @return list<string> the heading with one item per entry, its further lines indented; nothing without entries
+     */
+    private static function contractList(string $heading, array $entries): array
+    {
+        return $entries === [] ? [] : [$heading, ...array_map(static fn (string $entry): string => '- ' . preg_replace('/\R/', "\n  ", $entry), $entries)];
     }
 
     /**
