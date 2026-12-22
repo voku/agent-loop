@@ -169,7 +169,7 @@ final class SmokeLoopTest extends TestCase
         self::assertSame('unacknowledged', $review['status']);
         self::assertNotNull($review['sha256']);
         self::assertSame(
-            'agent-loop finish task.001 --reviewed-report-sha256 ' . $review['sha256'] . ' --by <actor>',
+            'agent-loop finish task.001 --reviewed-report-sha256 ' . $review['sha256'] . ' --learning <no_durable_learning|findings_recorded|follow_up_required> --by <actor> [--finding <finding-id> ...] [--follow-up-ref <follow-up-ref>]',
             $firstPayload['next_action'] ?? null,
         );
 

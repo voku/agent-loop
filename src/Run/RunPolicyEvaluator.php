@@ -259,7 +259,7 @@ final readonly class RunPolicyEvaluator
             // A recovered pipeline that stopped again for Attention is presented like any other (#1480).
             && $this->pendingAttentionId($references) === null
         ) {
-            return $this->command('agent-loop', ['pipeline', 'status', $taskId, '--format=json']);
+            return $this->pipelineCommand($taskId, $references);
         }
         if (
             $this->referenceState($references, 'verification') === 'blocked'
@@ -310,7 +310,7 @@ final readonly class RunPolicyEvaluator
                 && ($references['verification']['gate'] ?? null) === 'execution_review'
             ) {
                 return $this->isPendingOrdinaryExecutionReview($references)
-                    ? $this->command('agent-loop', ['pipeline', 'status', $taskId, '--format=json'])
+                    ? $this->pipelineCommand($taskId, $references)
                     : $this->blockedExecutionReviewAction($references);
             }
 
@@ -677,14 +677,14 @@ final readonly class RunPolicyEvaluator
             $this->referenceState($references, 'verification') === 'blocked'
             && $this->isPendingRecoveredExecutionReview($references)
         ) {
-            return $this->command('agent-loop', ['pipeline', 'status', $taskId, '--format=json']);
+            return $this->pipelineCommand($taskId, $references);
         }
         if (
             $this->referenceState($references, 'review') !== 'fail'
             && $this->referenceState($references, 'verification') === 'blocked'
             && $this->isPendingOrdinaryExecutionReview($references)
         ) {
-            return $this->command('agent-loop', ['pipeline', 'status', $taskId, '--format=json']);
+            return $this->pipelineCommand($taskId, $references);
         }
 
         if (
@@ -709,6 +709,13 @@ final readonly class RunPolicyEvaluator
         }
         if ($reviewState === 'unacknowledged') {
             $digest = $this->reviewDigest($references);
+            // Only the acknowledgement and the Learning conclusion are open: one finish takes both.
+            $learning = $references['verification']['learning_disposition'] ?? null;
+            if ($digest !== null && is_array($learning)) {
+                $invocation = RunLearningDispositionTemplate::invocation($taskId, ($learning['review_observations'] ?? []) !== [], $digest);
+
+                return $this->command($invocation->executable, $invocation->arguments, $invocation->template);
+            }
 
             return $digest === null
                 ? $this->command('agent-loop', ['workflow', 'manifest', $taskId, '--format=json'])
@@ -743,7 +750,7 @@ final readonly class RunPolicyEvaluator
             $this->referenceState($references, 'verification') === 'blocked'
             && ($references['verification']['gate'] ?? null) === 'execution_review'
         ) {
-            return $this->command('agent-loop', ['pipeline', 'status', $taskId, '--format=json']);
+            return $this->pipelineCommand($taskId, $references);
         }
         if ($this->referenceState($references, 'learning') !== 'decided') {
             // Recorded review observations make no_durable_learning need a
@@ -843,6 +850,17 @@ final readonly class RunPolicyEvaluator
         return $reason === 'independent review pipeline has not started'
             || str_starts_with($reason, 'independent review pipeline is incomplete at stage ')
             || $reason === 'independent review pipeline is waiting for Attention';
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $references
+     * @return array{action: string, kind: string, invocation: RunCommandInvocation}
+     */
+    private function pipelineCommand(string $taskId, array $references): array
+    {
+        $reason = $references['verification']['reason'] ?? null;
+
+        return $this->command('agent-loop', PipelineNextStep::arguments($taskId, is_string($reason) ? $reason : ''));
     }
 
     /** @param array<string, array<string, mixed>> $references

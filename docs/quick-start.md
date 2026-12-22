@@ -178,6 +178,9 @@ vendor/bin/agent-loop pipeline stage EMAIL-1
 vendor/bin/agent-loop pipeline submit EMAIL-1 --outcome completed --summary "<evidence-backed summary>"
 ```
 
+Releases after this observed run skip the `pipeline status` step: `enter` names
+`agent-loop pipeline stage EMAIL-1` itself.
+
 `pipeline stage` printed the stage prompt and the exact `submit` template to use
 next. In the observed run:
 
@@ -228,6 +231,10 @@ vendor/bin/agent-loop finish EMAIL-1 --format=json
    `--finding-sensitivity` per Finding, which implies
    `--learning findings_recorded`.
 3. That last call exited 0 with `complete=true` and `next_action=none`.
+
+Releases after this observed run ask for both in one step: the first `finish`
+returns one template with `--reviewed-report-sha256` and `--learning`, so two
+calls close the task. The two separate calls still work.
 
 `vendor/bin/agent-loop workflow status EMAIL-1 --format=json` then reported
 state `complete`.

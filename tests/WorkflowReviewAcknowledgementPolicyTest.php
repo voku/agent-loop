@@ -97,7 +97,7 @@ final class WorkflowReviewAcknowledgementPolicyTest extends TestCase
         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
         self::assertFalse($policy->mutationAllowed);
         self::assertSame(
-            'agent-loop finish ACK-1 --reviewed-report-sha256 ' . $second['sha256'] . ' --by <actor>',
+            'agent-loop finish ACK-1 --reviewed-report-sha256 ' . $second['sha256'] . ' --learning <no_durable_learning|findings_recorded|follow_up_required> --by <actor> [--finding <finding-id> ...] [--follow-up-ref <follow-up-ref>]',
             $policy->nextAction,
         );
 

@@ -292,7 +292,7 @@ final class UnreadableSessionRecoveryTest extends TestCase
 
         [, $result] = $this->json(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', [self::TASK, '--format=json']));
 
-        self::assertSame('agent-loop pipeline status ' . self::TASK . ' --format=json', $result['next_action']);
+        self::assertSame('agent-loop pipeline stage ' . self::TASK, $result['next_action']);
         self::assertArrayNotHasKey('unreadable_sessions', $result);
     }
 
