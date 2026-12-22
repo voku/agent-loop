@@ -5,7 +5,9 @@ name: Downstream agent-ui projection
 # A release that changes a projection therefore turns agent-ui's fresh-resolution CI
 # red until agent-ui refreshes them (agent-ui#236). This job installs the candidate
 # into agent-ui main and says, before release, whether that follow-up will be needed.
-# It cannot block: agent-ui can only refresh against a released version.
+# agent-ui also uses internal PHP classes of agent-loop (docs/compatibility.md), so the
+# job runs its PHPStan and its other tests too and warns when the candidate breaks them.
+# It cannot block: agent-ui can only adapt to a released version.
 
 on:
   pull_request:
@@ -13,7 +15,7 @@ on:
       - 'resources/skills/**'
       - 'resources/subagents/**'
       - 'resources/instructions/**'
-      - 'src/Init/**'
+      - 'src/**'
       - 'composer.json'
       - 'composer.lock'
       - '.github/workflows/downstream-agent-ui-projection.yml'
@@ -24,7 +26,7 @@ permissions:
 
 jobs:
   agent-ui-projection:
-    name: agent-ui managed projection with this candidate
+    name: agent-ui with this candidate
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -61,7 +63,7 @@ jobs:
         run: |
           set -uo pipefail
           if vendor/bin/phpunit --colors=never --filter ManagedSkillProjectionTest > projection.log 2>&1; then
-            echo "agent-ui's committed projections match this candidate; no agent-ui follow-up is needed." >> "$GITHUB_STEP_SUMMARY"
+            echo "agent-ui's committed projections match this candidate; they need no refresh." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           vendor/bin/agent-loop init install-assets --agent=claude --dry-run --skip-git-config > assets.log 2>&1 || true
@@ -72,10 +74,44 @@ jobs:
             echo "After release, open an agent-ui PR that raises the \`voku/agent-loop\` floor and runs \`vendor/bin/agent-loop init install-assets --agent=claude\` and \`--agent=codex\` (no hand edits)."
             echo
             echo '```'
-            grep -E 'stale|current|=>|install|update' projection.log | head -60
+            grep -E 'stale|current|=>|install|update' projection.log | head -60 || true
             echo '```'
             echo
             echo '```'
-            grep -E 'DRY-RUN\] sync (skills|subagents): (install|update|remove)' assets.log | head -60
+            grep -E 'DRY-RUN\] sync (skills|subagents): (install|update|remove)' assets.log | head -60 || true
             echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Run agent-ui's PHPStan and tests with the candidate
+        working-directory: ui
+        shell: bash
+        run: |
+          set -uo pipefail
+          failed=()
+          composer phpstan -- --no-progress --error-format=raw > phpstan.log 2>&1 || failed+=(phpstan)
+          vendor/bin/phpunit --colors=never --exclude-filter ManagedSkillProjectionTest > phpunit.log 2>&1 || failed+=(phpunit)
+          if [ "${#failed[@]}" -eq 0 ]; then
+            echo "agent-ui's PHPStan and tests pass with this candidate." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "::warning title=agent-ui breaks with this candidate::Failed: ${failed[*]}. Ship this change in a minor release and adapt agent-ui to it (docs/compatibility.md)."
+          {
+            echo "### agent-ui breaks with this candidate"
+            echo
+            echo "Ship this change in a minor release, not in a patch release, and adapt agent-ui to it (\`docs/compatibility.md\`)."
+            for check in "${failed[@]}"; do
+              echo
+              echo "#### $check"
+              echo
+              echo '```'
+              # PHPStan's error lines, or PHPUnit's test names with their message, then its totals. The end of the
+              # log if it has none. awk reads the whole log: closing the pipe early would fail this step.
+              awk '
+                /^Tests: / { totals = $0 }
+                /^[^ ]+\.php:[0-9]+:/ { keep = 1 }
+                /^[0-9]+\) / { keep = 2 }
+                keep > 0 { keep--; if (++lines <= 100) print substr($0, 1, 300) }
+                END { if (lines == 0) exit 1; if (totals != "") print totals }
+              ' "$check.log" || tail -n 40 "$check.log" | cut -c1-300
+              echo '```'
+            done
           } >> "$GITHUB_STEP_SUMMARY"

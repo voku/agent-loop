@@ -8,48 +8,44 @@ location.
 It is deliberately narrower than "every public class is stable" and stronger
 than "0.x means nothing is supported".
 
-## Consumer-facing compatibility rule
+## What 1.0 promises
 
-A supported consumer may rely on the documented typed application APIs and
-machine-readable schemas listed here. Breaking one of those surfaces requires an
-explicit release note and, where persisted durable state is affected, an
-owner-controlled migration/read/refusal path.
+A consumer may rely on these surfaces:
 
-Concrete CLI command classes, filesystem stores, private artifact filenames,
-`ProjectLayout` paths below owner mount roots, repository tools, dogfood helpers,
-and orchestration internals are not compatibility contracts merely because PHP
-can autoload or call them.
+- the documented commands, their documented machine-readable JSON output and
+  their exit codes;
+- the documented settings in `.agent-loop/init.json`;
+- the durable state in the table below: a newer version reads it, migrates it or
+  refuses it with an explicit error.
 
-Sibling packages must consume typed owner APIs or explicitly documented
-machine-readable boundaries. Human CLI prose is never a sibling-package API.
+Breaking one of them requires an explicit release note and, where persisted
+durable state is affected, an owner-controlled migration/read/refusal path.
 
-## Stable-candidate application APIs
+Human CLI prose is never a sibling-package API. Private artifact filenames,
+`ProjectLayout` paths below owner mount roots, repository tools, dogfood helpers
+and orchestration internals are not part of the promise either.
 
-The following `agent-loop` surfaces are stable candidates for the 1.0 contract:
+## PHP classes are internal
 
-- `voku\AgentLoop\Execution\ExecutionGateway` and the immutable/versioned
-  execution DTOs it intentionally accepts and returns;
-- `voku\AgentLoop\Workflow\WorkflowPromptService` and
-  `WorkflowPromptEnvelope`;
-- `voku\AgentLoop\Workflow\Transparency\WorkflowTransparencyService` and its
-  read-only task projections;
-- `voku\AgentLoop\Workflow\WorkflowHumanDecisionService` and its typed current
-  decision projection;
-- `voku\AgentLoop\Workflow\WorkflowPresentationLanguage` (the requested
-  language, its source and the rendered language) and
-  `voku\AgentLoop\Presentation\MessageCatalog` (the translation base hosts may
-  reuse with their own catalogs; see [translations](translations.md));
-- documented repository setup/task-health service projections intended for
-  embedding hosts;
-- documented machine-readable CLI schemas and status/exit semantics where the
-  command explicitly declares itself host-facing.
+No PHP class or method of `agent-loop` is part of the 1.0 promise, even when PHP
+can autoload or call it. This covers services, value objects, CLI command
+classes and stores alike.
 
-First-party downstream packages keep their own application contracts. In
-particular, `voku\agent-loop-runner` exposes `RunnerControlService`; Runner does
-not gain authority over Loop merely because its control API is stable.
+Two first-party packages are known to use these internal classes:
+`voku/agent-ui` and the optional `voku/agent-loop-runner`. They change together
+with `agent-loop`:
 
-A public PHP symbol not named by an owner stability document or demonstrated by
-a supported first-party consumer remains internal until deliberately classified.
+- From 1.0 on, both require one minor version of `agent-loop`, for example
+  `~1.0.0`, not `^1.0`.
+- A change that breaks agent-ui's use of a class ships in a minor release, not
+  in a patch release.
+- The [downstream agent-ui workflow](architecture/supported-release-set.md#downstream-check-against-agent-ui)
+  runs agent-ui's checks against a pull request and warns about such a change
+  before the release.
+
+Downstream packages keep their own application contracts. In particular,
+`voku/agent-loop-runner` exposes `RunnerControlService`; Runner does not gain
+authority over Loop merely because its control API is stable.
 
 ## State classes
 
@@ -99,7 +95,7 @@ preserving a durable authority record.
 The compatibility contract is not proven by repository-local unit tests alone.
 The final pre-1.0 line requires both:
 
-1. a clean installed consumer that needs only documented host-facing APIs; and
+1. a clean installed consumer that needs only the documented commands; and
 2. the release-to-release continuation proof tracked by issue #328.
 
 The upgrade proof must create meaningful persisted state with the previous
@@ -118,13 +114,11 @@ At minimum that proof covers:
 - Runner reconciliation once a tagged Runner participates in the supported
   release set.
 
-## Internal surfaces remain removable before 1.0
+## Internal surfaces remain removable
 
-Pre-1.0 cleanup may still delete or reshape undocumented internals. It must not
-hide first-party coupling behind that freedom. If Runner, UI or another
-first-party consumer needs an internal file/class, either move that consumer to
-an existing owner API or deliberately publish the smallest required typed
-boundary before the 1.0 freeze.
+Cleanup may still delete or reshape internals. Before 1.0 that needs no
+compatibility layer. When agent-ui or Runner uses the changed class, adapt that
+package to the new release; do not keep the old class for it.
 
 Do not add compatibility forwarding classes solely to preserve already-internal
-0.x implementation details.
+implementation details.
