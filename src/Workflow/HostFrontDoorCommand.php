@@ -60,6 +60,9 @@ final readonly class HostFrontDoorCommand
     /** How a planning host turns the committed planning choices into a proposal; JSON keeps this English text. */
     private const string PLANNING_INSTRUCTION = 'Advisory only: classify from the actual changes, never file extension alone. Templates, commands and agent instructions are not automatically pure prose; if uncertain, keep the normal path. Never remove a required reviewer or approved check. prose_review_profile: propose this profile in the approval message for confirmed pure prose. blindspot_policy when_evidence, for any other task: without concrete evidence propose the correctness review alone (--reviewers replaces a configured review.reviewers list, so name its other reviewers too), with evidence add the blind-spot reviewer; a change to what a safeguard enforces keeps both reviews. project_default proposes nothing. Select after approval and before the next enter: workflow execution-profile <task-id> --profile <profile> [--reviewers <id,...>] --by <actor>. Under delegated approval select only prose_review_profile without the developer\'s word. When proposing blind-spot review, put the candidate-specific reason, a concrete question and any already-found finding summary and reference in the Contract goal so reviewers receive it; do not copy the whole history.';
 
+    /** What a planning host does with the checks the project leaves to external CI; JSON keeps this English text. */
+    private const string EXTERNAL_CI_INSTRUCTION = "The project's external CI runs these checks, and a task finishes without waiting for them. Leave them out of --validation and list the focused commands that prove this change. List such a check only when this task must have its result before it finishes; it then blocks like any other validation command.";
+
     private const string DETAILS_HELP = "--details: while a human decision is pending, the text output is the decision brief and each choice's command; --details adds the full decision card and the context. JSON output is the same with and without it.\n";
 
     private string $rootPath;
@@ -367,7 +370,9 @@ final readonly class HostFrontDoorCommand
         $criteriaPrompt = $this->isPlanTemplate($policy) ? AcceptanceCriteriaPrompt::project() : null;
         $planning = null;
         $planningWarning = null;
+        $externalCi = ['checks' => [], 'warnings' => []];
         if ($this->isPlanTemplate($policy)) {
+            $externalCi = (new InitContractSettings($this->rootPath))->committedExternalChecks(GitWorkTree::headCommit($this->rootPath));
             try {
                 $head = GitWorkTree::headCommit($this->rootPath);
                 $choices = (new InitReviewPolicySettings($this->rootPath))->committedPlanningRecommendations($head);
@@ -394,6 +399,9 @@ final readonly class HostFrontDoorCommand
         $warnings = [];
         if ($planningWarning !== null) {
             $warnings[] = ['code' => 'enter.planning_unavailable', 'owner' => 'agent-loop', 'message' => $planningWarning];
+        }
+        foreach ($externalCi['warnings'] as $warning) {
+            $warnings[] = ['code' => 'enter.external_ci_invalid', 'owner' => 'agent-loop', 'message' => substr($warning, strlen('[WARN] '))];
         }
         if ($preparationResult?->searchWarning !== null) {
             $warnings[] = [
@@ -463,6 +471,9 @@ final readonly class HostFrontDoorCommand
         }
         if ($planning !== null) {
             $payload['references']['project_planning'] = $planning;
+        }
+        if ($externalCi['checks'] !== []) {
+            $payload['references']['external_ci'] = ['checks' => $externalCi['checks'], 'instruction' => self::EXTERNAL_CI_INSTRUCTION];
         }
         if ($targetEvidence !== null) {
             $payload['references']['target_evidence'] = $targetEvidence;
@@ -541,6 +552,13 @@ final readonly class HostFrontDoorCommand
                 echo sprintf($catalog->text('Project planning recommendations (advisory; committed at %s):'), $planning['commit']) . "\n";
                 echo '  ' . json_encode($planning['choices'], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
                 echo '  ' . $catalog->text(self::PLANNING_INSTRUCTION) . "\n";
+            }
+            if ($externalCi['checks'] !== []) {
+                echo $catalog->text('Checks the project leaves to external CI:') . "\n";
+                foreach (ContractValidationGuidance::externalCiEntries(['external_ci' => $externalCi['checks']]) as $entry) {
+                    echo '  - ' . TerminalText::line($entry) . "\n";
+                }
+                echo '  ' . $catalog->text(self::EXTERNAL_CI_INSTRUCTION) . "\n";
             }
             if ($discovery !== null) {
                 echo sprintf($catalog->text('Pre-PLAN discovery (agent-map, %s):'), $discovery['status']) . "\n";
@@ -2483,7 +2501,9 @@ final readonly class HostFrontDoorCommand
         }
 
         $baseCommit = GitWorkTree::headCommit($this->rootPath);
-        $declared = (new InitContractSettings($this->rootPath))->committedValidation($baseCommit)['checks'];
+        $settings = new InitContractSettings($this->rootPath);
+        // A check the project leaves to external CI is no default Loop check.
+        $declared = array_diff($settings->committedValidation($baseCommit)['checks'], array_column($settings->committedExternalChecks($baseCommit)['checks'], 'command'));
         if ($declared !== []) {
             return array_values(array_unique([...$validations, ...$declared]));
         }

@@ -24,6 +24,7 @@ use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
+use voku\AgentLoop\Workflow\WorkflowHumanReviewCommand;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 use voku\AgentLoop\Workflow\WorkflowValidationRunner;
@@ -583,6 +584,83 @@ final class RemoteValidationTest extends TestCase
         self::assertFileExists($this->fixture->root . '/second-ran-locally.txt');
     }
 
+    /**
+     * #1974: a Contract that leaves the suite to external CI finishes after its own check and review. No CI provider is
+     * asked and no commit is wanted, although the project also declares remote acceptance for that suite; every result
+     * names the suite as not verified.
+     */
+    public function testATaskFinishesWithoutTheCheckItLeavesToExternalCi(): void
+    {
+        $external = ['composer ci' => '.github/workflows/ci.yml'];
+        $base = $this->enterOptedIn([], self::coverage('composer ci'), externalCi: $external);
+        $this->assertVerifiesLocally($base);
+        $root = $this->fixture->root;
+        $label = 'Left to external CI, not verified by agent-loop';
+
+        $payloads = [];
+        $arguments = ['finish', 'VER-1'];
+        for ($step = 0; $step < 6; ++$step) {
+            $payload = $this->finish($arguments);
+            $payloads[] = $payload;
+            if (($payload['complete'] ?? false) === true) {
+                break;
+            }
+            $arguments = match (true) {
+                str_contains($payload['next_action'], '--reviewed-report-sha256') => ['finish', 'VER-1', '--reviewed-report-sha256', $payload['review_presentation']['review_sha256'], '--by', 'agent'],
+                str_contains($payload['next_action'], '--learning') => ['finish', 'VER-1', '--learning', 'no_durable_learning', '--by', 'agent', '--learning-reason', 'nothing new'],
+                default => ['finish', 'VER-1'],
+            };
+        }
+
+        $closing = $payloads[array_key_last($payloads)];
+        self::assertTrue($closing['complete'] ?? null, json_encode($closing, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT));
+        $check = [['command' => 'composer ci', 'ci_file' => '.github/workflows/ci.yml', 'verified_by_loop' => false]];
+        $summary = $closing['review_presentation']['summary'];
+        self::assertSame($check, $summary['external_ci']);
+        self::assertSame(1, $summary['validation']['declared'], 'The external check is not counted.');
+        self::assertSame(1, $summary['validation']['passed']);
+        self::assertStringContainsString($label . ': composer ci', implode("\n", $summary['lines']));
+
+        $report = new WorkflowReportCommand($root);
+        $data = $report->buildReport('VER-1');
+        self::assertSame($check, $data['external_ci']);
+        self::assertSame([$this->command], array_column($data['validation'], 'command'));
+        foreach (['text', 'html'] as $format) {
+            ob_start();
+            self::assertSame(0, $report->run(['VER-1', '--format', $format]));
+            self::assertStringContainsString($label . ': composer ci (.github/workflows/ci.yml)', (string) ob_get_clean());
+        }
+        self::assertStringContainsString($label . ': composer ci (.github/workflows/ci.yml)', (new WorkflowHumanReviewCommand($root))->render('VER-1'));
+    }
+
+    /**
+     * `finish` as a host runs it, with a `gh` on PATH that would leave a marker.
+     *
+     * @param list<string> $arguments
+     * @return array<string, mixed>
+     */
+    private function finish(array $arguments): array
+    {
+        $root = $this->fixture->root;
+        $bin = $root . '-gh';
+        @mkdir($bin);
+        file_put_contents($bin . '/gh', "#!/bin/sh\ntouch " . escapeshellarg($bin . '/called') . "\nexit 1\n");
+        chmod($bin . '/gh', 0o755);
+        try {
+            $process = proc_open([PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', ...$arguments, '--format=json'], [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, $root, ['PATH' => $bin . ':' . getenv('PATH')] + getenv());
+            self::assertIsResource($process);
+            $output = (string) stream_get_contents($pipes[1]);
+            proc_close($process);
+            self::assertFileDoesNotExist($bin . '/called', 'finish asks no CI provider');
+        } finally {
+            exec('rm -rf ' . escapeshellarg($bin));
+        }
+        $payload = json_decode($output, true);
+        self::assertIsArray($payload, $output);
+
+        return $payload;
+    }
+
     private function assertVerifiesLocally(string $base): void
     {
         ExecutionVerifyCandidateValidationTest::reachPolicyVerify($this->fixture, $base, self::VALID);
@@ -622,10 +700,11 @@ final class RemoteValidationTest extends TestCase
      * @param list<string> $extraScope
      * @param array<string, mixed>|null $coverage
      * @param list<string>|null $acceptance
+     * @param array<string, string> $externalCi
      */
-    private function enterOptedIn(array $extraScope = [], ?array $coverage = null, bool $preReview = true, ?array $acceptance = null): string
+    private function enterOptedIn(array $extraScope = [], ?array $coverage = null, bool $preReview = true, ?array $acceptance = null, array $externalCi = []): string
     {
-        [$exits, $output, $base] = $this->tryEnterOptedIn($extraScope, $coverage, $preReview, $acceptance);
+        [$exits, $output, $base] = $this->tryEnterOptedIn($extraScope, $coverage, $preReview, $acceptance, $externalCi);
         self::assertSame([0, 0, 0, 0], $exits, $output);
 
         return $base;
@@ -639,16 +718,17 @@ final class RemoteValidationTest extends TestCase
      * @param list<string> $extraScope
      * @param array<string, mixed>|null $coverage
      * @param list<string>|null $acceptance the acceptance commands; `$this->command` alone by default
+     * @param array<string, string> $externalCi `contract.validation.external_ci`; not declared when empty
      * @return array{list<int>, string, string}
      */
-    private function tryEnterOptedIn(array $extraScope = [], ?array $coverage = null, bool $preReview = true, ?array $acceptance = null): array
+    private function tryEnterOptedIn(array $extraScope = [], ?array $coverage = null, bool $preReview = true, ?array $acceptance = null, array $externalCi = []): array
     {
         $root = $this->fixture->root;
         mkdir($root . '/.github/workflows', 0o775, true);
         mkdir($root . '/.agent-loop/learning', 0o775, true);
         mkdir($root . '/src', 0o775, true);
         file_put_contents($root . '/.github/workflows/ci.yml', self::WORKFLOW);
-        file_put_contents($root . '/.agent-loop/init.json', json_encode(['contract' => ['validation' => ['remote_acceptance' => $coverage ?? self::coverage($this->command)]]], JSON_THROW_ON_ERROR) . "\n");
+        file_put_contents($root . '/.agent-loop/init.json', json_encode(['contract' => ['validation' => ['remote_acceptance' => $coverage ?? self::coverage($this->command)] + ($externalCi === [] ? [] : ['external_ci' => $externalCi])]], JSON_THROW_ON_ERROR) . "\n");
         file_put_contents($root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
         file_put_contents($root . '/.gitignore', "/.agent-loop/\n/vendor/\n");
         $this->fixture->git($root, 'init', '-q');

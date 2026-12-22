@@ -141,6 +141,8 @@ final readonly class WorkflowReportCommand
             };
         }
 
+        $external = $contract === null ? [] : (new ContractValidationGuidance($this->rootPath))->leftToExternalCi($contract);
+
         return [
             'schema_version' => '2.0',
             'task_id' => $taskId,
@@ -162,7 +164,7 @@ final readonly class WorkflowReportCommand
             'review' => $this->reviewReport($taskId),
             'learning' => $this->learningReport($taskId),
             'accepted_risk' => $this->acceptedRiskReport($taskId),
-        ];
+        ] + ($external === [] ? [] : ['external_ci' => $external]);
     }
 
     /** @return list<Session> */
@@ -583,6 +585,10 @@ final readonly class WorkflowReportCommand
                     : sprintf($catalog->text(' (exit %s, executed %s)'), $validation['exit_code'], $validation['executed_at']);
             }
             echo "\n";
+        }
+
+        foreach (ContractValidationGuidance::externalCiEntries($report) as $entry) {
+            echo '  - ' . $catalog->text(ContractValidationGuidance::EXTERNAL_CI_LABEL) . ': ' . TerminalText::line($entry) . "\n";
         }
 
         if ($report['remote_verification'] === null) {

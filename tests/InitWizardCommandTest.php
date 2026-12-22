@@ -1134,7 +1134,10 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame(['contract' => ['validation' => $patch]], $result['changes'][1]['apply']['fragment']);
         self::assertSame($bytes, file_get_contents($this->root . '/.agent-loop/init.json'));
         self::assertSame('not_authorized', $result['execution']);
-        foreach (['bad', '[]', '{"unknown":[]}', '{"prepare":["bad\ncommand"]}', '{"pre_review":[]}', '{"remote_acceptance":{}}'] as $invalid) {
+        $external = $wizard->inspect([$validation => '{"external_ci":{"npm test":".github/workflows/test.yml"}}'])['changes'][0];
+        self::assertSame(['contract' => ['validation' => ['external_ci' => ['npm test' => '.github/workflows/test.yml']]]], $external['apply']['fragment']);
+        self::assertSame('manual_review', $external['apply']['status']);
+        foreach (['{"external_ci":{}}', '{"external_ci":{"npm test":""}}', 'bad', '[]', '{"unknown":[]}', '{"prepare":["bad\ncommand"]}', '{"pre_review":[]}', '{"remote_acceptance":{}}'] as $invalid) {
             try {
                 $wizard->inspect([$validation => $invalid]);
                 self::fail('Accepted ' . $invalid);
@@ -1142,6 +1145,31 @@ final class InitWizardCommandTest extends TestCase
                 self::assertNotSame('', $exception->getMessage());
             }
         }
+    }
+
+    /** #1974: the handoff is recommended only for a CI file HEAD tracks, and no command is guessed from it. */
+    public function testTheValidationQuestionNamesTheTrackedCiFiles(): void
+    {
+        $this->writePhpProject();
+        $question = fn (): array => array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id')['contract.validation'];
+        $none = 'External CI: no tracked GitHub or GitLab CI file found, so no handoff is recommended. Keep the full suite in checks.';
+        mkdir($this->root . '/.github/workflows', 0o775, true);
+        file_put_contents($this->root . '/.github/workflows/ci.yml', "jobs:\n  tests:\n    steps:\n      - run: composer secret-suite\n");
+        self::assertSame(['files' => [], 'advice' => $none], $question()['external_ci']);
+
+        $this->git('init', '-q');
+        $this->git('add', 'composer.json');
+        $this->git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'init');
+        self::assertSame(['files' => [], 'advice' => $none], $question()['external_ci'], 'An untracked CI file is no evidence.');
+
+        file_put_contents($this->root . '/.gitlab-ci.yml', "test:\n  script: make\n");
+        $this->git('add', '-A');
+        $this->git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'ci');
+        $found = $question();
+        self::assertSame(['.github/workflows/ci.yml', '.gitlab-ci.yml'], $found['external_ci']['files']);
+        self::assertStringContainsString('this project tracks .github/workflows/ci.yml, .gitlab-ci.yml. Recommended: focused checks in Loop', $found['external_ci']['advice']);
+        self::assertStringNotContainsString('secret-suite', json_encode($found, JSON_THROW_ON_ERROR));
+        self::assertSame('{}', $found['default'], 'The advice changes nothing by itself.');
     }
 
     public function testPolicyChoicesPinDefaultsAndRespectStoredModes(): void

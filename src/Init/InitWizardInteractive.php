@@ -149,6 +149,9 @@ final readonly class InitWizardInteractive
                 $text .= '  ' . sprintf($this->t('preset %s review stages:'), $profile) . ' ' . implode(', ', $stages) . "\n";
             }
         }
+        if (isset($question['external_ci'])) {
+            $text .= '  ' . $this->prompt($question['external_ci']['advice']) . "\n";
+        }
         if (isset($question['agent_prompt'])) {
             $text .= '  ' . $this->t('Ask your coding agent:') . ' ' . $this->catalog->text($question['agent_prompt']) . "\n";
         }

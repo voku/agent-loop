@@ -493,6 +493,7 @@ final readonly class WorkflowDecisionBrief
         if (is_string($subject['remote_acceptance_error'] ?? null)) {
             $warnings[] = $this->t('Remote acceptance: ') . $subject['remote_acceptance_error'];
         }
+        $this->entry($section, $this->t(ContractValidationGuidance::EXTERNAL_CI_LABEL), ContractValidationGuidance::externalCiEntries($subject), true);
 
         $base = $subject['base_commit'] ?? null;
         $head = $subject['head_commit'] ?? null;

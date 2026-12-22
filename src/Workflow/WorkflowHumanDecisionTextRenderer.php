@@ -195,7 +195,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
             if (is_array($policy) || is_string($policySource)) {
                 $this->appendValidationPolicy($lines, is_array($policy) ? $policy : [], is_string($policySource) ? $policySource : null, $catalog);
             }
-            array_push($lines, ...self::remoteAcceptanceLines($card->subject, $catalog));
+            array_push($lines, ...self::remoteAcceptanceLines($card->subject, $catalog), ...self::externalCiLines($card->subject, $catalog));
             $workspace = $card->subject['workspace'] ?? null;
             $workspaceError = $card->subject['workspace_error'] ?? null;
             $this->appendWorkspace($lines, is_array($workspace) ? $workspace : null, is_string($workspaceError) ? $workspaceError : null, $catalog);
@@ -469,6 +469,22 @@ final readonly class WorkflowHumanDecisionTextRenderer
         }
 
         return $lines;
+    }
+
+    /**
+     * The checks the Contract leaves to external CI (#1974), which approving it accepts.
+     *
+     * @param array<array-key, mixed> $subject
+     * @return list<string>
+     */
+    public static function externalCiLines(array $subject, MessageCatalog $catalog): array
+    {
+        $entries = ContractValidationGuidance::externalCiEntries($subject);
+
+        return $entries === [] ? [] : [
+            $catalog->text(ContractValidationGuidance::EXTERNAL_CI_LABEL) . ':',
+            ...array_map(static fn (string $entry): string => '  - ' . InitConfigLoader::oneLine($entry), $entries),
+        ];
     }
 
     /**

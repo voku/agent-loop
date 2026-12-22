@@ -152,7 +152,8 @@ final readonly class HumanReviewHtmlRenderer
             : [];
 
         $findingHtml = $this->findings($findings);
-        $validationHtml = $this->validations($validation);
+        $validationHtml = $this->validations($validation)
+            . implode('', array_map(fn (string $entry): string => '<p class="meta" data-external-ci>' . self::escape($this->t(ContractValidationGuidance::EXTERNAL_CI_LABEL) . ': ' . $entry) . '</p>', ContractValidationGuidance::externalCiEntries($report)));
         $fileHtml = $this->changedFiles($changedFiles, $outsideScope, $diff->untrackedFiles);
         $contractHtml = $this->contract($acceptanceCriteria, $behaviorAnchors, $contractScope, $nonGoals);
         $uncertaintyHtml = $this->uncertainty($reviewStatus, $diff);

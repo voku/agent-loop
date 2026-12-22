@@ -926,6 +926,11 @@ holds the same candidate (#1724). The session's validation note names the run
 and the human. An attestation whose content no longer matches its digest is not
 reused.
 
+A check the project leaves to external CI (`contract.validation.external_ci`,
+#1974) is not part of this: a Contract that does not list it finishes without
+it, and every result says that agent-loop did not verify it. See
+[External CI](../reference/project-aware-init.md#external-ci).
+
 ### Remote acceptance
 
 A project can run its acceptance suite once, in its trusted CI on the exact
@@ -1084,6 +1089,9 @@ it. The summary carries:
   `failed` and
   `not_run` commands by name. A command
   without a result for this Contract revision is `not_run`, never passed.
+- `external_ci`: only when the Contract leaves declared checks to external CI,
+  each with its command, its CI file and `verified_by_loop: false`. `validation`
+  does not count them.
 - `changed_files`: how many files changed against the Contract base, and which
   of them lie outside the Contract scope.
 - `lines`: the same as a text block in `language`, at most `width` terminal

@@ -49,6 +49,11 @@ use voku\AgentLoop\Workflow\FocusedTestPathPattern;
  * (`committedRemoteAcceptance()`), so the Contract approval is the authority for that coverage; verify then takes
  * a trusted CI run of the exact candidate instead of running the acceptance list locally.
  *
+ * `validation.external_ci` names the checks the project leaves to its external CI (#1974): each command with the CI
+ * configuration file that runs it. A Contract that does not list such a command finishes without it. Loop does not
+ * run it, wait for it or ask CI about it; the approval card and the finish result say that Loop did not verify it
+ * (`committedExternalChecks()`).
+ *
  * `workspace` (`shared` by default, or `isolated`) chooses where a Run works (#1724): `isolated` makes `enter` create one
  * registered worktree for the Run at the Contract base, outside the owner checkout, and prepare it with
  * `validation.prepare`. The execution plan freezes it from the file as committed at the base commit
@@ -297,8 +302,71 @@ final readonly class InitContractSettings
         }
     }
 
+    /**
+     * The checks `contract.validation.external_ci` leaves to the project's external CI (#1974), as committed at $commit:
+     * each command with the CI configuration file that runs it. The file must be tracked there, so the result never
+     * names a CI that does not exist; an entry that is not usable is dropped with a warning. A file whose JSON,
+     * `contract` or `contract.validation` cannot be read declares nothing here; committedValidation() reports it.
+     *
+     * @return array{checks: list<array{command: string, ci_file: string}>, warnings: list<string>}
+     */
+    public function committedExternalChecks(?string $commit): array
+    {
+        $commit = $commit === null ? null : (GitWorkTree::resolveCommit($this->rootPath, $commit) ?? $commit);
+        $content = $commit === null ? null : GitWorkTree::fileAt($this->rootPath, $commit, ProjectLayout::CONFIG_RELATIVE);
+        $shape = $content === null ? null : json_decode($content);
+        $contract = $shape instanceof stdClass ? $shape->contract ?? null : null;
+        $validation = $contract instanceof stdClass ? $contract->validation ?? null : null;
+        if ($commit === null || !$validation instanceof stdClass || !property_exists($validation, 'external_ci')) {
+            return ['checks' => [], 'warnings' => []];
+        }
+        try {
+            $declared = self::externalCi($validation);
+        } catch (InvalidArgumentException $invalid) {
+            return ['checks' => [], 'warnings' => ['[WARN] init config: ' . $invalid->getMessage() . '; no check counts as left to external CI']];
+        }
+        $checks = [];
+        $warnings = [];
+        foreach ($declared as $check) {
+            if (GitWorkTree::fileAt($this->rootPath, $commit, $check['ci_file']) === null) {
+                $warnings[] = '[WARN] init config: contract.validation.external_ci names ' . InitConfigLoader::untrustedValue($check['ci_file'])
+                    . ' for ' . InitConfigLoader::untrustedValue($check['command']) . ', which is not a tracked file; that check does not count as left to external CI';
+
+                continue;
+            }
+            $checks[] = $check;
+        }
+
+        return ['checks' => $checks, 'warnings' => $warnings];
+    }
+
+    /**
+     * @return non-empty-list<array{command: string, ci_file: string}> the CI file is relative to the project root
+     *
+     * @throws InvalidArgumentException when `external_ci` is not an object that maps commands to files
+     */
+    private static function externalCi(stdClass $validation): array
+    {
+        $checks = [];
+        foreach ($validation->external_ci instanceof stdClass ? get_object_vars($validation->external_ci) : [] as $name => $file) {
+            $command = trim(sprintf('%s', $name));
+            $file = is_string($file) ? trim($file) : '';
+            if (
+                $command === '' || $file === '' || preg_match('/[\x00-\x1F\x7F]/', $command . $file) === 1
+                || str_starts_with($file, '/') || in_array('..', explode('/', $file), true)
+            ) {
+                $checks = [];
+
+                break;
+            }
+            $checks[] = ['command' => $command, 'ci_file' => $file];
+        }
+
+        return $checks !== [] ? $checks : throw new InvalidArgumentException('contract.validation.external_ci must be an object that maps each check to the CI file in this project that runs it, such as {"composer ci": ".github/workflows/ci.yml"}');
+    }
+
     /** The keys contract.validation accepts; any other key is diagnosed. */
-    public const array VALIDATION_KEYS = ['prepare', 'checks', 'pre_review', 'remote_acceptance'];
+    public const array VALIDATION_KEYS = ['prepare', 'checks', 'pre_review', 'remote_acceptance', 'external_ci'];
 
     public const string WORKSPACE_SHARED = 'shared';
     public const string WORKSPACE_ISOLATED = 'isolated';
@@ -321,6 +389,11 @@ final readonly class InitContractSettings
             }
             if ($key === 'remote_acceptance') {
                 $patch[$key] = ExecutionPlan::remoteAcceptance(json_decode(json_encode($value, JSON_THROW_ON_ERROR), true), null);
+
+                continue;
+            }
+            if ($key === 'external_ci') {
+                $patch[$key] = array_column(self::externalCi($shape), 'ci_file', 'command');
 
                 continue;
             }

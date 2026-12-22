@@ -42,6 +42,7 @@ A developer may keep their own presentation settings for one project in `.agent-
 | `contract.validation.checks` | `InitContractSettings` | `[]` | `wizard` | Same as `contract.validation.prepare`. |
 | `contract.validation.pre_review` | `InitContractSettings` | none | `wizard` | Question `contract.validation`. Commands that run before review; `init recommend` never proposes them (#1518). |
 | `contract.validation.remote_acceptance` | `InitContractSettings` | none | `wizard` | Question `contract.validation`. Which trusted CI workflow, events, jobs and steps run each acceptance command (#1724). It decides which evidence replaces local verify, so write it after reading the workflow; the Contract approval card shows it. |
+| `contract.validation.external_ci` | `InitContractSettings` | none | `wizard` | Question `contract.validation`. Which checks external CI runs without a task waiting for them, each with its CI file (#1974). Loop does not verify them, and the approval card and the finish result say so. |
 | `contract.interview` | `InitContractSettings` | `off` | `wizard` | Question `contract.interview`. `off` or `required`; an unknown value fails closed to `required`. |
 | `contract.interview_context` | `InitContractSettings` | `MEMORY.md`, `AGENTS.md`, `docs/adr`, `docs/decisions` | `wizard` | Question `contract.interview_context`. The Markdown sources searched during interviews. |
 | `contract.workspace` | `InitContractSettings` | `shared` | `wizard` | Question `contract.workspace`. `shared` or `isolated` (#1724); an unknown value keeps the Run in the owner checkout and is shown on the approval card. |
@@ -93,6 +94,7 @@ These limits stay as they are; they protect a workflow invariant rather than exp
 - An unreadable `contract.workspace` keeps the Run in the owner checkout (`workspace_error` on the approval card); it never creates a worktree nobody approved.
 - An absent, uncommitted, unreadable or unknown `contract.approval` is `human`; only the exact string `delegated`, committed at the Contract base commit and at HEAD, lets the agent approve.
 - An invalid `contract.validation.remote_acceptance` refuses the plan (`REMOTE_ACCEPTANCE_CONFIG`). A valid one whose `covers` keys differ from the Contract's acceptance list is not used for that Contract: verify runs the complete list locally, as without a declaration, and the approval card says so (`remote_acceptance_error`).
+- An invalid `contract.validation.external_ci`, or an entry whose CI file is not tracked at the Contract base, is a warning in `enter`, `workflow plan` and on the approval card. That check does not count as left to external CI.
 
 The audit found no hard-coded default with a concrete, reported project need for a new setting. A candidate needs that evidence before it is added.
 
