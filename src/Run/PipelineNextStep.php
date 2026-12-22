@@ -14,26 +14,23 @@ final class PipelineNextStep
     private const string RECOVERED = 'recovered execution pipeline: ';
 
     /**
-     * @param mixed $reason the detail of the execution_review gate
+     * @param string $reason the detail of the execution_review gate
      * @return list<string>
      */
-    public static function arguments(string $taskId, mixed $reason): array
+    public static function arguments(string $taskId, string $reason): array
     {
         return self::stageIsNext($reason)
             ? ['pipeline', 'stage', $taskId]
             : ['pipeline', 'status', $taskId, '--format=json'];
     }
 
-    public static function action(string $taskId, mixed $reason): string
+    public static function action(string $taskId, string $reason): string
     {
         return implode(' ', ['agent-loop', ...self::arguments($taskId, $reason)]);
     }
 
-    private static function stageIsNext(mixed $reason): bool
+    private static function stageIsNext(string $reason): bool
     {
-        if (!is_string($reason)) {
-            return false;
-        }
         if (str_starts_with($reason, self::RECOVERED)) {
             $reason = substr($reason, strlen(self::RECOVERED));
         }
