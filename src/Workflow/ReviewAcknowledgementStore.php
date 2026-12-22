@@ -49,7 +49,7 @@ final readonly class ReviewAcknowledgementStore
         TaskValidity::assertStillWanted($this->rootPath, $contract, 'Review acknowledgement');
 
         $path = $this->path($run->taskId);
-        $existing = $this->load($run->taskId);
+        $existing = $this->load($path, $run->taskId);
         if ($existing !== null) {
             // A legacy reserved pseudo-actor has no acknowledgement authority.
             // Archive it even when the evidence boundary is unchanged, then let
@@ -96,7 +96,13 @@ final readonly class ReviewAcknowledgementStore
 
     public function find(string $taskId): ?ReviewAcknowledgement
     {
-        $acknowledgement = $this->load($taskId);
+        return $this->findAt($this->path($taskId), $taskId);
+    }
+
+    /** The acknowledgement of a current or an archived Run, with the same checks. */
+    public function findAt(string $path, string $taskId): ?ReviewAcknowledgement
+    {
+        $acknowledgement = $this->load($path, $taskId);
         if ($acknowledgement !== null && str_starts_with($acknowledgement->acknowledgedBy, 'standing:')) {
             return null;
         }
@@ -104,9 +110,8 @@ final readonly class ReviewAcknowledgementStore
         return $acknowledgement;
     }
 
-    private function load(string $taskId): ?ReviewAcknowledgement
+    private function load(string $path, string $taskId): ?ReviewAcknowledgement
     {
-        $path = $this->path($taskId);
         if (!is_file($path)) {
             return null;
         }

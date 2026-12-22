@@ -1,7 +1,18 @@
 name: Installed agent-edit refactor lifecycle
 
 on:
+  # Only changes that can affect a refactoring, and every release (its .release marker).
   pull_request:
+    paths:
+      - 'composer.json'
+      - 'composer.lock'
+      - 'bin/**'
+      - 'src/Edit/**'
+      - 'src/Map/**'
+      - '.release/**'
+      - 'tools/installed-edit-lifecycle.sh'
+      - '.github/workflows/installed-edit-lifecycle.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read

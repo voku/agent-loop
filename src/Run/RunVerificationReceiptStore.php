@@ -137,7 +137,12 @@ final class RunVerificationReceiptStore
 
     public function find(string $taskId): ?RunVerificationReceipt
     {
-        $path = $this->path($taskId);
+        return $this->findAt($this->path($taskId), $taskId);
+    }
+
+    /** The receipt of a current or an archived Run, with the same checks. */
+    public function findAt(string $path, string $taskId): ?RunVerificationReceipt
+    {
         if (!is_file($path)) {
             return null;
         }

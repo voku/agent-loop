@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use RuntimeException;
 use Throwable;
 use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLoop\Execution\AttentionResolutionStore;
 use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Workflow\Explanation\DecisionExplanationStore;
@@ -61,7 +65,7 @@ final readonly class DecisionHistory
                 'explanation_digest' => $digest,
                 'explanation' => $basis?->toArray(),
                 'human_read' => 'unknown',
-                'execution' => $contract === $current ? $this->execution($contract) : null,
+                'execution' => $this->execution($contract, $contract === $current),
             ];
             $previous = $contract;
         }
@@ -69,24 +73,36 @@ final readonly class DecisionHistory
         return $rows;
     }
 
-    /** @return array<string, mixed>|null */
-    private function execution(TaskContract $contract): ?array
+    /**
+     * The retained evidence of the Run that worked for the revision.
+     *
+     * @return array<string, mixed>|null null when no Run is recorded for it
+     */
+    private function execution(TaskContract $contract, bool $isCurrent): ?array
     {
         try {
-            $run = (new GovernedRunStore($this->rootPath))->findForContract($contract);
+            $runs = new GovernedRunStore($this->rootPath);
+            $run = $isCurrent ? $runs->findForContract($contract) : $runs->findForRevision($contract->taskId, $contract->revision);
             if ($run === null) {
                 return null;
             }
-            $receipt = (new RunVerificationReceiptStore($this->rootPath))->find($contract->taskId);
-            $review = (new ReviewAcknowledgementStore($this->rootPath))->find($contract->taskId);
-            if ($receipt?->runId !== $run->runId || $receipt->contractRevision !== $contract->revision) {
+            $receipt = (new RunVerificationReceiptStore($this->rootPath))->findAt($this->runPath($run, 'verification.json'), $run->taskId);
+            $review = (new ReviewAcknowledgementStore($this->rootPath))->findAt($this->runPath($run, 'review-acknowledgement.json'), $run->taskId);
+            if ($receipt?->runId !== $run->runId || $receipt->contractRevision !== $run->contractRevision) {
                 $receipt = null;
             }
 
-            $state = (new ExecutionStateStore($this->rootPath))->find($contract->taskId);
+            $state = (new ExecutionStateStore($this->rootPath))->findAt($this->runPath($run, 'execution-state.json'), $run->taskId);
+            // Plan and state are written together, so a plan alone means that the state was lost, not that nothing ran.
+            // A Run that continued under a carried revision keeps its state bound to the revision its plan was made for.
+            if ($state === null
+                ? file_exists($this->runPath($run, 'execution-plan.json'))
+                : $state->runId !== $run->runId || $state->contractRevision !== $run->executionAnchorRevision()) {
+                return ['status' => 'unavailable'];
+            }
             $stages = [];
             $candidate = null;
-            if ($state?->runId === $run->runId && $state->contractRevision === $contract->revision) {
+            if ($state !== null) {
                 $candidate = $state->candidateRevision;
                 foreach ($state->history as $accepted) {
                     $result = $accepted->result;
@@ -99,7 +115,7 @@ final readonly class DecisionHistory
                 }
             }
             $learning = (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId);
-            if ($learning?->contractRevision !== $contract->revision || $learning->implementationSnapshot !== $receipt?->implementationSnapshot) {
+            if ($learning?->contractRevision !== $run->contractRevision || $learning->implementationSnapshot !== $receipt?->implementationSnapshot) {
                 $learning = null;
             }
 
@@ -107,17 +123,58 @@ final readonly class DecisionHistory
                 'candidate' => $candidate,
                 'stages' => $stages,
                 'changes_requested' => count(array_keys(array_column($stages, 'outcome'), 'changes_required', true)),
+                'attention_resolutions' => $this->attentionResolutions($run),
                 'learning' => $learning?->decision->value,
                 'future_effect' => 'unknown',
                 'run' => $run->runId,
                 'recorded_verdict' => $receipt?->verdict,
                 'snapshot' => $receipt?->implementationSnapshot,
-                'review' => $review?->runId === $run->runId && $review->contractRevision === $contract->revision
+                'review' => $review?->runId === $run->runId && $review->contractRevision === $run->contractRevision
                     && $review->implementationSnapshot === $receipt?->implementationSnapshot ? $review->reportSha256 : null,
             ];
         } catch (Throwable) {
             return ['status' => 'unavailable'];
         }
+    }
+
+    /**
+     * Who resolved a stop of the Run, and when. The response itself stays in the Run's record.
+     *
+     * @return list<array{stage: string, attempt: int, kind: string|null, route: string|null, resolved_by: string, resolved_at: string}>|array{status: 'unavailable'}
+     */
+    private function attentionResolutions(GovernedRun $run): array
+    {
+        try {
+            $rows = [];
+            foreach ((new AttentionResolutionStore($this->rootPath))->listIn($this->runPath($run, 'attention-resolutions'), $run->taskId) as $resolution) {
+                if ($resolution->runId !== $run->runId) {
+                    continue;
+                }
+                $rows[] = [
+                    'stage' => $resolution->stageId,
+                    'attempt' => $resolution->attempt,
+                    'kind' => $resolution->attentionKind?->value,
+                    'route' => $resolution->route,
+                    'resolved_by' => $resolution->actor,
+                    'resolved_at' => $resolution->resolvedAt,
+                ];
+            }
+
+            return $rows;
+        } catch (Throwable) {
+            return ['status' => 'unavailable'];
+        }
+    }
+
+    /** A record beside the Run's run.json, which is in the archive once a newer revision has been entered. */
+    private function runPath(GovernedRun $run, string $name): string
+    {
+        $path = dirname($run->path) . '/' . $name;
+        if (file_exists($path) && !(new ProjectLayout($this->rootPath))->isRunPathWithinRunsRoot($path)) {
+            throw new RuntimeException('Run record is outside the runs directory: ' . $path);
+        }
+
+        return $path;
     }
 
     /** @return array<string, array<string, list<string>>>|null */

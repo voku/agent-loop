@@ -4,6 +4,8 @@
 
 - A project can leave checks to its external CI without a task waiting for them (#1974). `contract.validation.external_ci` in `.agent-loop/init.json` maps each check to the CI file that runs it. A Contract that does not list the check finishes after its own validation and reviews. The approval card, the `finish` result, the report and the review page name the check as left to external CI and not verified. `enter` tells the planner which checks these are, and the setup wizard names the project's GitHub or GitLab CI files. A check the Contract lists still blocks, and `remote_acceptance` is unchanged.
 
+## [0.21.70] - 2026-12-22
+
 ### Changed
 
 - The filter bar of the HTML review page stands above the reviewer results (#1868). It also filters them, but stood below them in "Review hotspots".
@@ -13,6 +15,9 @@
 
 - A search on the HTML review page that matches a review stage by its name, summary or observations shows the findings of that stage again (#1868). It kept the stage but hid its findings. If the search also matches findings of the stage, only those are shown. The "Stage findings" heading is hidden when a filter leaves none of its findings visible.
 - The texts around remote acceptance say when it applies (#1974). `pipeline remote-validation` without `--by`, its help and the evidence check name the condition that the declaration covers exactly the plan's acceptance commands. Where only `pull_request` runs count, the host work at `verify` says that the workflow starts only for an open pull request.
+- `workflow history` shows the review rounds of a replaced Contract revision (#1991). It read the Run of the current revision only, so a task whose earlier revision needed several rounds looked as if it had passed the first time. A replaced revision now shows the stages, outcomes and `changes_requested` of its archived Run in text, JSON and HTML, also in the bundle and in the HTML page of `workflow report`. A Run whose stage record is missing or cannot be read shows `unavailable` and does not hide the other revisions. `process-review` still counts the current Run only.
+- `workflow history` shows who resolved an Attention of a Run, and when (#1991). JSON gains `attention_resolutions` in `execution`; the bundle, which names no actor, leaves it out.
+- `workflow history` shows the stages of a Run that continued under a carried approval (#1991). They were missing, because the Run's state stays bound to the revision its plan was made for.
 
 ## [0.21.69] - 2026-12-21
 
