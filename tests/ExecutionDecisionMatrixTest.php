@@ -91,7 +91,7 @@ final class ExecutionDecisionMatrixTest extends TestCase
             'stopped_execution_contract' => [RunPolicyEvaluation::KIND_DECISION_REQUIRED, 'revise the approved Contract for ABC-123 to satisfy the execution-contract minimum change; persist the complete revised intent with workflow plan --supersede; explicit approval remains required'],
             'failing_validation' => [RunPolicyEvaluation::KIND_HOST_WORK, 'change the implementation so the declared validation passes: phpunit failed; if the cause was the environment rather than the code (for example a missing tool or a refused root run), fix the environment and repeat finish with --revalidate'],
             'attention' => [RunPolicyEvaluation::KIND_DECISION_REQUIRED, self::RESOLVE],
-            'pipeline' => [RunPolicyEvaluation::KIND_COMMAND, 'agent-loop pipeline status ABC-123 --format=json'],
+            'pipeline' => [RunPolicyEvaluation::KIND_COMMAND, 'agent-loop pipeline stage ABC-123'],
             default => self::fail('Unknown gate ' . $winner),
         };
         self::assertSame($kind, $policy->nextActionKind);

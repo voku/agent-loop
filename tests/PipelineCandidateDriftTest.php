@@ -211,9 +211,10 @@ final class PipelineCandidateDriftTest extends TestCase
             self::assertNotSame([], $acknowledgeChoices);
             // The next action asks for the Learning conclusion in the same call; the card's choice acknowledges alone.
             self::assertStringContainsString(' --learning <no_durable_learning|findings_recorded|follow_up_required> --by <actor> ', $acknowledge['next_action']);
-            $digest = $this->reviewSha256($finishTree);
+            $review = (new \voku\AgentLoop\Workflow\WorkflowReviewReportReader($this->run->root))->read('VER-1');
+            self::assertIsString($review['sha256']);
             foreach ($acknowledgeChoices as $choice) {
-                self::assertSame('agent-loop finish VER-1 --reviewed-report-sha256 ' . $digest . ' --by <actor> --workspace ' . escapeshellarg($finishTree), $choice);
+                self::assertSame('agent-loop finish VER-1 --reviewed-report-sha256 ' . $review['sha256'] . ' --by <actor> --workspace ' . escapeshellarg($finishTree), $choice);
             }
             // The review page the reviewer acknowledges is built from the worktree's reviewed content too.
             $presentation = $acknowledge['review_presentation'] ?? null;
@@ -221,8 +222,6 @@ final class PipelineCandidateDriftTest extends TestCase
             self::assertTrue($presentation['exists']);
             self::assertSame($reviewedSnapshot, $presentation['implementation_snapshot']);
             self::assertNull(\voku\AgentLoop\Workflow\ObservedWorkspace::bound($this->run->root), 'no binding outlives the call');
-            $review = (new \voku\AgentLoop\Workflow\WorkflowReviewReportReader($this->run->root))->read('VER-1');
-            self::assertIsString($review['sha256']);
             self::assertSame($review['sha256'], $presentation['review_sha256']);
             $learning = $this->finishPayload(['--workspace', $finishTree, '--reviewed-report-sha256', $review['sha256'], '--by', 'fixture-reviewer']);
             self::assertStringStartsWith('agent-loop finish VER-1 --learning ', $learning['next_action']);
