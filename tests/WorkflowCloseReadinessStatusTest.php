@@ -1325,7 +1325,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     public function testAMissingExecutionPlanNeverClosesTheRun(): void
     {
         $this->commitFixtureBase();
-        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
+        $session = $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
         unlink($this->root . '/.agent-loop/runs/ABC-123/execution-plan.json');
         unlink($this->root . '/.agent-loop/runs/ABC-123/execution-state.json');
 
@@ -1346,7 +1346,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(1, $exit);
         self::assertSame('agent-loop enter ABC-123', $payload['next_action'] ?? null);
-        self::assertSame(SessionStatus::ACTIVE, (new SessionStore())->findForTask($this->root . '/.agent-loop/sessions', 'ABC-123')?->status);
+        self::assertSame(SessionStatus::ACTIVE, (new SessionStore())->load($this->root . '/.agent-loop/sessions', $session->id)->status);
     }
 
     private function validationConflict(): AttentionRequest
