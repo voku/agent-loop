@@ -4,6 +4,7 @@
 
 - One governed review reads the triage rule once (#1868). The stage prompt, the review skill and the reviewer subagent each repeated it. The stage prompt keeps it, and the review skills hold it in `references/triage.md` for reviews outside a pipeline.
 - The subagents `agent-loop-code-reviewer`, `agent-loop-blindspot-reviewer` and `agent-loop-solution-triager` load their skill instead of restating it (#1868). The blind-spot reviewer and the solution triager had a second result format, and the blind-spot reviewer lacked three of the skill's seams: irreversible external writes, the audit trail and unjustified abstractions. Their result is now the one the skill describes. Run `init install-assets` to update installed copies.
+- Require `voku/agent-recall-compiler` `^0.31.2` and `voku/agent-learning` `^0.27.1` (#1868). They carry the other half of the prompt and skill fixes below: reviewers get the Recall briefing written for reviewers and may read the repository, and the Learning skills leave the validation of a Finding to a human and use the same learning root as agent-loop.
 
 ### Fixed
 
