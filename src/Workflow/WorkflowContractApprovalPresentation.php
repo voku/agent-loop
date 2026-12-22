@@ -145,11 +145,25 @@ final readonly class WorkflowContractApprovalPresentation
     {
         $beforePrompts = $this->operatingPromptSummaries($previous->operatingPrompts);
         $afterPrompts = $this->operatingPromptSummaries($this->contract->operatingPrompts);
+        // One entry per criterion and command, so that a changed order alone is no change.
+        $proofs = static function (TaskContract $contract): array {
+            $entries = [];
+            foreach ($contract->acceptanceObservations as $observation) {
+                foreach ($observation['validations'] as $command) {
+                    $entries[] = $observation['acceptance'] . ' -> ' . $command;
+                }
+            }
+
+            return $entries;
+        };
         $comparisons = [
             'Scope' => [$previous->scope, $this->contract->scope],
             'Validation' => [$previous->validation, $this->contract->validation],
+            // The heading under which the brief lists these commands.
+            'Runs before each review' => [$previous->preReviewValidation, $this->contract->preReviewValidation],
             'Non-goals' => [$previous->nonGoals, $this->contract->nonGoals],
             'Acceptance criteria' => [$previous->acceptanceCriteria, $this->contract->acceptanceCriteria],
+            'Proof of acceptance criteria' => [$proofs($previous), $proofs($this->contract)],
             'Behavior anchors' => [$previous->behaviorAnchors, $this->contract->behaviorAnchors],
             'Tags' => [$previous->tags, $this->contract->tags],
             'Surfaces' => [$previous->surfaces, $this->contract->surfaces],

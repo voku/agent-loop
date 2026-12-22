@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\WorkflowContractApprovalPresentation;
+use voku\AgentLoop\Workflow\WorkflowDecisionBrief;
 use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionTextRenderer;
 
@@ -117,6 +118,81 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
         self::assertSame(['Tags: - fast_path'], $card['why_now']['changes']);
     }
 
+    public function testRevisionThatOnlyChangesTheChecksBeforeEachReviewListsThem(): void
+    {
+        $presentation = new WorkflowContractApprovalPresentation(
+            $this->contract(TaskContract::CANDIDATE, null, null, preReviewValidation: ['composer ci:static', 'composer test:fast']),
+            $this->contract(TaskContract::SUPERSEDED, null, null, preReviewValidation: ['composer install', 'composer ci:static']),
+            'approve',
+        );
+
+        self::assertSame(
+            ['Runs before each review' => ['added' => ['composer test:fast'], 'removed' => ['composer install']]],
+            $presentation->revisionDelta()['lists'] ?? null,
+        );
+        $this->assertEveryViewShowsTheChange($presentation, 'Runs before each review', 'Läuft vor jedem Review', 'composer test:fast', 'composer install');
+    }
+
+    public function testRevisionThatOnlyChangesTheProofOfAnAcceptanceCriterionListsIt(): void
+    {
+        $presentation = new WorkflowContractApprovalPresentation(
+            $this->contract(TaskContract::CANDIDATE, null, null, acceptanceObservations: [['acceptance' => 'It works', 'validations' => ['composer test', 'composer lint']]]),
+            $this->contract(TaskContract::SUPERSEDED, null, null, acceptanceObservations: [['acceptance' => 'It works', 'validations' => ['composer test', 'composer check']]]),
+            'approve',
+        );
+
+        $this->assertEveryViewShowsTheChange(
+            $presentation,
+            'Proof of acceptance criteria',
+            'Nachweis der Abnahmekriterien',
+            'It works -> composer lint',
+            'It works -> composer check',
+        );
+    }
+
+    /** An order alone is no change, neither of the checks nor of the commands that prove one criterion. */
+    public function testRevisionThatOnlyReordersCommandsStillSaysThatNothingChanged(): void
+    {
+        $before = ['composer test', 'composer lint'];
+        $after = ['composer lint', 'composer test'];
+        $presentation = new WorkflowContractApprovalPresentation(
+            $this->contract(TaskContract::CANDIDATE, null, null, preReviewValidation: $after, acceptanceObservations: [['acceptance' => 'It works', 'validations' => $after]]),
+            $this->contract(TaskContract::SUPERSEDED, null, null, preReviewValidation: $before, acceptanceObservations: [['acceptance' => 'It works', 'validations' => $before]]),
+            'approve',
+        );
+        $root = $this->temporaryRoot('agent-loop-no-change');
+
+        $delta = $presentation->revisionDelta();
+        self::assertNotNull($delta);
+        self::assertSame([], $delta['lists']);
+        self::assertTrue($delta['empty']);
+        self::assertSame(['No Contract field changed.'], WorkflowDecisionCardFactory::forRoot($root)->contractApproval($presentation)->toArray()['why_now']['changes']);
+        self::assertStringContainsString(
+            'validation, checks before each review, non-goals, acceptance criteria and their proof,',
+            (new WorkflowHumanDecisionTextRenderer($root))->renderContractApproval($presentation),
+        );
+    }
+
+    /** The card, its brief and the full text output, in English and German. */
+    private function assertEveryViewShowsTheChange(WorkflowContractApprovalPresentation $presentation, string $english, string $german, string $added, string $removed): void
+    {
+        foreach (['en' => $english, 'de' => $german] as $language => $label) {
+            $root = $this->temporaryRoot('agent-loop-delta-' . $language);
+            mkdir($root . '/.agent-loop');
+            file_put_contents($root . '/.agent-loop/init.json', json_encode(['prompting' => ['language' => $language]], JSON_THROW_ON_ERROR));
+
+            $card = WorkflowDecisionCardFactory::forRoot($root)->contractApproval($presentation);
+            self::assertSame([$label . ': + ' . $added, $label . ': - ' . $removed], $card->toArray()['why_now']['changes']);
+
+            $brief = WorkflowDecisionBrief::forCard($card, $card->subject)['markdown'];
+            $text = (new WorkflowHumanDecisionTextRenderer($root))->renderContractApproval($presentation);
+            foreach ([$added, $removed] as $entry) {
+                self::assertStringContainsString($entry, stripslashes(html_entity_decode($brief)));
+            }
+            self::assertStringContainsString("\n  {$label}:\n    + {$added}\n    - {$removed}\n", $text);
+        }
+    }
+
     public function testUnchangedBaseCommitIsNotReportedAsAChange(): void
     {
         $presentation = new WorkflowContractApprovalPresentation(
@@ -176,9 +252,20 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
         self::assertStringContainsString("\nBasis-Commit: keiner erfasst\nWarum jetzt: ", $renderer->renderCard($card, MessageCatalog::forLanguage('de')));
     }
 
-    /** @param list<string> $tags */
-    private function contract(string $status, ?string $approvedBy, ?string $approvedAt, ?string $baseCommit = null, array $tags = []): TaskContract
-    {
+    /**
+     * @param list<string> $tags
+     * @param list<string> $preReviewValidation
+     * @param list<array{acceptance: string, validations: list<string>}> $acceptanceObservations
+     */
+    private function contract(
+        string $status,
+        ?string $approvedBy,
+        ?string $approvedAt,
+        ?string $baseCommit = null,
+        array $tags = [],
+        array $preReviewValidation = [],
+        array $acceptanceObservations = [],
+    ): TaskContract {
         return new TaskContract(
             taskId: 'APPROVAL-BASELINE',
             goal: 'Review the approval baseline.',
@@ -195,6 +282,8 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
             approvedAt: $approvedAt,
             baseCommit: $baseCommit,
             tags: $tags,
+            preReviewValidation: $preReviewValidation,
+            acceptanceObservations: $acceptanceObservations,
         );
     }
 

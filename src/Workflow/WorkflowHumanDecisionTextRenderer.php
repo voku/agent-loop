@@ -644,7 +644,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
         }
 
         if ($delta['empty']) {
-            $lines[] = '  ' . $catalog->text('Goal, base commit, scope, validation, non-goals, acceptance criteria, behavior anchors, tags, surfaces, and operating prompts are unchanged.');
+            $lines[] = '  ' . $catalog->text('Goal, base commit, scope, validation, checks before each review, non-goals, acceptance criteria and their proof, behavior anchors, tags, surfaces, and operating prompts are unchanged.');
         }
     }
 

@@ -13,6 +13,10 @@
 - `setup install-assets` works for a project that switches the package skills or roles off and has none of its own (#1868). It stopped with "No subagents roots configured or found". Now it warns, installs the other kind and removes package copies that are no longer wanted.
 - The Make include has one target for skills, roles and instructions, `install_client_assets` (#1868). `AGENT=codex` limits it to one client. It replaces 16 targets.
 
+### Fixed
+
+- The approval card lists a changed check before each review, and a changed proof of an acceptance criterion. When a new Contract revision changed only one of them, the card said "No Contract field changed".
+
 ## [0.22.1] - 2026-12-22
 
 ### Changed

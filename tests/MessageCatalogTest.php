@@ -111,7 +111,7 @@ final class MessageCatalogTest extends TestCase
         if (preg_match('/\$comparisons = \[(.*?)\n        \];/s', $presentation, $comparisons) !== 1) {
             self::fail('The Contract-delta list comparison moved; update this test.');
         }
-        self::assertSame(9, preg_match_all("/^            '([^']+)' => \\[/m", $comparisons[1], $labels));
+        self::assertSame(11, preg_match_all("/^            '([^']+)' => \\[/m", $comparisons[1], $labels));
         array_push($english, ...$labels[1]);
         self::assertStringContainsString("\$changes['Operating prompt order']", $presentation);
         $english[] = 'Operating prompt order';
