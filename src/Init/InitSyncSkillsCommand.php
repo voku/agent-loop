@@ -7,128 +7,13 @@ namespace voku\AgentLoop\Init;
 use InvalidArgumentException;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
-use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\PathResolver;
-use voku\AgentLoop\ProjectLayout;
 
+/** The skill step of `setup install-assets`; it is no command of its own. */
 final readonly class InitSyncSkillsCommand
 {
     public function __construct(private string $rootPath)
     {
-    }
-
-    /**
-     * @param list<string> $tokens
-     */
-    public function run(array $tokens): int
-    {
-        $argumentError = $this->validateTokens($tokens);
-        if ($argumentError !== null) {
-            fwrite(\STDERR, $argumentError . "\n");
-
-            return 1;
-        }
-
-        $requestedConfig = OptionTokens::value($tokens, 'config');
-        $layout = new ProjectLayout($this->rootPath);
-        $canonicalConfig = $layout->configPath();
-        $config = (new InitConfigLoader($this->rootPath))->load(
-            $requestedConfig ?? (is_file($canonicalConfig) ? $layout->display($canonicalConfig) : null),
-        );
-        foreach ([...$config['warnings'], ...$config['agent_skills_ignored'], ...$config['agent_skills_missing']] as $warning) {
-            echo $warning . "\n";
-        }
-
-        try {
-            $agent = InitAgent::parse(OptionTokens::value($tokens, 'agent'), InitAgent::canonicalNames(), true, $config['agents']);
-        } catch (InvalidArgumentException $exception) {
-            fwrite(\STDERR, $exception->getMessage() . "\n");
-
-            return 1;
-        }
-
-        foreach ($agent->messages() as $message) {
-            echo $message . "\n";
-        }
-
-        $paths = AgentAssetSourcePaths::fromConfig($this->rootPath, $config);
-        $dryRun = OptionTokens::hasFlag($tokens, 'dry-run');
-        $force = OptionTokens::hasFlag($tokens, 'force');
-        $adoptExisting = OptionTokens::hasFlag($tokens, 'adopt-existing');
-        $agents = $agent->isAll() ? InitAgent::canonicalNames() : [$agent->canonicalName()];
-
-        $requestedSkillRoots = OptionTokens::values($tokens, 'skills-root');
-        if ($requestedSkillRoots !== []) {
-            $skillRoots = array_values(array_unique(array_map(
-                fn (string $path): string => PathResolver::join($this->rootPath, $path),
-                $requestedSkillRoots,
-            )));
-            foreach ($skillRoots as $skillRoot) {
-                if (!is_dir($skillRoot)) {
-                    echo '[FAIL] sync skills: source root does not exist: ' . $this->displayPath($skillRoot) . "\n";
-
-                    return 1;
-                }
-            }
-
-            $collected = $this->collectSkillFiles($skillRoots);
-            if ($collected['errors'] !== []) {
-                foreach ($collected['errors'] as $error) {
-                    echo $error . "\n";
-                }
-
-                return 1;
-            }
-
-            // Explicit roots are root-exact: they are both what this command
-            // copies and everything it keeps.
-            $sources = [];
-            foreach ($collected['files'] as $entry => $skillFile) {
-                $sources[$entry] = ManagedAssetSource::fromPath($this->rootPath, dirname($skillFile), 'skill:' . $entry);
-            }
-
-            return $this->syncAgents($agents, $sources, array_keys($sources), $skillRoots, $dryRun, $force, $adoptExisting);
-        }
-
-        // Default mode: the owner resolver computes the desired set for this
-        // config. Only the configured project root is materialized here; package
-        // and configured extra copies installed by install-assets are retained,
-        // never pruned and never restored.
-        foreach ($paths->absoluteExtraSkillRoots() as $configuredExtraSkillRoot) {
-            if (!is_dir($configuredExtraSkillRoot)) {
-                echo '[FAIL] sync skills: configured extra source root does not exist: ' . $this->displayPath($configuredExtraSkillRoot) . "\n";
-
-                return 1;
-            }
-            if (!is_readable($configuredExtraSkillRoot)) {
-                echo '[FAIL] sync skills: unable to read configured extra source root: ' . $this->displayPath($configuredExtraSkillRoot) . "\n";
-
-                return 1;
-            }
-        }
-
-        try {
-            $desired = (new ManagedSkillSourceResolver($this->rootPath))->resolve($paths);
-        } catch (InvalidArgumentException $exception) {
-            echo '[FAIL] sync skills: ' . $exception->getMessage() . "\n";
-
-            return 1;
-        }
-
-        $materialized = array_filter(
-            $desired,
-            static fn (ManagedAssetSource $source): bool => $paths->containsSkillSource($source->path),
-        );
-
-        return $this->syncAgents(
-            $agents,
-            $materialized,
-            array_keys($desired),
-            [$paths->absoluteSkillsRoot()],
-            $dryRun,
-            $force,
-            $adoptExisting,
-        );
     }
 
     /**
@@ -139,24 +24,13 @@ final readonly class InitSyncSkillsCommand
      * expect for the same config.
      *
      * @param list<string> $agents canonical agent names
-     * @param array<string, ManagedAssetSource> $sources skill-id => source
+     * @param array<string, ManagedAssetSource> $sources skill-id => source; managed entries outside it are pruned
      * @param list<string> $sourceRoots roots reported in the summary line
      */
     public function syncResolved(array $agents, array $sources, array $sourceRoots, bool $dryRun, bool $force, bool $adoptExisting): int
     {
-        return $this->syncAgents($agents, $sources, array_keys($sources), $sourceRoots, $dryRun, $force, $adoptExisting);
-    }
-
-    /**
-     * @param list<string> $agents
-     * @param array<string, ManagedAssetSource> $sources entries this command materializes
-     * @param list<string> $retainedEntries the desired set; managed entries outside it are pruned
-     * @param list<string> $sourceRoots
-     */
-    private function syncAgents(array $agents, array $sources, array $retainedEntries, array $sourceRoots, bool $dryRun, bool $force, bool $adoptExisting): int
-    {
         foreach ($agents as $agent) {
-            $exit = $this->syncAgent($agent, $sources, $retainedEntries, $sourceRoots, $dryRun, $force, $adoptExisting);
+            $exit = $this->syncAgent($agent, $sources, $sourceRoots, $dryRun, $force, $adoptExisting);
             if ($exit !== 0) {
                 return $exit;
             }
@@ -167,10 +41,9 @@ final readonly class InitSyncSkillsCommand
 
     /**
      * @param array<string, ManagedAssetSource> $sources
-     * @param list<string> $retainedEntries
      * @param list<string> $sourceRoots
      */
-    private function syncAgent(string $agent, array $sources, array $retainedEntries, array $sourceRoots, bool $dryRun, bool $force, bool $adoptExisting): int
+    private function syncAgent(string $agent, array $sources, array $sourceRoots, bool $dryRun, bool $force, bool $adoptExisting): int
     {
         if ($sources === []) {
             echo '[WARN] sync skills: no skills found under ' . implode(', ', array_map($this->displayPath(...), $sourceRoots)) . "\n";
@@ -222,8 +95,6 @@ final readonly class InitSyncSkillsCommand
 
         $desiredEntries = array_keys($sources);
         sort($desiredEntries);
-        $retainedEntries = array_values(array_unique(array_merge($retainedEntries, $desiredEntries)));
-        sort($retainedEntries);
 
         $adopted = [];
         foreach ($desiredEntries as $entry) {
@@ -241,7 +112,7 @@ final readonly class InitSyncSkillsCommand
             }
         }
 
-        foreach ($manifest->staleEntries($retainedEntries) as $staleEntry) {
+        foreach ($manifest->staleEntries($desiredEntries) as $staleEntry) {
             $targetPath = $targetRoot . '/' . $staleEntry;
             if ($dryRun) {
                 echo '[DRY-RUN] sync skills: remove stale ' . $targetPath . InitSyncManifest::lossNote($manifest->localContentAtRisk($targetRoot, $staleEntry)) . "\n";
@@ -292,7 +163,6 @@ final readonly class InitSyncSkillsCommand
                     $sources,
                     [HostCapability::SkillProjection],
                     array_keys($adopted),
-                    $retainedEntries,
                 );
             } catch (InvalidArgumentException $exception) {
                 echo '[FAIL] sync skills: ' . $exception->getMessage() . "\n";
@@ -464,94 +334,5 @@ final readonly class InitSyncSkillsCommand
     private function displayPath(string $path): string
     {
         return PathResolver::relativeTo($this->rootPath, $path);
-    }
-
-    /**
-     * @param list<string> $tokens
-     */
-    private function validateTokens(array $tokens): ?string
-    {
-        $valueOptions = ['agent', 'config', 'skills-root'];
-        $flagOptions = ['dry-run', 'force', 'adopt-existing'];
-        $count = count($tokens);
-        for ($i = 0; $i < $count; ++$i) {
-            $token = $tokens[$i];
-            if (!str_starts_with($token, '--')) {
-                return 'Unknown setup sync-skills argument: ' . $token;
-            }
-
-            $normalized = strtok(substr($token, 2), '=');
-            if (!is_string($normalized) || !in_array($normalized, array_merge($valueOptions, $flagOptions), true)) {
-                return 'Unknown setup sync-skills option: --' . (is_string($normalized) ? $normalized : '');
-            }
-
-            if (in_array($normalized, $valueOptions, true) && !str_contains($token, '=')) {
-                $candidate = $tokens[$i + 1] ?? null;
-                if (!is_string($candidate) || str_starts_with($candidate, '--')) {
-                    return 'Missing value for setup sync-skills option: --' . $normalized;
-                }
-
-                ++$i;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * @param non-empty-list<string> $skillRoots
-     * @return array{files: array<string, string>, errors: list<string>}
-     */
-    private function collectSkillFiles(array $skillRoots): array
-    {
-        $files = [];
-        $sources = [];
-        $errors = [];
-
-        foreach ($skillRoots as $skillsRoot) {
-            if (!is_dir($skillsRoot)) {
-                continue;
-            }
-
-            if (!is_readable($skillsRoot)) {
-                $errors[] = '[FAIL] sync skills: unable to read source root: ' . $this->displayPath($skillsRoot);
-
-                continue;
-            }
-
-            $entries = scandir($skillsRoot);
-            if ($entries === false) {
-                $errors[] = '[FAIL] sync skills: unable to read source root: ' . $this->displayPath($skillsRoot);
-
-                continue;
-            }
-
-            foreach ($entries as $entry) {
-                if ($entry === '.' || $entry === '..') {
-                    continue;
-                }
-
-                $skillFile = $skillsRoot . '/' . $entry . '/SKILL.md';
-                if (!is_file($skillFile)) {
-                    continue;
-                }
-
-                if (!FirstPartyPackageCatalog::isSkillAllowedForProject($entry, $skillsRoot . '/' . $entry, $this->rootPath)) {
-                    continue;
-                }
-
-                if (isset($files[$entry])) {
-                    $errors[] = '[FAIL] sync skills: duplicate skill id ' . $entry . ' from ' . $sources[$entry] . ' and ' . $this->displayPath($skillFile);
-                    continue;
-                }
-
-                $files[$entry] = $skillFile;
-                $sources[$entry] = $this->displayPath($skillFile);
-            }
-        }
-
-        ksort($files);
-
-        return ['files' => $files, 'errors' => $errors];
     }
 }

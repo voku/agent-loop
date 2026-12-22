@@ -7,8 +7,7 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
-use voku\AgentLoop\Init\InitSyncSkillsCommand;
-use voku\AgentLoop\Init\InitSyncSubagentsCommand;
+use voku\AgentLoop\Tests\Support\ProjectAssets;
 
 /**
  * #1431: the install-assets dry-run names, per entry it would write or remove, whether local content is lost.
@@ -147,23 +146,22 @@ final class InstallAssetsDryRunPreviewTest extends TestCase
     /** @param list<string> $tokens */
     private function skills(array $tokens): string
     {
-        ob_start();
-        $exit = (new InitSyncSkillsCommand($this->root))->run(['--agent=codex', ...$tokens]);
-        $output = (string) ob_get_clean();
-        self::assertSame(0, $exit, $output);
-
-        return $output;
+        return $this->install(['--agent=codex', ...$tokens]);
     }
 
     /** @param list<string> $tokens */
     private function subagents(array $tokens): string
     {
-        ob_start();
-        $exit = (new InitSyncSubagentsCommand($this->root))->run(['--agent=claude', ...$tokens]);
-        $output = (string) ob_get_clean();
-        self::assertSame(0, $exit, $output);
+        return $this->install(['--agent=claude', ...$tokens]);
+    }
 
-        return $output;
+    /** @param list<string> $tokens */
+    private function install(array $tokens): string
+    {
+        $result = ProjectAssets::install($this->root, $tokens);
+        self::assertSame(0, $result['exit'], $result['output']);
+
+        return $result['output'];
     }
 
     private function removeDirectory(string $path): void

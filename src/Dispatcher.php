@@ -12,6 +12,7 @@ use voku\AgentMap\Cli\CliApplication as AgentMapCli;
 use voku\AgentLoop\Cli\CommandCatalog;
 use voku\AgentLoop\Cli\CommandId;
 use voku\AgentLoop\Cli\CommandsCommand;
+use voku\AgentLoop\Cli\RemovedCommands;
 use voku\AgentLoop\Edit\EditCommand;
 use voku\AgentLoop\ExternalIssue\GitHubIssueProvider;
 use voku\AgentLoop\ExternalIssue\JiraIssueProvider;
@@ -66,6 +67,13 @@ final class Dispatcher
             default => $rawNamespace,
         };
 
+        $removed = RemovedCommands::message($namespace, $rest[0] ?? null);
+        if ($removed !== null) {
+            fwrite(STDERR, '[FAIL] ' . $removed . "\n");
+
+            return 1;
+        }
+
         $commandId = CommandId::tryFrom($namespace);
         if ($commandId === null) {
             return $this->printUsage(1, $rawNamespace);
@@ -80,17 +88,14 @@ final class Dispatcher
             CommandId::Edit => (new EditCommand($this->rootPath))->run($rest),
             CommandId::Board => $this->board($rest)->run($this->subArgv($scriptName, $rest)),
             CommandId::Verify => (new AgentLoopVerifier($this->rootPath))->run($rest),
-            CommandId::BoardVerify => $this->board()->run($this->subArgv($scriptName, ['verify'])),
             CommandId::Learn => $this->dispatchLearn($scriptName, $rest),
             CommandId::Recall => $this->dispatchRecall($scriptName, $rest),
-            CommandId::Prompt => $this->dispatchRecall($scriptName, ['prompt', ...$rest]),
             CommandId::Session => $this->dispatchSession($scriptName, $rest),
             CommandId::Workflow => $this->dispatchWorkflow($rest),
             CommandId::Map => $this->dispatchMap($scriptName, $rest),
             CommandId::Memory => (new MemoryPromotionAnalyzer($this->rootPath))->run($rest),
             CommandId::Review => $this->dispatchReview($scriptName, $rest),
-            CommandId::Setup => (new InitCli($this->rootPath, 'setup'))->run($rest),
-            CommandId::Init => (new InitCli($this->rootPath))->run($rest),
+            CommandId::Setup => (new InitCli($this->rootPath))->run($rest),
             CommandId::Githooks => (new GitHooksCli($this->rootPath))->run($rest),
             CommandId::Commands => (new CommandsCommand())->run($rest),
             CommandId::Help => $this->printUsage(0),

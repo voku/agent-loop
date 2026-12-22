@@ -13,11 +13,48 @@ for the internal PHP classes.
 To see where your project actually keeps its state, ask:
 
 ```bash
-vendor/bin/agent-loop init paths            # human
-vendor/bin/agent-loop init paths --format=json   # agents and scripts
+vendor/bin/agent-loop setup paths            # human
+vendor/bin/agent-loop setup paths --format=json   # agents and scripts
 ```
 
 Do not hardcode `.agent-loop/` anywhere. It is the default, not the contract.
+
+---
+
+## One name per command (#1868)
+
+An old name fails and says what to run instead. Search your scripts, Makefiles,
+CI files and agent instructions for these:
+
+| Before | Now |
+| --- | --- |
+| `agent-loop init …` | `agent-loop setup …`, with the same subcommands and options |
+| `agent-loop board:verify` | `agent-loop board verify` |
+| `agent-loop prompt …` | `agent-loop recall prompt …` |
+| `setup sync-skills`, `setup sync-subagents`, `setup sync-instructions` | `setup install-assets --agent=<agent>` |
+| `setup sync-skills --skills-root=<dir>` | `setup install-assets --agent=<agent> --no-package-skills --extra-skills-root=<dir>` |
+| `setup sync-subagents --subagents-root=<dir>` | `setup install-assets --agent=<agent> --no-package-subagents --extra-subagents-root=<dir>` |
+| `setup install-plan` | `setup install-assets --agent=<agent> --dry-run`; the system tools are in [agent assets](docs/reference/agent-assets.md#system-tools) |
+| `workflow transparency <task-id>` | the task page of agent-ui |
+| `workflow retention report` | nothing |
+
+`install-assets` always installs skills, roles and instructions together. A
+project that wants only its own sets `package_skills` or `package_subagents` to
+`false` in `.agent-loop/init.json`. The file keeps its name.
+
+After the update, run `setup install-assets --agent=<agent>` once. The
+instructions and skills that are installed now still name the old commands.
+
+If you use the Make include:
+
+| Before | Now |
+| --- | --- |
+| `install_<client>_skills`, `install_<client>_agents` | `install_client_assets AGENT=<client>` |
+| `install_agent_skills`, `install_agent_subagents` | `install_client_assets` |
+| `agent_init_install_plan` | `install_client_assets AGENT_LOOP_SYNC_FLAGS=--dry-run` |
+| `agent_workflow_transparency` | nothing |
+
+`install_agent_assets` still installs everything, hooks included.
 
 ---
 
@@ -181,7 +218,7 @@ the documents it indexes: its `source` entries are relative to the manifest
 itself, so a project that names a manifest in `recall.document_manifests` should
 update that path rather than the entries.
 
-Ordinary `init` usage needs no change: the commands resolve their own sources.
+Ordinary `setup` usage needs no change: the commands resolve their own sources.
 
 The default source roots also moved. If `.agent-loop/init.json` does not set
 `paths.skills_root`, `paths.subagents_root`, `paths.codex_hooks_root`,
@@ -206,8 +243,8 @@ templates at the previous default location, either move them to the matching
 Then re-run the installation and read the report:
 
 ```bash
-vendor/bin/agent-loop init install-assets --agent=<your-agent> --dry-run
-vendor/bin/agent-loop init status
+vendor/bin/agent-loop setup install-assets --agent=<your-agent> --dry-run
+vendor/bin/agent-loop setup status
 ```
 
 Human documentation moved to category paths at the same time:
@@ -222,15 +259,15 @@ the capability matrices are under `docs/architecture/`, policies under
 
 ## Activation is resolved against your repository
 
-`init status` now reports activation, not just sources: the resolved CLI path,
+`setup status` now reports activation, not just sources: the resolved CLI path,
 whether skills are projected into a host at all, and whether `core.hooksPath`
 and `commit.template` are active. Its `Next:` lines are the exact commands for
-your repository. `init install-assets` additionally activates the local Git
+your repository. `setup install-assets` additionally activates the local Git
 integration when the repository tracks `.agent-loop/githooks.json`; pass
 `--skip-git-config` to keep the previous behaviour of installing hook files
 without touching Git configuration. With `--skip-git-config`, hook files that
 `core.hooksPath` already activates are left untouched; update them with the
-`init sync-githooks` command that `init status` prints. `sync-githooks` no
+`setup sync-githooks` command that `setup status` prints. `sync-githooks` no
 longer disables hooks Git already runs from elsewhere (a `core.hooksPath` such
 as `.husky`, or CaptainHook/GrumPHP hooks in `.git/hooks`); it refuses and
 names the two ways forward.
@@ -238,12 +275,12 @@ names the two ways forward.
 **Action:** rerun the asset installation once, then read the activation report:
 
 ```bash
-vendor/bin/agent-loop init install-assets --agent=<your-agent>
-vendor/bin/agent-loop init status
+vendor/bin/agent-loop setup install-assets --agent=<your-agent>
+vendor/bin/agent-loop setup status
 ```
 
 Repositories that adopted the package's hook sources under a directory of their
-own get the execute bit repaired on the next `init sync-githooks` run.
+own get the execute bit repaired on the next `setup sync-githooks` run.
 
 ---
 
@@ -262,13 +299,7 @@ block are preserved when package guidance changes.
 upgrading, before starting the next coding-agent session:
 
 ```bash
-vendor/bin/agent-loop init install-assets --agent=<your-agent>
-```
-
-To update only the always-on instruction entrypoint, use:
-
-```bash
-vendor/bin/agent-loop init sync-instructions --agent=<your-agent>
+vendor/bin/agent-loop setup install-assets --agent=<your-agent>
 ```
 
 Do not hand-edit text between the `agent-loop:project-instructions` markers.

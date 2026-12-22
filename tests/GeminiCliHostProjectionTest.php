@@ -12,9 +12,7 @@ use voku\AgentLoop\Init\HostCapability;
 use voku\AgentLoop\Init\HostCapabilityMatrix;
 use voku\AgentLoop\Init\HostCapabilityStatus;
 use voku\AgentLoop\Init\InitAgent;
-use voku\AgentLoop\Init\InitSyncInstructionsCommand;
-use voku\AgentLoop\Init\InitSyncSkillsCommand;
-use voku\AgentLoop\Init\InitSyncSubagentsCommand;
+use voku\AgentLoop\Tests\Support\ProjectAssets;
 
 final class GeminiCliHostProjectionTest extends TestCase
 {
@@ -71,17 +69,15 @@ final class GeminiCliHostProjectionTest extends TestCase
             "---\nname: sample-agent\ndescription: Sample agent\n---\n\nInspect the repository.\n",
         );
 
-        self::assertSame(0, $this->quiet(fn (): int => (new InitSyncSkillsCommand($this->root))->run([
+        $installed = ProjectAssets::install($this->root, [
             '--agent=gemini',
-            '--skills-root=' . $skillsRoot,
-        ])));
+            '--extra-skills-root=' . $skillsRoot,
+            '--extra-subagents-root=' . $subagentsRoot,
+        ]);
+        self::assertSame(0, $installed['exit'], $installed['output']);
         self::assertFileExists($this->root . '/.gemini/skills/sample/SKILL.md');
         self::assertDirectoryDoesNotExist($this->root . '/.agents/skills/sample');
 
-        self::assertSame(0, $this->quiet(fn (): int => (new InitSyncSubagentsCommand($this->root))->run([
-            '--agent=gemini',
-            '--subagents-root=' . $subagentsRoot,
-        ])));
         $geminiAgent = $this->root . '/.gemini/agents/sample-agent.md';
         self::assertFileExists($geminiAgent);
         self::assertFileDoesNotExist($this->root . '/.agents/agents/sample-agent.md');
@@ -91,9 +87,6 @@ final class GeminiCliHostProjectionTest extends TestCase
         self::assertStringContainsString('max_turns: 12', $projectedAgent);
         self::assertStringContainsString('temperature: 0.2', $projectedAgent);
 
-        self::assertSame(0, $this->quiet(fn (): int => (new InitSyncInstructionsCommand($this->root))->run([
-            '--agent=gemini',
-        ])));
         $geminiInstructions = file_get_contents($this->root . '/GEMINI.md');
         self::assertIsString($geminiInstructions);
         self::assertStringContainsString('@./AGENTS.md', $geminiInstructions);
@@ -107,10 +100,8 @@ final class GeminiCliHostProjectionTest extends TestCase
             "---\nname: sample\ndescription: Sample skill\n---\n\nUse the sample skill.\n",
         );
 
-        self::assertSame(0, $this->quiet(fn (): int => (new InitSyncSkillsCommand($this->root))->run([
-            '--agent=antigravity',
-            '--skills-root=' . $skillsRoot,
-        ])));
+        $installed = ProjectAssets::install($this->root, ['--agent=antigravity', '--extra-skills-root=' . $skillsRoot]);
+        self::assertSame(0, $installed['exit'], $installed['output']);
         self::assertFileExists($this->root . '/.agents/skills/sample/SKILL.md');
         self::assertDirectoryDoesNotExist($this->root . '/.gemini/skills/sample');
     }
@@ -123,17 +114,6 @@ final class GeminiCliHostProjectionTest extends TestCase
         }
         if (file_put_contents($path, $content) === false) {
             throw new RuntimeException('Unable to write test file: ' . $path);
-        }
-    }
-
-    /** @param callable(): int $callback */
-    private function quiet(callable $callback): int
-    {
-        ob_start();
-        try {
-            return $callback();
-        } finally {
-            ob_end_clean();
         }
     }
 

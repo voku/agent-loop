@@ -126,7 +126,7 @@ where the coding agent had to interpret or guess because the expected source of
 authority was missing, stale, conflicting, misleading, or too vague:
 
 ```bash
-vendor/bin/agent-loop prompt guidance-gaps
+vendor/bin/agent-loop recall prompt guidance-gaps
 ```
 
 This is an opt-in Recall-owned L2 diagnostic, **not** a default workflow stage.
@@ -167,7 +167,7 @@ When an attempt finishes, stalls, or has inconclusive evidence, a host can expli
 ask the installed Recall-owned primitive what direction is worth considering:
 
 ```bash
-vendor/bin/agent-loop prompt next-step
+vendor/bin/agent-loop recall prompt next-step
 ```
 
 This works for `DONE`, `INCOMPLETE`, `BLOCKED`, and `INCONCLUSIVE` outcomes;
@@ -207,8 +207,8 @@ a manual context-light session, the same Recall-owned raw helper is also
 available without Run state:
 
 ```bash
-vendor/bin/agent-loop prompt future-work --scope project
-vendor/bin/agent-loop prompt future-work --scope task
+vendor/bin/agent-loop recall prompt future-work --scope project
+vendor/bin/agent-loop recall prompt future-work --scope task
 ```
 
 Reflection through `workflow reflect` emits the deterministic context-light

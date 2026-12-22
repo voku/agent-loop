@@ -13,7 +13,7 @@ read it.
 | --- | --- | --- | --- | --- |
 | Task/card ID | `agent-kanban` when a card exists; otherwise orchestrator input | card metadata and filename, or CLI task argument | durable work-item identity | ad hoc tasks and card-backed tasks are not represented through one explicit run reference |
 | Card revision | `agent-kanban` | SHA-256 `CardRevision` derived from card content | exact board-state revision | not yet linked into joined workflow status/run identity |
-| Session ID | `agent-session` | `<sessions_root>/<session-id>/session.json` | task-local working-session identity | consumers resolve `sessions_root` through `ProjectLayout` (`agent-loop init paths`) |
+| Session ID | `agent-session` | `<sessions_root>/<session-id>/session.json` | task-local working-session identity | consumers resolve `sessions_root` through `ProjectLayout` (`agent-loop setup paths`) |
 | Session kind | `agent-session` | `session.json` `ephemeral` flag | governed versus experiment semantics | not yet exposed as part of one external run reference |
 | Work-brief revision | `agent-session` | `work-brief.json` and history | exact candidate/approved scope revision | not collected with map/recall/edit identities |
 | Approval | `agent-session` | `approval.json` | human approval bound to one brief revision | joined state must verify the referenced revision remains current |

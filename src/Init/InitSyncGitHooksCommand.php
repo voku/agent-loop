@@ -292,7 +292,7 @@ final readonly class InitSyncGitHooksCommand
      * Resolves each runtime value with one precedence rule: an explicit CLI flag,
      * then the project's declared `runtime.container` in .agent-loop/init.json,
      * then the value already in the generated environment. Rebuilding from the
-     * current call's flags alone let `init install-assets` (which passes none)
+     * current call's flags alone let `setup install-assets` (which passes none)
      * silently switch a container-bound project's hooks to host execution.
      *
      * @param list<string> $tokens

@@ -584,22 +584,6 @@ final class InitWizardCommandTest extends TestCase
         self::assertStringContainsString('excluded by agent-map default source exclusions', $stderr);
     }
 
-    public function testSetupAndInitRouteToTheSameWizard(): void
-    {
-        $this->writePhpProject();
-        $dispatcher = new Dispatcher($this->root);
-
-        ob_start();
-        $setupExit = $dispatcher->run(['agent-loop', 'setup', 'wizard']);
-        $setup = (string) ob_get_clean();
-        ob_start();
-        $initExit = $dispatcher->run(['agent-loop', 'init', 'wizard']);
-        $init = (string) ob_get_clean();
-
-        self::assertSame([0, 0], [$setupExit, $initExit]);
-        self::assertSame($setup, $init);
-    }
-
     public function testReviewQuestionsRecommendTheStandardPresetAndProposeNothingWhenTaken(): void
     {
         $this->writePhpProject();

@@ -15,6 +15,7 @@ use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Workflow\ContractApprovalPolicy;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\Transparency\WorkflowTransparencyService;
 use voku\AgentLoop\Workflow\WorkflowCli;
 
 /**
@@ -398,8 +399,7 @@ final class ContractApprovalPolicyTest extends TestCase
         $report = $this->decode($this->workflow('report', self::TASK, '--format', 'json')[1]);
         self::assertSame('delegated', $report['contract']['approval']['policy']);
         self::assertStringContainsString('(delegated approval, not a human approval)', $this->workflow('report', self::TASK)[1]);
-        self::assertSame('delegated', $this->decode($this->workflow('transparency', self::TASK, '--format', 'json')[1])['contract']['approval_policy']);
-        self::assertStringContainsString('(delegated approval, not a human approval)', $this->workflow('transparency', self::TASK)[1]);
+        self::assertSame('delegated', (new WorkflowTransparencyService($this->root))->task(self::TASK)->toArray()['contract']['approval_policy']);
         self::assertStringContainsString('approved by claude (delegated approval, not a human approval)', $this->workflow('context', self::TASK)[1]);
 
         $history = $this->decode($this->workflow('history', self::TASK, '--format', 'json')[1]);

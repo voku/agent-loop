@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Removed
+
+- Every command has one name (#1868). `init` is `setup`, `board:verify` is `board verify`, and `prompt` is `recall prompt`. `setup install-assets` replaces `setup sync-skills`, `setup sync-subagents`, `setup sync-instructions` and, with `--dry-run`, `setup install-plan`. `workflow transparency` is gone, because the task page of agent-ui shows the same facts, and so is `workflow retention`, which nothing used. An old name fails and says what to run instead. The file `.agent-loop/init.json` keeps its name. [UPGRADING.md](UPGRADING.md) has the table, also for the Make targets.
+
+### Changed
+
+- `setup install-assets` works for a project that switches the package skills or roles off and has none of its own (#1868). It stopped with "No subagents roots configured or found". Now it warns, installs the other kind and removes package copies that are no longer wanted.
+- The Make include has one target for skills, roles and instructions, `install_client_assets` (#1868). `AGENT=codex` limits it to one client. It replaces 16 targets.
+
 ## [0.22.1] - 2026-12-22
 
 ### Changed

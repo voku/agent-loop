@@ -26,7 +26,6 @@ use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
-use voku\AgentLoop\Run\RunRetentionInventory;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\HumanReviewDiffCollector;
@@ -1185,7 +1184,7 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame($revisionOne, file_get_contents($this->runFile('contract.json')));
     }
 
-    public function testALegacyRunDocumentContinuesAndTheRetentionInventoryAcceptsTheResult(): void
+    public function testARunDocumentWithoutCarriedRevisionsContinues(): void
     {
         $this->enteredAtBuild();
         self::assertArrayNotHasKey('carried_revisions', $this->runDocument());
@@ -1193,12 +1192,7 @@ final class CarriedRunContinuationTest extends TestCase
         $this->planJson('--add-scope', 'tests/FooTest.php');
         $this->enterJson();
 
-        $records = array_values(array_filter(
-            (new RunRetentionInventory($this->root))->inspect()['records'],
-            static fn (array $record): bool => $record['task_id'] === self::TASK && $record['scope'] === 'current',
-        ));
-        self::assertCount(1, $records);
-        self::assertSame('valid', $records[0]['run_document']);
+        self::assertCount(1, $this->governedRun()->carriedRevisions);
     }
 
     public function testASuccessorWithItsOwnHumanApprovalStillReplacesTheRun(): void

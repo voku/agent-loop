@@ -13,7 +13,7 @@ use voku\AgentLoop\ProjectLayout;
  * can read the layout instead of assuming `.agent-loop/`.
  *
  * Read-only: it resolves and prints, and never creates anything. Use
- * `agent-loop init scaffold` to create the tree.
+ * `agent-loop setup scaffold` to create the tree.
  */
 final readonly class InitPathsCommand
 {

@@ -79,7 +79,7 @@ final class InitScaffoldOwnerBoundaryTest extends TestCase
 
         // A subprocess, so the refusal's STDERR is asserted instead of leaking into PHPUnit output.
         $process = proc_open(
-            [PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'init', 'scaffold', '--demo'],
+            [PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'setup', 'scaffold', '--demo'],
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
             $this->root,
@@ -111,7 +111,7 @@ final class InitScaffoldOwnerBoundaryTest extends TestCase
         self::assertSame(9, file_put_contents($target, 'unchanged'));
         self::assertTrue(symlink($target, $cardPath));
 
-        $result = LifecycleCellFixture::process($this->root, ['init', 'scaffold', '--demo']);
+        $result = LifecycleCellFixture::process($this->root, ['setup', 'scaffold', '--demo']);
 
         self::assertSame(1, $result['exit'], $result['stdout'] . $result['stderr']);
         self::assertStringContainsString('ERROR: Refusing to follow symlinked path:', $result['stderr']);
@@ -129,7 +129,7 @@ final class InitScaffoldOwnerBoundaryTest extends TestCase
             mkdir($this->root, 0o775, true);
         }
 
-        return $this->dispatch(['agent-loop', 'init', 'scaffold', '--demo']);
+        return $this->dispatch(['agent-loop', 'setup', 'scaffold', '--demo']);
     }
 
     /**

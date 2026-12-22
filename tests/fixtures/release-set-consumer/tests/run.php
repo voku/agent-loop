@@ -23,10 +23,12 @@ file_put_contents($skillRoot . '/SKILL.md', "# Managed drift fixture\n");
 try {
     runFixtureCommand($root, [
         'vendor/bin/agent-loop',
-        'init',
-        'sync-skills',
+        'setup',
+        'install-assets',
         '--agent=codex',
-        '--skills-root=managed-skills',
+        '--no-package-skills',
+        '--extra-skills-root=managed-skills',
+        '--skip-git-config',
         '--force',
     ]);
 
@@ -41,28 +43,31 @@ try {
         json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n",
     );
 
-    $statusCommand = ['vendor/bin/agent-loop', 'init', 'status', '--skills-root=managed-skills'];
+    $statusCommand = ['vendor/bin/agent-loop', 'setup', 'status', '--skills-root=managed-skills'];
     $mismatch = runFixtureCommand($root, $statusCommand);
-    $incompatible = '[WARN] codex skills: incompatible with installed runtime capabilities: demo-skill';
-    if (!str_contains($mismatch, $incompatible)) {
+    // The consumer's Composer packages bring skills too, so the demo skill is one name of several in the line.
+    $incompatible = '[WARN] codex skills: incompatible with installed runtime capabilities: ';
+    if (!statusNamesDemoSkill($mismatch, $incompatible)) {
         throw new RuntimeException('Installed runtime did not diagnose deliberate managed capability drift.');
     }
-    echo 'managed drift diagnosis: ' . $incompatible . "\n";
+    echo 'managed drift diagnosis: ' . $incompatible . "demo-skill\n";
 
     runFixtureCommand($root, [
         'vendor/bin/agent-loop',
-        'init',
-        'sync-skills',
+        'setup',
+        'install-assets',
         '--agent=codex',
-        '--skills-root=managed-skills',
+        '--no-package-skills',
+        '--extra-skills-root=managed-skills',
+        '--skip-git-config',
         '--force',
     ]);
     $repaired = runFixtureCommand($root, $statusCommand);
-    $current = '[OK] codex skills: current: demo-skill';
-    if (!str_contains($repaired, $current) || str_contains($repaired, $incompatible)) {
+    $current = '[OK] codex skills: current: ';
+    if (!statusNamesDemoSkill($repaired, $current) || str_contains($repaired, $incompatible)) {
         throw new RuntimeException('Managed capability drift repair did not restore a current projection baseline.');
     }
-    echo 'managed drift repair: ' . $current . "\n";
+    echo 'managed drift repair: ' . $current . "demo-skill\n";
 } finally {
     removeFixtureTree($root . '/managed-skills');
     removeFixtureTree($root . '/.codex/skills');
@@ -72,6 +77,17 @@ try {
 }
 
 echo "fixture validation passed\n";
+
+function statusNamesDemoSkill(string $status, string $prefix): bool
+{
+    foreach (explode("\n", $status) as $line) {
+        if (str_starts_with($line, $prefix)) {
+            return in_array('demo-skill', explode(', ', substr($line, strlen($prefix))), true);
+        }
+    }
+
+    return false;
+}
 
 /** @param list<string> $command */
 function runFixtureCommand(string $root, array $command): string

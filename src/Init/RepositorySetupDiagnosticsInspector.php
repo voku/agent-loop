@@ -12,7 +12,7 @@ use voku\AgentLoop\ProjectLayout;
 /**
  * Mutation-free producer of the typed repository-setup diagnostics.
  *
- * This owns the decisions `init doctor` used to make inline. The command is
+ * This owns the decisions `setup doctor` used to make inline. The command is
  * now an adapter that renders what this inspector already decided, so the CLI
  * and every typed host consumer answer from one place instead of two.
  *
@@ -25,20 +25,12 @@ final readonly class RepositorySetupDiagnosticsInspector
     private const array MAKEFILE_CANDIDATES = ['Makefile', 'makefile', 'GNUmakefile', 'Makefile.agent-loop.mk'];
 
     /** @var list<string> */
-    private const array MIGRATION_TARGETS = [
+    private const array ASSET_TARGETS = [
         'validate_agent_skills',
         'validate_agent_subagents',
         'validate_codex_hooks',
-        'install_codex_skills',
-        'install_copilot_skills',
-        'install_claude_skills',
-        'install_gemini_skills',
-        'install_antigravity_skills',
-        'install_agent_skills',
-        'install_copilot_agents',
-        'install_gemini_agents',
-        'install_antigravity_agents',
-        'install_agent_subagents',
+        'install_client_assets',
+        'install_agent_assets',
         'install_codex_hooks',
     ];
 
@@ -194,7 +186,7 @@ final readonly class RepositorySetupDiagnosticsInspector
                 new RepositorySetupDiagnostic(
                     RepositorySetupDiagnosticKind::MAKE,
                     RepositorySetupDiagnosticLevel::WARN,
-                    'Make agent assets: no migration-compatible agent asset targets found',
+                    'Make agent assets: no agent asset targets found',
                     facts: ['targets' => ''],
                 ),
             ];
@@ -213,7 +205,7 @@ final readonly class RepositorySetupDiagnosticsInspector
 
         $packageIncludeFiles = $this->packageMakeIncludeFiles($makefileContents);
         $foundTargets = [];
-        foreach (self::MIGRATION_TARGETS as $target) {
+        foreach (self::ASSET_TARGETS as $target) {
             foreach ($makefileContents as $content) {
                 if (preg_match('/^' . preg_quote($target, '/') . '\s*:/m', $content) === 1) {
                     $foundTargets[] = $target;
@@ -238,7 +230,7 @@ final readonly class RepositorySetupDiagnosticsInspector
             $diagnostics[] = new RepositorySetupDiagnostic(
                 RepositorySetupDiagnosticKind::MAKE,
                 RepositorySetupDiagnosticLevel::WARN,
-                'Make agent assets: no migration-compatible agent asset targets found',
+                'Make agent assets: no agent asset targets found',
                 facts: ['targets' => ''],
             );
         } else {
@@ -549,7 +541,7 @@ final readonly class RepositorySetupDiagnosticsInspector
     /**
      * Managed-asset drift, per (host, kind) target.
      *
-     * `init doctor` never reported this, so a repository could carry silently
+     * `setup doctor` never reported this, so a repository could carry silently
      * modified or stale projected assets and still read as healthy. The buckets
      * are the owner's own classification; nothing here decides what a host
      * should do about them.
@@ -560,7 +552,7 @@ final readonly class RepositorySetupDiagnosticsInspector
     {
         $catalog = new ManagedAssetTargetCatalog($this->rootPath);
         $projector = new ManagedAssetDriftProjector();
-        // As `init status` does: an entry install-assets would replace is stale here too, not current (#1868).
+        // As `setup status` does: an entry install-assets would replace is stale here too, not current (#1868).
         $projectedDigests = (new RepositorySetupService($this->rootPath))->projectedDigests($paths);
 
         $diagnostics = [];
@@ -583,7 +575,7 @@ final readonly class RepositorySetupDiagnosticsInspector
         ];
 
         if ($projection->manifestState === ManagedAssetDriftProjection::MANIFEST_MISSING) {
-            // As `init status` does: a subagent target names the error that keeps its sources from resolving although
+            // As `setup status` does: a subagent target names the error that keeps its sources from resolving although
             // nothing is installed for its host; a hook target keeps its line.
             $sourceError = $target->kind === ManagedAssetKind::SUBAGENTS ? $target->expectation->failure : null;
 

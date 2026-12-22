@@ -8,7 +8,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * `init install-assets` registers Git hooks (`core.hooksPath`, `commit.template`)
+ * `setup install-assets` registers Git hooks (`core.hooksPath`, `commit.template`)
  * whenever `.agent-loop/githooks.json` exists unless `--skip-git-config` is passed.
  * The PHP setup guidance requires a separate approval for Git hook registration,
  * so every `install-assets` command it tells a host to run must carry the flag.
@@ -42,7 +42,7 @@ final class AgentLoopPhpSetupGitHookApprovalTest extends TestCase
         $contents = file_get_contents($path);
         self::assertIsString($contents);
 
-        $matched = preg_match_all('/^vendor\/bin\/agent-loop init install-assets\b.*$/m', $contents, $matches);
+        $matched = preg_match_all('/^vendor\/bin\/agent-loop setup install-assets\b.*$/m', $contents, $matches);
         self::assertGreaterThan(0, $matched, 'Expected at least one install-assets command in ' . $path);
 
         foreach ($matches[0] as $command) {
@@ -56,6 +56,6 @@ final class AgentLoopPhpSetupGitHookApprovalTest extends TestCase
         $contents = file_get_contents($path);
         self::assertIsString($contents);
 
-        self::assertStringContainsString('init sync-githooks', $contents, $path);
+        self::assertStringContainsString('setup sync-githooks', $contents, $path);
     }
 }

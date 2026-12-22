@@ -8,7 +8,7 @@ use RuntimeException;
 use voku\AgentLoop\PackageResources;
 
 /**
- * The skill sources `init install-assets` projects into a host.
+ * The skill sources `setup install-assets` projects into a host.
  *
  * agent-loop ships its own skills and re-exports skills from sibling owner
  * packages, so a projection legitimately contains entries that no directory in

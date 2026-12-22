@@ -47,7 +47,7 @@ jobs:
           git add -A
           git commit -qm 'Install published Agent Loop'
           loop=vendor/bin/agent-loop
-          "$loop" init scaffold --prefix=ONBOARD --agent=claude
+          "$loop" setup scaffold --prefix=ONBOARD --agent=claude
           "$loop" setup sync-policy --agent=claude
           for task in ONBOARD-1 ONBOARD-2 ONBOARD-3 ONBOARD-4; do
             "$loop" board card create "$task" --title='Update Cart' --lane=BACKLOG --brief='Update Cart in the approved scope.'
@@ -175,7 +175,7 @@ jobs:
           jq -e --arg v "$LOOP_RELEASE" '[."packages-dev"[] | select(.name == "voku/agent-loop" and (.version == $v or .version == ("v" + $v)) and .dist.type != "path")] | length == 1' composer.lock
           git add -A
           git commit -qm 'Install published Agent Loop'
-          vendor/bin/agent-loop init scaffold --prefix=ONBOARD --agent=claude
+          vendor/bin/agent-loop setup scaffold --prefix=ONBOARD --agent=claude
           vendor/bin/agent-loop setup sync-policy --agent=claude
           vendor/bin/agent-loop board card create ONBOARD-1 --title='Update Cart' --lane=BACKLOG --brief='Update Cart in the approved scope.'
           # Leave setup outside the Contract scope deliberately uncommitted.

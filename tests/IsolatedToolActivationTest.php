@@ -7,9 +7,8 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
-use voku\AgentLoop\Init\InitSyncSkillsCommand;
-use voku\AgentLoop\Init\InitSyncSubagentsCommand;
 use voku\AgentLoop\Init\RepositoryActivation;
+use voku\AgentLoop\Tests\Support\ProjectAssets;
 
 /**
  * @internal
@@ -76,11 +75,9 @@ final class IsolatedToolActivationTest extends TestCase
             "# Demo\n\nRun `vendor/bin/agent-loop workflow status DEMO-1`.\n",
         );
 
-        ob_start();
-        $exit = (new InitSyncSkillsCommand($this->root))->run(['--agent=claude']);
-        $output = (string) ob_get_clean();
+        $installed = ProjectAssets::install($this->root, ['--agent=claude']);
 
-        self::assertSame(0, $exit, $output);
+        self::assertSame(0, $installed['exit'], $installed['output']);
         $projected = file_get_contents($this->root . '/.claude/skills/demo-skill/SKILL.md');
         self::assertIsString($projected);
         self::assertStringContainsString('tools/agent-loop/vendor/bin/agent-loop workflow status DEMO-1', $projected);
@@ -95,11 +92,9 @@ final class IsolatedToolActivationTest extends TestCase
             "---\nname: demo-role\ndescription: Demo role.\n---\n\nRun `vendor/bin/agent-loop map discover --limit=10`.\n",
         );
 
-        ob_start();
-        $exit = (new InitSyncSubagentsCommand($this->root))->run(['--agent=claude']);
-        $output = (string) ob_get_clean();
+        $installed = ProjectAssets::install($this->root, ['--agent=claude']);
 
-        self::assertSame(0, $exit, $output);
+        self::assertSame(0, $installed['exit'], $installed['output']);
         $projected = file_get_contents($this->root . '/.claude/agents/demo-role.md');
         self::assertIsString($projected);
         self::assertStringContainsString('tools/agent-loop/vendor/bin/agent-loop map discover --limit=10', $projected);

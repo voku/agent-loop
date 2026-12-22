@@ -86,7 +86,7 @@ invocation, or behavior on any other host.
 | Compact commit-message helper | `ADAPT` | `voku/agent-skills/git-workflow` owns portable Conventional Commit guidance, including a short subject preference, rationale-only bodies, and no staging or commit side effects. |
 | Persistent user-selectable caveman intensity modes | `REJECT` | Workflow invariants are not a persona mode. No hidden flag decides whether correctness/evidence rules apply. |
 | Model overrides per subagent | `REJECT` | Model/provider selection remains a host concern. Package-owned roles define behavior, not model routing. |
-| Remote installer, marketplace, status line | `REJECT` | `init install-assets` installs reviewed local Composer-package assets only. |
+| Remote installer, marketplace, status line | `REJECT` | `setup install-assets` installs reviewed local Composer-package assets only. |
 | Version/freshness-bound real-host compatibility evidence | `DEFER` | Caveman now binds tested host versions to dated, method-specific real probes and treats newer versions as drift rather than silently inheriting old proof. agent-loop already separates projection from runtime evidence; #805 owns the smallest typed version/freshness extension rather than importing Caveman's registry/proxy stack. |
 
 The 2026-10-19 bounded Caveman recheck also reinforces existing evidence rules:

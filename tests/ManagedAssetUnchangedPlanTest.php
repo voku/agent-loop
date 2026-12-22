@@ -11,7 +11,6 @@ use RuntimeException;
 use voku\AgentLoop\Init\AgentAssetSourcePaths;
 use voku\AgentLoop\Init\InitSyncManifest;
 use voku\AgentLoop\Init\InitSyncSkillsCommand;
-use voku\AgentLoop\Init\InitSyncSubagentsCommand;
 use voku\AgentLoop\Init\ManagedAssetChangePlan;
 use voku\AgentLoop\Init\ManagedAssetKind;
 use voku\AgentLoop\Init\ManagedAssetOperation;
@@ -19,6 +18,7 @@ use voku\AgentLoop\Init\ManagedAssetOperationKind;
 use voku\AgentLoop\Init\ManagedAssetPlanner;
 use voku\AgentLoop\Init\ManagedAssetTarget;
 use voku\AgentLoop\Init\RepositorySetupService;
+use voku\AgentLoop\Tests\Support\ProjectAssets;
 
 /**
  * A managed asset that already holds exactly what this project projects is not a change (voku/agent-ui#274):
@@ -125,12 +125,9 @@ final class ManagedAssetUnchangedPlanTest extends TestCase
 
     public function testRepeatSyncPreservesIdenticalFilesAndManifests(): void
     {
-        foreach ([
-            'skills' => [new InitSyncSkillsCommand($this->root), 'skills/demo-skill/SKILL.md'],
-            'subagents' => [new InitSyncSubagentsCommand($this->root), 'agents/demo-role.md'],
-        ] as $kind => [$command, $relative]) {
-            $first = $this->runCommand($command, ['--agent=claude']);
-            self::assertSame(0, $first['exit'], $first['output']);
+        $first = $this->install(['--agent=claude']);
+        self::assertSame(0, $first['exit'], $first['output']);
+        foreach (['skills' => 'skills/demo-skill/SKILL.md', 'subagents' => 'agents/demo-role.md'] as $kind => $relative) {
             $target = $this->root . '/.claude/' . $relative;
             $manifest = $this->root . '/.claude/' . explode('/', $relative)[0] . '/.agent-loop-manifest.json';
             foreach ([$target, $manifest] as $path) {
@@ -138,7 +135,7 @@ final class ManagedAssetUnchangedPlanTest extends TestCase
                 self::assertTrue(touch($path, 1000000000));
             }
 
-            $again = $this->runCommand($command, ['--agent=claude']);
+            $again = $this->install(['--agent=claude']);
             self::assertSame(0, $again['exit'], $again['output']);
             clearstatcache();
             foreach ([$target, $manifest] as $path) {
@@ -150,27 +147,27 @@ final class ManagedAssetUnchangedPlanTest extends TestCase
 
     public function testSkillDryRunSaysUnchangedUntilTheSourceChanges(): void
     {
-        self::assertSame(0, $this->runCommand(new InitSyncSkillsCommand($this->root), ['--agent=claude'])['exit']);
+        self::assertSame(0, $this->install(['--agent=claude'])['exit']);
 
-        $unchanged = $this->runCommand(new InitSyncSkillsCommand($this->root), ['--agent=claude', '--dry-run']);
+        $unchanged = $this->install(['--agent=claude', '--dry-run']);
         self::assertSame(0, $unchanged['exit'], $unchanged['output']);
         self::assertStringContainsString('[DRY-RUN] sync skills: unchanged demo-skill', $unchanged['output']);
 
         file_put_contents($this->root . '/resources/skills/demo-skill/SKILL.md', "# Demo, revised\n");
-        $changed = $this->runCommand(new InitSyncSkillsCommand($this->root), ['--agent=claude', '--dry-run']);
+        $changed = $this->install(['--agent=claude', '--dry-run']);
         self::assertStringContainsString('[DRY-RUN] sync skills: update demo-skill', $changed['output']);
     }
 
     public function testSubagentDryRunSaysUnchangedUntilTheSourceChanges(): void
     {
-        self::assertSame(0, $this->runCommand(new InitSyncSubagentsCommand($this->root), ['--agent=claude'])['exit']);
+        self::assertSame(0, $this->install(['--agent=claude'])['exit']);
 
-        $unchanged = $this->runCommand(new InitSyncSubagentsCommand($this->root), ['--agent=claude', '--dry-run']);
+        $unchanged = $this->install(['--agent=claude', '--dry-run']);
         self::assertSame(0, $unchanged['exit'], $unchanged['output']);
         self::assertStringContainsString('[DRY-RUN] sync subagents: unchanged demo-role.md', $unchanged['output']);
 
         file_put_contents($this->root . '/resources/subagents/demo-role.md', "---\nname: demo-role\ndescription: Demo role.\n---\n\nLocate, then stop.\n");
-        $changed = $this->runCommand(new InitSyncSubagentsCommand($this->root), ['--agent=claude', '--dry-run']);
+        $changed = $this->install(['--agent=claude', '--dry-run']);
         self::assertStringContainsString('[DRY-RUN] sync subagents: update demo-role.md', $changed['output']);
     }
 
@@ -223,12 +220,9 @@ final class ManagedAssetUnchangedPlanTest extends TestCase
      *
      * @return array{exit: int, output: string}
      */
-    private function runCommand(InitSyncSkillsCommand|InitSyncSubagentsCommand $command, array $tokens): array
+    private function install(array $tokens): array
     {
-        ob_start();
-        $exit = $command->run($tokens);
-
-        return ['exit' => $exit, 'output' => (string) ob_get_clean()];
+        return ProjectAssets::install($this->root, $tokens);
     }
 
     private function removeDirectory(string $path): void

@@ -36,7 +36,7 @@ final class DispatcherTest extends TestCase
 
     public function testHelpIsPrintedAndSucceeds(): void
     {
-        $this->assertRun(['agent-loop', 'help'], 0, ['agent-loop - unified CLI', 'edit', 'board', 'learn', 'map', 'recall', 'prompt', 'memory', 'workflow', 'init']);
+        $this->assertRun(['agent-loop', 'help'], 0, ['agent-loop - unified CLI', 'edit', 'board', 'learn', 'map', 'recall', 'memory', 'workflow', 'setup']);
     }
 
     public function testNoArgumentsShowsHelp(): void
@@ -71,7 +71,7 @@ final class DispatcherTest extends TestCase
             ['board'],
             ['learn', 'help'],
             ['recall', 'help'],
-            ['prompt', 'guidance-gaps'],
+            ['recall', 'prompt', 'guidance-gaps'],
             ['session', 'help'],
         ] as $args) {
             ob_start();
@@ -239,7 +239,7 @@ final class DispatcherTest extends TestCase
 
     public function testInitEditAndMapNamespacesRoute(): void
     {
-        $this->assertRun(['agent-loop', 'init', 'help'], 0, ['agent-loop init doctor', 'sync-skills', 'install-plan']);
+        $this->assertRun(['agent-loop', 'setup', 'help'], 0, ['agent-loop setup doctor', 'install-assets', 'sync-hooks']);
         $this->assertRun(['agent-loop', 'edit', 'help'], 0, ['agent-loop edit CLASS::METHOD', '--runner-command']);
         $this->assertRun(['agent-loop', 'map', 'help'], 0, ['agent-map - compact PHP symbol maps', 'agent-map query']);
     }

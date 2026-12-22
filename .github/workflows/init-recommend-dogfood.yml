@@ -88,9 +88,9 @@ jobs:
             local project="$GITHUB_WORKSPACE/build/init-recommend-real-php/$name"
             test "$(git -C "$project" rev-parse HEAD)" = "$expected_sha"
             test -z "$(git -C "$project" status --porcelain)"
-            (cd "$project" && php "$GITHUB_WORKSPACE/bin/agent-loop" init recommend --format=json) > "$proof/real-$name.json"
-            (cd "$project" && php "$GITHUB_WORKSPACE/bin/agent-loop" init plan --format=json) > "$proof/real-$name-plan.json"
-            (cd "$project" && php "$GITHUB_WORKSPACE/bin/agent-loop" init plan --format=json --language=fr-FR) > "$proof/real-$name-language.json"
+            (cd "$project" && php "$GITHUB_WORKSPACE/bin/agent-loop" setup recommend --format=json) > "$proof/real-$name.json"
+            (cd "$project" && php "$GITHUB_WORKSPACE/bin/agent-loop" setup plan --format=json) > "$proof/real-$name-plan.json"
+            (cd "$project" && php "$GITHUB_WORKSPACE/bin/agent-loop" setup plan --format=json --language=fr-FR) > "$proof/real-$name-language.json"
             jq -e '.mode == "read_only" and .file_changes == [] and .review_diffs[0].pointer == "/prompting/language" and .review_diffs[0].after == "fr-fr" and .review_diffs[0].execution == "not_authorized"' "$proof/real-$name-language.json" > /dev/null
             jq -e '
               .schema_version == 1

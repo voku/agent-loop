@@ -27,7 +27,7 @@ The first-draft lens is adversarial without creating a finding quota. `STATUS: c
 
 ## Optional Deterministic Observation
 
-When `init tools` reports `slop-scan` as available, it can supply heuristic
+When `setup tools` reports `slop-scan` as available, it can supply heuristic
 findings alongside the default review. Ask it for the delta between the base and
 the candidate — do not hand-roll one from two `scan` runs:
 

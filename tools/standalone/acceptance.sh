@@ -129,9 +129,9 @@ agent-loop setup scaffold --prefix=DEMO >"$work/scaffold.log" 2>&1 || { cat "$wo
 agent-loop setup sync-githooks >"$work/githooks.log" 2>&1 || { cat "$work/githooks.log"; fail "setup sync-githooks failed"; }
 hook_env=$(cat .githooks/lib/agent-loop-hooks.env)
 contains "$hook_env" "AGENT_LOOP_BIN='agent-loop'" || fail "git hooks do not call the standalone command: $hook_env"
-status=$(agent-loop init status 2>&1) || true
-contains "$status" "[OK] CLI: agent-loop" || fail "init status does not report the standalone CLI"
-contains "$status" "vendor/bin/agent-loop" && fail "init status still projects vendor/bin/agent-loop"
+status=$(agent-loop setup status 2>&1) || true
+contains "$status" "[OK] CLI: agent-loop" || fail "setup status does not report the standalone CLI"
+contains "$status" "vendor/bin/agent-loop" && fail "setup status still projects vendor/bin/agent-loop"
 git add -A
 git commit -qm "Install agent-loop assets" -m "WHY: the fixture needs managed assets before workflow work." \
     || fail "commit through the installed git hooks failed"

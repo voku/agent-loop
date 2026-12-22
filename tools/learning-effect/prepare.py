@@ -144,6 +144,7 @@ def install_governance(args: argparse.Namespace, repo: Path, log: Path) -> str |
         return None
     run([executable("composer"), "install", "--no-interaction", "--no-progress"], cwd=tool_dir, log=log)
     lock = json.loads((tool_dir / "composer.lock").read_text(encoding="utf-8"))
+    # The pinned default release predates `agent-loop setup` and knows this command only as `init`.
     run([str(tool_dir / "vendor" / "bin" / "agent-loop"), "init", "install-assets", f"--agent={args.host}"], cwd=repo, log=log)
     return next((p["version"] for p in lock["packages"] if p["name"] == "voku/agent-loop"), None)
 

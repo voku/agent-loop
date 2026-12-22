@@ -194,7 +194,7 @@ final class InitToolsProjectComposerTest extends TestCase
     private function runCliTools(): string
     {
         $command = sprintf(
-            'cd %s && %s %s init tools --refresh 2>&1',
+            'cd %s && %s %s setup tools --refresh 2>&1',
             escapeshellarg($this->root),
             escapeshellarg(\PHP_BINARY),
             escapeshellarg(dirname(__DIR__) . '/bin/agent-loop'),

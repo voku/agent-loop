@@ -20,10 +20,9 @@ final class CliSurfaceContractTest extends TestCase
         'learn',
         'verify',
         'workflow',
-        'board:verify',
         'memory',
         'review',
-        'init',
+        'setup',
     ];
 
     public function testReadmeStableNamespacesMatchExecutableHelp(): void
@@ -56,7 +55,7 @@ final class CliSurfaceContractTest extends TestCase
         $readme = file_get_contents(dirname(__DIR__) . '/README.md');
         self::assertNotFalse($readme);
         self::assertStringContainsString('## Start a repository', $readme);
-        self::assertStringContainsString('vendor/bin/agent-loop init scaffold', $readme);
+        self::assertStringContainsString('vendor/bin/agent-loop setup scaffold', $readme);
         self::assertStringContainsString('docs/quick-start.md', $readme);
     }
 

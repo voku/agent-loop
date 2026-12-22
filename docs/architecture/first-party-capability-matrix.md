@@ -24,7 +24,7 @@ This is the current ownership map for first-party agent behavior. Historical mig
 | Subagent representation and mutation intent | `voku/agent-loop` | Render one canonical role into host-native representation; project mutation enforcement only where the host exposes an owned native mapping |
 | Host authority policy projection | `voku/agent-loop` | Project only policy that the host can represent honestly; keep trust, Auto Mode, and other user/runtime decisions outside repository ownership |
 | Workflow/bootstrap hooks | `voku/agent-loop` | Project workflow/navigation/evidence discipline through explicit host adapters; do not smuggle engineering skills into every session |
-| Host capability/discovery reporting | `voku/agent-loop` | Report adapter capability through `HostCapabilityMatrix` and converge current repository integration through `init host-status`; never claim runtime consumption from file presence |
+| Host capability/discovery reporting | `voku/agent-loop` | Report adapter capability through `HostCapabilityMatrix` and converge current repository integration through `setup host-status`; never claim runtime consumption from file presence |
 
 ## Engineering-skill boundary
 
@@ -72,7 +72,7 @@ Status meanings are strict:
 - `degraded`: a native adapter exists, but the stronger runtime/delegation behavior implied by the capability is unverified or has been observed not to hold at a validated runtime boundary;
 - `unsupported`: `agent-loop` has no adapter/projector for the capability.
 
-`init host-status` separately reports whether the current repository projection is present and current. Neither `supported` nor a current projection proves that a running host session consumed it.
+`setup host-status` separately reports whether the current repository projection is present and current. Neither `supported` nor a current projection proves that a running host session consumed it.
 
 A stronger runtime claim requires separate host evidence. PR #727 provides one
 bounded example: Codex 0.157.0 explicitly selecting

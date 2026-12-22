@@ -77,14 +77,14 @@ final class InitDoctorCommandTest extends TestCase
         self::assertStringContainsString('[WARN] Composer: invalid composer.json', $result['output']);
     }
 
-    public function testDoctorReportsMigrationCompatibleMakeTargets(): void
+    public function testDoctorReportsTheHostsOwnAgentAssetMakeTargets(): void
     {
-        file_put_contents($this->root . '/Makefile', ".PHONY: validate_agent_skills install_agent_skills\nvalidate_agent_skills:\n\t@true\ninstall_agent_skills:\n\t@true\n");
+        file_put_contents($this->root . '/Makefile', ".PHONY: validate_agent_skills install_agent_assets\nvalidate_agent_skills:\n\t@true\ninstall_agent_assets:\n\t@true\n");
 
         $result = $this->runDoctor([]);
 
         self::assertStringContainsString('[OK] Make: Makefile found', $result['output']);
-        self::assertStringContainsString('[OK] Make agent assets: found validate_agent_skills, install_agent_skills', $result['output']);
+        self::assertStringContainsString('[OK] Make agent assets: found validate_agent_skills, install_agent_assets', $result['output']);
     }
 
     public function testDoctorTreatsPackageMakeIncludeAsCanonicalMakeSurface(): void
@@ -101,7 +101,7 @@ final class InitDoctorCommandTest extends TestCase
             $result['output'],
         );
         self::assertStringNotContainsString(
-            '[WARN] Make agent assets: no migration-compatible agent asset targets found',
+            '[WARN] Make agent assets: no agent asset targets found',
             $result['output'],
         );
     }

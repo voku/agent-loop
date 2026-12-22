@@ -146,7 +146,7 @@ jobs:
           git add composer.json composer.lock .gitignore src tests
           git commit -m 'fixture: initial class constant removal consumer'
 
-          vendor/bin/agent-loop init scaffold --demo --agent=codex
+          vendor/bin/agent-loop setup scaffold --demo --agent=codex
           vendor/bin/agent-loop workflow plan DEMO-1 \
             --by installed-class-constant-removal-dogfood \
             --file src/Greeter.php \

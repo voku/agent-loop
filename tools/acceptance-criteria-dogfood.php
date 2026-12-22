@@ -36,7 +36,7 @@ final class AcceptanceCriteriaDogfood
 
         try {
             $this->runCommand(['composer', 'update', '--no-interaction', '--prefer-dist', '--no-progress', '--no-ansi']);
-            $this->runCommand(['vendor/bin/agent-loop', 'init', 'scaffold']);
+            $this->runCommand(['vendor/bin/agent-loop', 'setup', 'scaffold']);
             $this->plan();
             $revision = $this->assertContract('candidate');
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Published Composer consumer proof of docs/quick-start.md, "Existing Composer project: one governed task end to end":
 #
-#   composer require voku/agent-loop:$LOOP_RELEASE -> init scaffold -> host-status -> setup sync-policy -> host-status
+#   composer require voku/agent-loop:$LOOP_RELEASE -> setup scaffold -> host-status -> setup sync-policy -> host-status
 #   -> board card create -> enter -> workflow plan -> enter -> workflow approve (fixture actor) -> enter
 #   -> pipeline: investigate, build, pre-review-validation, correctness-review, blindspot-review, verify
 #   -> finish rounds (review digest, Learning disposition) -> workflow status complete
@@ -116,14 +116,14 @@ commit 'Install published Agent Loop'
 step composer-test-before-fix 1 - composer test
 
 # --- Install and set up the host (quick-start.md:31-42). ---
-step init-scaffold 0 - "$loop" init scaffold --prefix=ONBOARD --agent=claude
-step host-status 0 command "$loop" init host-status --agent=claude --format=json
+step init-scaffold 0 - "$loop" setup scaffold --prefix=ONBOARD --agent=claude
+step host-status 0 command "$loop" setup host-status --agent=claude --format=json
 check '.next_action | contains("setup sync-policy")'
 step setup-sync-policy 0 - "$loop" setup sync-policy --agent=claude
-step host-status-after-sync 0 host_work "$loop" init host-status --agent=claude --format=json
+step host-status-after-sync 0 host_work "$loop" setup host-status --agent=claude --format=json
 check '.next_action | contains("Commit the Agent Loop setup")'
 commit 'Scaffold Agent Loop'
-step host-status-after-commit 0 none "$loop" init host-status --agent=claude --format=json
+step host-status-after-commit 0 none "$loop" setup host-status --agent=claude --format=json
 
 # --- Create the task and plan it (quick-start.md:46-69). ---
 step board-card-create 0 - "$loop" board card create "$task" --title='Double the retry delay' --lane=BACKLOG \

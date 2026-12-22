@@ -205,30 +205,20 @@ final class InitSyncManifest
     /**
      * Records fresh projections for `$sources`.
      *
-     * `$retainedEntries` names entries that stay desired although this write did
-     * not materialize them. Their current records are kept verbatim: a scoped
-     * sync copies only part of the desired set, and rebuilding the manifest from
-     * that part alone would strip the ownership evidence of the rest - a package
-     * copy `install-assets` projected would turn unmanaged, and a deleted one
-     * would stop being reported. Retained records are never re-derived from
-     * current sources, so nothing is re-blessed here.
-     *
      * @param array<string, ManagedAssetSource> $sources target entry => semantic source
      * @param list<HostCapability> $requiredCapabilities
      * @param list<string> $adoptedEntries
-     * @param list<string> $retainedEntries
      */
     public function writeProjections(
         array $sources,
         array $requiredCapabilities,
         array $adoptedEntries = [],
-        array $retainedEntries = [],
     ): void {
         $this->writeProjectionRecords(
             $sources,
             self::capabilityValues($requiredCapabilities),
             $adoptedEntries,
-            $retainedEntries,
+            [],
         );
     }
 
@@ -236,6 +226,7 @@ final class InitSyncManifest
      * Records fresh projections for `$sources` in a root outside the project, like {@see writeProjections()}, but
      * keeps the capabilities the manifest already requires and adds `$requiredCapabilities` to them. Such a root is
      * shared, and the records this write keeps may belong to another project whose requirements must survive it.
+     * `$retainedEntries` names those records; they are kept verbatim and never re-derived from current sources.
      *
      * @param array<string, ManagedAssetSource> $sources target entry => semantic source
      * @param list<HostCapability> $requiredCapabilities

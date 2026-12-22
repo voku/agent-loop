@@ -20,7 +20,7 @@ A task's lifecycle state lives under `.agent-loop/`. The owner stores write it, 
 
 **This repository** commits `.agent-loop/init.json`, `.agent-loop/githooks.json` and the `.agent-loop/learning/` tree, apart from `learning/history/` and `learning/.derived/`. The root `.gitignore` ignores the rest of `.agent-loop/`, including `contracts/` and `runs/`, so no pull request here commits Contract or Run files. Lineage is published instead: the issue and pull request text name the Contract and Run and link to retained artifacts.
 
-**A consumer project** gets a narrower default from `bin/agent-loop init scaffold`. Its `.agent-loop/.gitignore` ignores `/map/`, `/recall/`, `/sessions/`, `/edit/`, `*.lock` and `/tool-inventory.json`. It leaves `contracts/`, `runs/`, `diagnostics/`, `risks/` and `learning/` trackable, so a consumer can keep its governed history in Git. That is the project's choice, and the table below helps make it.
+**A consumer project** gets a narrower default from `bin/agent-loop setup scaffold`. Its `.agent-loop/.gitignore` ignores `/map/`, `/recall/`, `/sessions/`, `/edit/`, `*.lock` and `/tool-inventory.json`. It leaves `contracts/`, `runs/`, `diagnostics/`, `risks/` and `learning/` trackable, so a consumer can keep its governed history in Git. That is the project's choice, and the table below helps make it.
 
 | Path | What it is | Commit? |
 |---|---|---|

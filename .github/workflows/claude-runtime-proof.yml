@@ -67,8 +67,8 @@ jobs:
 
           (
             cd "${proof_root}"
-            "${GITHUB_WORKSPACE}/bin/agent-loop" init scaffold --demo --agent=claude
-            "${GITHUB_WORKSPACE}/bin/agent-loop" init install-assets --agent=claude
+            "${GITHUB_WORKSPACE}/bin/agent-loop" setup scaffold --demo --agent=claude
+            "${GITHUB_WORKSPACE}/bin/agent-loop" setup install-assets --agent=claude
 
             projection_digest() {
               {
@@ -169,7 +169,7 @@ jobs:
 
           (
             cd "${PROOF_ROOT}"
-            "${GITHUB_WORKSPACE}/bin/agent-loop" init install-assets --agent=claude
+            "${GITHUB_WORKSPACE}/bin/agent-loop" setup install-assets --agent=claude
 
             projection_digest() {
               {
@@ -205,7 +205,7 @@ jobs:
 
           (
             cd "${PROOF_ROOT}"
-            "${GITHUB_WORKSPACE}/bin/agent-loop" init sync-policy --agent=claude
+            "${GITHUB_WORKSPACE}/bin/agent-loop" setup sync-policy --agent=claude
           )
 
           test -f "${PROOF_ROOT}/.claude/settings.json"
@@ -305,7 +305,7 @@ jobs:
                 "$(sha256sum "${GITHUB_WORKSPACE}/resources/hooks/claude/hooks/${hook_file}" | cut -d' ' -f1)"
             done
 
-            vendor/bin/agent-loop init install-assets --agent=claude --with-hooks
+            vendor/bin/agent-loop setup install-assets --agent=claude --with-hooks
 
             : > "${EVIDENCE_ROOT}/claude-context-hook-source.sha256"
             for hook_file in context.php runtime.php; do
@@ -407,7 +407,7 @@ jobs:
             test "$(sha256sum vendor/voku/agent-loop/resources/hooks/claude/hooks/pre_tool_use_policy.php | cut -d' ' -f1)" = \
               "$(sha256sum "${GITHUB_WORKSPACE}/resources/hooks/claude/hooks/pre_tool_use_policy.php" | cut -d' ' -f1)"
 
-            vendor/bin/agent-loop init install-assets --agent=claude --with-hooks
+            vendor/bin/agent-loop setup install-assets --agent=claude --with-hooks
           )
 
           test -f "${PROOF_ROOT}/.claude/settings.json"
@@ -509,7 +509,7 @@ jobs:
                 },
                 reinstall_convergence: {
                   evidence_class: "installed_projection",
-                  mechanism: "two consecutive init install-assets --agent=claude runs with identical owned projection digest",
+                  mechanism: "two consecutive setup install-assets --agent=claude runs with identical owned projection digest",
                   status: (if $projection_before == $projection_after then "observed" else "unverified" end)
                 },
                 direct_form_permission_deny_enforcement: {

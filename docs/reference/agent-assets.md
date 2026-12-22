@@ -4,7 +4,7 @@
 
 `agent-loop` owns workflow governance, persisted state, evidence boundaries, narrow role routing, and host projection. Reusable engineering judgment belongs to `voku/agent-skills` or the focused `agent-*` package that owns it.
 
-The Composer package installs reviewed local assets only. Normal `init` does not clone repositories, run remote installers, or require a plugin marketplace.
+The Composer package installs reviewed local assets only. `setup` does not clone repositories, run remote installers, or require a plugin marketplace.
 
 Canonical package roots:
 
@@ -26,7 +26,7 @@ Do not duplicate engineering semantics in package workflow skills merely because
 ## First-party install and self-discovery
 
 ```bash
-vendor/bin/agent-loop init host-status --format=json
+vendor/bin/agent-loop setup host-status --format=json
 ```
 
 When exactly one probed coding-host executable is visible, `host-status` selects it automatically. Otherwise it returns `decision_required` with the explicit `--agent` choice it needs. Antigravity currently has no stable CLI probe and therefore requires explicit selection. Cursor is also intentionally unprobed in this slice: its CLI executable is named `agent`, which is too generic for filename-only auto-detection, so select it explicitly with `--agent=cursor`.
@@ -34,9 +34,9 @@ When exactly one probed coding-host executable is visible, `host-status` selects
 Follow the returned `next_action_kind` / `next_action` until no repository-owned action remains. A normal convergence starts by installing the package-owned assets:
 
 ```bash
-vendor/bin/agent-loop init install-assets --agent=all --dry-run
-vendor/bin/agent-loop init install-assets --agent=all
-vendor/bin/agent-loop init host-status --format=json
+vendor/bin/agent-loop setup install-assets --agent=all --dry-run
+vendor/bin/agent-loop setup install-assets --agent=all
+vendor/bin/agent-loop setup host-status --format=json
 ```
 
 `voku/agent-loop` requires `voku/agent-skills` (`^0.3.3`), so Composer installs it with Loop; a consumer root does not require it separately. If an older root still pins `voku/agent-skills:^0.1` or `^0.2`, remove that constraint or raise it to `^0.3`, otherwise Composer holds `voku/agent-loop` at an older release.
@@ -49,12 +49,12 @@ vendor/bin/agent-loop init host-status --format=json
 }
 ```
 
-Then run `vendor/bin/agent-loop init install-assets --agent=all`. An entry that is already projected by default, or that the installed package does not ship, is ignored and reported as `[INFO] setup config:` by `install-assets` and `sync-skills`. A skill copy that earlier `cp -r` or `npx skills add` instructions placed in a target root is unmanaged: `install-assets` stops at it with `unmanaged target already exists` and names the choices: `--adopt-existing` records the existing copy as managed without touching its content, `--force` overwrites it. Projection proves that assets were installed for supported hosts; it does not prove a host discovered or followed a skill, nor that the skill improved engineering outcomes.
+Then run `vendor/bin/agent-loop setup install-assets --agent=all`. An entry that is already projected by default, or that the installed package does not ship, is ignored and reported as `[INFO] setup config:` by `install-assets`. A skill copy that earlier `cp -r` or `npx skills add` instructions placed in a target root is unmanaged: `install-assets` stops at it with `unmanaged target already exists` and names the choices: `--adopt-existing` records the existing copy as managed without touching its content, `--force` overwrites it. Projection proves that assets were installed for supported hosts; it does not prove a host discovered or followed a skill, nor that the skill improved engineering outcomes.
 
 For development against an unreleased catalog candidate, an explicitly pinned checkout can still be projected:
 
 ```bash
-vendor/bin/agent-loop init install-assets \
+vendor/bin/agent-loop setup install-assets \
   --agent=all \
   --extra-skills-root=/path/to/agent-skills/skills
 ```
@@ -74,7 +74,7 @@ When an external local skill root is part of the repository's normal setup, pers
 
 Configured extra skill roots may be project-relative or absolute local paths. They join the owner-computed desired set used by install/status/doctor/host-status; removing a root from the config makes its managed entries stale on the next default sync. The config never clones, downloads, or otherwise resolves a remote source. CLI `--extra-skills-root` remains an invocation-scoped additive override and is never written back into config.
 
-`--agent=all` projects workflow skills and package roles for Codex, Claude Code, OpenCode, Copilot, Gemini CLI, Antigravity, and Cursor. Claude Code 2.1.277+ has built-in `agents-md` plugin support, but its default `claude-md-or-agents-md` mode loads `AGENTS.md` only when the project has no Claude instruction file. agent-loop therefore keeps `CLAUDE.md` with `@AGENTS.md` as the deterministic repository-level import shim instead of depending on per-user plugin options or fallback behavior. Cursor reuses the managed root `AGENTS.md` instruction router, projects skills to `.cursor/skills/<name>/SKILL.md`, and projects subagents to `.cursor/agents/<name>.md`. Executable workflow/bootstrap hook bundles remain an explicit opt-in for Codex and Claude Code. Cursor authority policy is a separate `init sync-policy --agent=cursor` projection into `.cursor/hooks.json`, not a generic hook-bundle install.
+`--agent=all` projects workflow skills and package roles for Codex, Claude Code, OpenCode, Copilot, Gemini CLI, Antigravity, and Cursor. Claude Code 2.1.277+ has built-in `agents-md` plugin support, but its default `claude-md-or-agents-md` mode loads `AGENTS.md` only when the project has no Claude instruction file. agent-loop therefore keeps `CLAUDE.md` with `@AGENTS.md` as the deterministic repository-level import shim instead of depending on per-user plugin options or fallback behavior. Cursor reuses the managed root `AGENTS.md` instruction router, projects skills to `.cursor/skills/<name>/SKILL.md`, and projects subagents to `.cursor/agents/<name>.md`. Executable workflow/bootstrap hook bundles remain an explicit opt-in for Codex and Claude Code. Cursor authority policy is a separate `setup sync-policy --agent=cursor` projection into `.cursor/hooks.json`, not a generic hook-bundle install.
 
 Codex 0.176.0 and later list skills to the model by name only: the Codex feature `omit_skill_descriptions` is on by default, so the model sees a skill's description only after it opens the skill. To show the descriptions, set this in the project's `.codex/config.toml` (Codex reads project configuration in trusted projects only) or in the user's own Codex configuration:
 
@@ -98,7 +98,7 @@ When `host-status` recommends `setup install-assets`, its `next_action_effects` 
 - Cursor shell policy uses a native `.cursor/hooks.json` `beforeShellExecution` entry plus an agent-loop-owned guard script with `failClosed: true`; unrelated hook entries remain project-owned and are preserved; Cursor CLI policy and MCP authority coverage remain separate and unclaimed;
 - Copilot, Gemini CLI, and Antigravity can still converge portable assets even though agent-loop has no repository policy projector for them;
 - canonical `mutation: read-only` projects to Cursor frontmatter `readonly: true`; that is deterministic adapter evidence, not proof that a running Cursor instance discovered or enforced the role;
-- canonical `mutation: read-only` projects to Claude frontmatter `tools: Read, Grep, Glob, Bash, Skill`, for package roles and for a project's own roles alike. This is tool selection: the role is offered these tools and carries no other tool schema in its context. It is not a permission (no permission setting changes) and not enforcement (Bash stays, so `subagent-read-only-enforcement` remains `unsupported` for Claude). A project installed before this line receives it for the package roles with `init install-assets --agent=claude`, and for the roles of its own subagent root also with `init sync-subagents --agent=claude`. Until that install ran, `init host-status --agent=claude` reports `subagents: missing`, names the four package role files under `outdated` and returns the `install-assets` command as the next action, and `init status` lists them as `stale` (see [Desired set, materialization, and retention](#desired-set-materialization-and-retention)). Claude Code reads the agent files again in a new session;
+- canonical `mutation: read-only` projects to Claude frontmatter `tools: Read, Grep, Glob, Bash, Skill`, for package roles and for a project's own roles alike. This is tool selection: the role is offered these tools and carries no other tool schema in its context. It is not a permission (no permission setting changes) and not enforcement (Bash stays, so `subagent-read-only-enforcement` remains `unsupported` for Claude). A project installed before this line receives it with `setup install-assets --agent=claude`. Until that install ran, `setup host-status --agent=claude` reports `subagents: missing`, names the four package role files under `outdated` and returns the `install-assets` command as the next action, and `setup status` lists them as `stale` (see [Desired set](#desired-set)). Claude Code reads the agent files again in a new session;
 - Cursor `pre-tool-guardrail` and `repository-hooks` are `degraded` until a real Cursor runtime proves hook execution; session/subagent bootstrap remain unsupported;
 - `runtime_boundary` describes trust, Auto Mode, runtime discovery, or other host-owned decisions and is never authority to mutate them automatically.
 
@@ -175,43 +175,39 @@ Hooks are behavioral guardrails, never correctness or security boundaries. Produ
 - `degraded`: a native adapter exists, but the stronger host runtime/delegation behavior has not been observed;
 - `unsupported`: agent-loop has no adapter/projector for that capability.
 
-Skill/subagent projection is not proof of host discovery or runtime execution. `init host-status` reports current projection separately and never upgrades file presence into runtime consumption. See `FIRST_PARTY_CAPABILITY_MATRIX.md` for the current matrix.
+Skill/subagent projection is not proof of host discovery or runtime execution. `setup host-status` reports current projection separately and never upgrades file presence into runtime consumption. See `FIRST_PARTY_CAPABILITY_MATRIX.md` for the current matrix.
 
 ## Current commands
 
 ```bash
-vendor/bin/agent-loop init doctor
-vendor/bin/agent-loop init status
-vendor/bin/agent-loop init host-status --format=json
-vendor/bin/agent-loop init tools
-vendor/bin/agent-loop init validate --kind=all
-vendor/bin/agent-loop init install-plan --profile=linux --agent=codex
-vendor/bin/agent-loop init install-plan --profile=linux --agent=cursor
-vendor/bin/agent-loop init install-assets --agent=all --dry-run
-vendor/bin/agent-loop init host-status --agent=cursor --format=json
-vendor/bin/agent-loop init sync-policy --agent=codex --dry-run
-vendor/bin/agent-loop init sync-policy --agent=claude --dry-run
-vendor/bin/agent-loop init sync-policy --agent=opencode --dry-run
-vendor/bin/agent-loop init sync-policy --agent=cursor --dry-run
-vendor/bin/agent-loop init sync-skills --agent=codex --skills-root=resources/skills --dry-run
-vendor/bin/agent-loop init sync-subagents --agent=codex --dry-run
-vendor/bin/agent-loop init sync-hooks --agent=codex --dry-run
-vendor/bin/agent-loop init sync-hooks --agent=claude --dry-run
+vendor/bin/agent-loop setup doctor
+vendor/bin/agent-loop setup status
+vendor/bin/agent-loop setup host-status --format=json
+vendor/bin/agent-loop setup tools
+vendor/bin/agent-loop setup validate --kind=all
+vendor/bin/agent-loop setup install-assets --agent=all --dry-run
+vendor/bin/agent-loop setup host-status --agent=cursor --format=json
+vendor/bin/agent-loop setup sync-policy --agent=codex --dry-run
+vendor/bin/agent-loop setup sync-policy --agent=claude --dry-run
+vendor/bin/agent-loop setup sync-policy --agent=opencode --dry-run
+vendor/bin/agent-loop setup sync-policy --agent=cursor --dry-run
+vendor/bin/agent-loop setup sync-hooks --agent=codex --dry-run
+vendor/bin/agent-loop setup sync-hooks --agent=claude --dry-run
 ```
 
 `doctor`, `status`, and `host-status` are read-only. Mutation lives behind explicit `install-assets` / `sync-*` commands.
 
-## Desired set, materialization, and retention
+### System tools
 
-For one resolved `.agent-loop/init.json`, the managed skill and subagent source resolvers compute one **desired set**: the configured project roots, configured `extra_skills_roots`, and the enabled first-party package exports (`package_skills` / `package_subagents`). Maintainer-only package skills belong to it only in their owner repository. `install-assets`, `status`, `doctor`, and `host-status` all read that set. The commands differ only in what they materialize:
+`rg` (ripgrep) and `jq` help every coding host; `setup tools` shows whether they are there. Check them by hand with `rg --version` and `jq --version`, in the environment the host runs in (WSL2, Linux or Windows). Install a missing one through your reviewed operating-system package source: agent-loop never fetches or runs an installer.
 
-| Command | Materializes | Prunes managed entries outside |
-| --- | --- | --- |
-| `install-assets` | the whole desired set plus invocation-scoped `--extra-*-root` sources | the desired set plus invocation-scoped extra roots |
-| `sync-skills` / `sync-subagents` without roots | desired entries under the configured project root; configured extra/package copies are retained | the desired set |
-| `sync-skills --skills-root=...` / `sync-subagents --subagents-root=...` | exactly those roots | exactly those roots |
+After an install, restart the coding host in that environment so it reads the new instructions, skills and roles. Codex loads project rules for a trusted project only: read `.codex/rules/agent-loop.rules` before you grant trust.
 
-A default-mode sync never restores a missing package copy and never drops its manifest record, so `status` and `doctor` keep reporting it as locally modified and `host-status` keeps `install-assets` as the next action. Disabling a package flag makes its previously projected copies stale, and the next default-mode sync removes them.
+## Desired set
+
+For one resolved `.agent-loop/init.json`, the managed skill and subagent source resolvers compute one **desired set**: the configured project roots, configured `extra_skills_roots`, and the enabled first-party package exports (`package_skills` / `package_subagents`). Maintainer-only package skills belong to it only in their owner repository. `install-assets`, `status`, `doctor`, and `host-status` all read that set. `install-assets` writes the whole set plus invocation-scoped `--extra-*-root` sources and removes managed entries outside it.
+
+A missing package copy is reported by `status` and `doctor` as locally modified, and `host-status` returns `install-assets` as the next action, which restores it. Switching a package flag off makes its installed copies stale, and the next `install-assets` removes them.
 
 An installed copy can be outdated although nobody touched it: after an agent-loop upgrade that changes only how a source is rendered for a host, the file and its source are still what the last install recorded. `status` and `host-status` compare the installed copy with what this agent-loop would project now, as the install plan does. In a target root inside the project, `status` lists such an entry as `stale` under `Managed asset drift`, and `host-status` reports its kind (`skills` or `subagents`) as `missing`, names the entry as `<kind>/<entry>` in `outdated` (an `Outdated:` line in the text format) and returns `install-assets` as the next action. `doctor` counts the entry as `stale`. `install-assets --dry-run` lists the entry as an update, and the install replaces it. `outdated` also names an entry whose source changed since the last install while the installed copy was not touched; `status` lists that entry as `stale` too. A locally modified copy and an adopted one keep their own state and are not listed under `outdated`. Nothing is installed automatically.
 
@@ -254,9 +250,9 @@ A project whose tooling runs inside a container declares that runtime once in `.
 }
 ```
 
-`init sync-githooks` (also invoked by `install-assets`) resolves each value with one precedence rule: an explicit `--container-*` flag, then `runtime.container`, then the value already in the generated `.githooks/lib/agent-loop-hooks.env`, then empty. The generated hooks then run their checks in that container when it is reachable: inside it, through `docker compose exec` for the service, or through `docker exec` for a running container of the image. If Docker is unavailable or no configured container is running, they fall back to host execution, so a declared runtime is a target, not a guarantee. An empty environment always means host execution. The workdir is passed to `cd` as an argument, never interpolated into shell source. Values containing control characters are rejected. Before this, a re-sync without flags silently rewrote the environment and moved a container-bound project's pre-commit checks onto the host. Invalid entries (unknown keys, empty values, a relative `workdir`) produce `init config` warnings and are ignored.
+`setup sync-githooks` (also invoked by `install-assets`) resolves each value with one precedence rule: an explicit `--container-*` flag, then `runtime.container`, then the value already in the generated `.githooks/lib/agent-loop-hooks.env`, then empty. The generated hooks then run their checks in that container when it is reachable: inside it, through `docker compose exec` for the service, or through `docker exec` for a running container of the image. If Docker is unavailable or no configured container is running, they fall back to host execution, so a declared runtime is a target, not a guarantee. An empty environment always means host execution. The workdir is passed to `cd` as an argument, never interpolated into shell source. Values containing control characters are rejected. Before this, a re-sync without flags silently rewrote the environment and moved a container-bound project's pre-commit checks onto the host. Invalid entries (unknown keys, empty values, a relative `workdir`) produce `init config` warnings and are ignored.
 
-The package make fragment (`resources/make/agent-loop.mk`) reuses the same runtime. When the including Makefile defines no `AGENT_LOOP_RUN`, its `agent_workflow_*` targets (the targets that call `AGENT_LOOP_RUN`) run through the generated `$(AGENT_LOOP_GITHOOKS_DIR)/lib/agent-loop-hooks.sh`: in the declared container when it is reachable, otherwise on the host. Without a generated hook library they run directly on the host as before. A host-defined `AGENT_LOOP_RUN` always takes precedence. The `init`/`install_*`/`sync_*` asset targets call `AGENT_LOOP_INIT` directly and are not routed this way. "In the declared container" is decided by the hook library: inside a container (`/.dockerenv`) it runs in place only when the checkout being worked on is located at the declared workdir, i.e. the Git top-level of the current directory resolves to the same real path. A different container that merely has the same path uses the normal compose/docker/host resolution instead. The command reaches the runtime as one quoted argument; nothing parses `next_action` or maps lifecycle actions to targets.
+The package make fragment (`resources/make/agent-loop.mk`) reuses the same runtime. When the including Makefile defines no `AGENT_LOOP_RUN`, its `agent_workflow_*` targets (the targets that call `AGENT_LOOP_RUN`) run through the generated `$(AGENT_LOOP_GITHOOKS_DIR)/lib/agent-loop-hooks.sh`: in the declared container when it is reachable, otherwise on the host. Without a generated hook library they run directly on the host as before. A host-defined `AGENT_LOOP_RUN` always takes precedence. The `agent_init_*`/`validate_*`/`install_*` asset targets call `AGENT_LOOP_INIT` directly and are not routed this way. "In the declared container" is decided by the hook library: inside a container (`/.dockerenv`) it runs in place only when the checkout being worked on is located at the declared workdir, i.e. the Git top-level of the current directory resolves to the same real path. A different container that merely has the same path uses the normal compose/docker/host resolution instead. The command reaches the runtime as one quoted argument; nothing parses `next_action` or maps lifecycle actions to targets.
 
 ## Map boundary
 
@@ -294,10 +290,10 @@ A source recheck is not adaptation evidence, and an upstream benchmark is not pr
 ## Validation
 
 ```bash
-vendor/bin/agent-loop init validate --kind=all
-vendor/bin/agent-loop init install-assets --agent=all --dry-run
-vendor/bin/agent-loop init host-status --format=json
-vendor/bin/agent-loop init doctor
+vendor/bin/agent-loop setup validate --kind=all
+vendor/bin/agent-loop setup install-assets --agent=all --dry-run
+vendor/bin/agent-loop setup host-status --format=json
+vendor/bin/agent-loop setup doctor
 vendor/bin/phpunit --filter 'AgentDisciplineHook|InitInstallAssets|InitHostStatus|OpenCodeHostProjection|Init'
 vendor/bin/phpstan analyse --configuration=phpstan.neon.dist --memory-limit=512M
 composer dogfood:discipline
@@ -314,9 +310,9 @@ Package-owned skills and roles can be projected from the installed Composer
 package into supported coding hosts, without downloading remote agent code:
 
 ```bash
-vendor/bin/agent-loop init install-assets --agent=all --dry-run
-vendor/bin/agent-loop init install-assets --agent=all
-vendor/bin/agent-loop init host-status --format=json
+vendor/bin/agent-loop setup install-assets --agent=all --dry-run
+vendor/bin/agent-loop setup install-assets --agent=all
+vendor/bin/agent-loop setup host-status --format=json
 ```
 
 `install-assets --dry-run` shows the exact managed asset changes the current

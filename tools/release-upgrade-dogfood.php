@@ -88,7 +88,7 @@ final class ReleaseUpgradeDogfood
         $before = $this->startTask($scenario, 'UPGRADE-LEGAL-1', 'Resume the same governed Run after upgrading the installed release set.');
 
         $this->installCandidate($scenario);
-        $this->agentLoop($scenario, ['init', 'doctor']);
+        $this->agentLoop($scenario, ['setup', 'doctor']);
         $afterUpgrade = $this->identity($scenario, 'UPGRADE-LEGAL-1');
         $this->assertSameIdentity($before, $afterUpgrade, 'status after package upgrade');
 
@@ -390,7 +390,7 @@ final class ReleaseUpgradeDogfood
             '--no-interaction', '--prefer-dist', '--no-progress', '--no-ansi',
         ], $scenario->root);
         $this->assertComposerGraph($scenario, false);
-        $this->agentLoop($scenario, ['init', 'scaffold', '--prefix=UPGRADE']);
+        $this->agentLoop($scenario, ['setup', 'scaffold', '--prefix=UPGRADE']);
         $this->execute(['git', 'add', '-A'], $scenario->projectRoot);
         $this->execute(['git', 'commit', '-m', 'fixture: baseline repository'], $scenario->projectRoot);
     }
