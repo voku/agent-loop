@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-22
+
 ### Changed
 
 - Require `voku/agent-map` `^0.26.15`, up from `^0.26.5`. A map no longer contains the files of agent-map's own PHPStan cache, which made it grow with every PHPStan-backed build; an existing map loses them at its next full build. A search result no longer names a map snapshot that its line numbers do not belong to, for example after an interrupted index refresh; an index that an earlier version left in that state needs one `agent-loop map search-index build`. agent-map now refuses a symbols file and a relations file from different builds. The five refactoring workflows test this version instead of 0.26.5.
