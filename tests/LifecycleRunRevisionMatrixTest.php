@@ -658,7 +658,7 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
         $level = ob_get_level();
         ob_start();
         try {
-            $exit = (new HostFrontDoorApplication($fixture->root))->run($command, [self::TASK, '--format=json', ...$extra]);
+            $exit = (new HostFrontDoorApplication($fixture->root))->run($command, [self::TASK, '--details', '--format=json', ...$extra]);
         } finally {
             $output = '';
             while (ob_get_level() > $level) {
