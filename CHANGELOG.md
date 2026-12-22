@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `finish --revalidate` runs the declared validation again when a blind-spot report exists already (#1868). A failure caused by the environment could not be cleared then: `finish` and `repair` advised `--revalidate`, but it did nothing, and only a change to the code or a deleted report helped.
+
 ## [0.21.72] - 2026-12-22
 
 ### Fixed
