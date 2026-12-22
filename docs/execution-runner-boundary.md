@@ -425,6 +425,12 @@ outcomes, and a bounded prompt prepared by `agent-loop`.
 Recall remains derived context. Map remains navigation. Neither becomes approval
 or validation authority merely because it appears in a bundle.
 
+The prompt carries the Recall briefing as untrusted project data, inside a
+Markdown fence that is longer than any run of backticks in it. A heading or a
+completion marker line in the briefing therefore stays visibly part of it. A
+task with a ready execution contract gets that contract instead, as instructions
+and without a fence.
+
 ## Bounded execution-environment observation
 
 `ExecutionEnvironmentObservation` is optional runtime evidence, not a second

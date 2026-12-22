@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- The Recall briefing in a stage prompt stands inside a Markdown fence that is longer than any run of backticks in it, and the sentence before it says so. The briefing is untrusted project data. Without the fence, a line in it could pass for a heading of the prompt, for the end of the briefing or for the completion marker.
+
 ## [0.23.0] - 2026-12-22
 
 This release has breaking changes: old command names fail and name the new one, and saved state from old versions is refused instead of repaired. [UPGRADING.md](UPGRADING.md) names what to change.
