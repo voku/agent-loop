@@ -347,7 +347,8 @@ final readonly class HostFrontDoorCommand
             // A Run prepared earlier keeps its execution plan and its isolated worktree (#1724): one removed meanwhile
             // is created again.
             try {
-                if (($manifest->references['execution_plan']['state'] ?? null) === RunManifestProjector::PLAN_MISSING) {
+                if (($manifest->references['execution_plan']['state'] ?? null) === RunManifestProjector::PLAN_MISSING
+                    && !TaskValidity::blocks($manifest->disagreements)) {
                     (new RunManifestTransitionWriter($this->rootPath))->write($taskId->value);
                     $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
                 }
