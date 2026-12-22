@@ -8,6 +8,9 @@ on:
       - 'tools/published-consumer-onboarding.sh'
   workflow_dispatch:
 
+env:
+  LOOP_RELEASE: '0.21.71'
+
 jobs:
   published-consumer-delegated-approval:
     name: Published Composer consumer delegated approval
@@ -15,8 +18,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-    env:
-      LOOP_RELEASE: '0.21.44'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -123,8 +124,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-    env:
-      LOOP_RELEASE: '0.21.47'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -151,8 +150,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-    env:
-      LOOP_RELEASE: '0.21.44'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -258,16 +255,18 @@ jobs:
           for entry in entries:
               assert normalize(entry) in flattened, entry
           assert len(card["choices"]) >= 3
+          # The brief names the choices on one line; the full card says what each one does.
+          assert "Choices: " + " · ".join(choice["label"] for choice in card["choices"]) in flattened
           commands = set()
           for choice in card["choices"]:
               effect = choice["label"] + ": " + choice["effect"]
-              assert normalize(effect) in flattened, effect
+              assert normalize(effect) in normalize(details), effect
               if choice.get("command"):
                   commands.add(choice["command"])
           assert commands
           for command in commands:
               assert short.count(command) == 1, command
-          print("Published decision brief preserves the tested Contract fields and choice effects.")
+          print("Published decision brief preserves the tested Contract fields and choices; the full card preserves the choice effects.")
 
           visual = json.loads((evidence / "decision-brief-visual.json").read_text())
           assert entered["decision_visual"]["status"] == "not_generated"
@@ -285,7 +284,8 @@ jobs:
           markup = html.unescape(page.read_text())
           assert view["subject_digest"] in markup
           linked = {choice["command"] for choice in bound["card"]["choices"] if choice.get("command")}
-          assert linked == {f"{command} --explanation {digest}" for command in commands}
+          # Abandon retires the revision instead of deciding on it, so it takes no explanation.
+          assert linked == {command if " workflow retire " in command else f"{command} --explanation {digest}" for command in commands}
           assert all(command in markup for command in linked)
           print("Published CLI links the pending decision to its archived HTML choices.")
           PY
