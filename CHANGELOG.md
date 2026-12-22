@@ -18,6 +18,10 @@ This release has breaking changes: old command names fail and name the new one, 
 - The Make include has one target for skills, roles and instructions, `install_client_assets` (#1868). `AGENT=codex` limits it to one client. It replaces 16 targets.
 - Require `voku/agent-recall-compiler` `^0.31.3` (#1868). Its `agent-recall-consumer` skill calls `setup paths`; the version before still told agents to run the removed `init paths`.
 
+### Fixed
+
+- The approval card lists a changed check before each review, and a changed proof of an acceptance criterion. When a new Contract revision changed only one of them, the card said "No Contract field changed".
+
 ## [0.22.1] - 2026-12-22
 
 ### Changed
