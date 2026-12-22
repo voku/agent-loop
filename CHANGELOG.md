@@ -3,6 +3,9 @@
 ### Changed
 
 - The JSON of `enter`, `finish`, `quick`, `workflow plan` and `workflow status <task-id>` is short (#1868). An agent reads every answer, and most of each one was the whole run manifest and the decision card, which the next step does not need. The answer now has the next step, the warnings and blockers, the pending decision with its brief, `state`, `run_id`, one state per owner (`states`, with `reasons`) and `verification` with what the open close gate asks for. `--details` adds `manifest`, the complete `context`, `human_decision.card`, the brief's `blocks` and the storage details. While a decision is pending the context is left out, as in text output. Breaking for scripts that read these fields: add `--details`, also to `workflow status`, which knows the option now.
+- `enter` leads straight to the first pipeline stage (#1868). It named `pipeline status`, whose only answer was `pipeline stage`. `finish`, `workflow status` and `workflow close` name `pipeline stage` too while a stage is open. `pipeline status` stays the next step where something else comes first, for example a changed candidate.
+- `finish` asks for the review acknowledgement and the Learning conclusion in one step when nothing else is open (#1868). The template has `--reviewed-report-sha256` and `--learning`, and the answer has what both need. Two calls close a task instead of three. The separate calls still work.
+- The task-start skill says when an agent may use `quick` (#1868): only for a small change the developer asked for in exactly this form.
 
 ### Fixed
 

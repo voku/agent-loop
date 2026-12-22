@@ -14,6 +14,7 @@ use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\PipelineNextStep;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunManifestTransitionWriter;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
@@ -171,7 +172,7 @@ final readonly class WorkflowCloseCommand
                 'next_action' => match ($route) {
                     'execution_contract' => "agent-loop workflow status {$taskId} --format=json",
                     'execution_plan' => "agent-loop enter {$taskId}",
-                    'execution_review' => "agent-loop pipeline status {$taskId} --format=json",
+                    'execution_review' => PipelineNextStep::action($taskId, $readiness->nonWaivableFailures[0]['detail']),
                     // The Learning template needs an acknowledged review first;
                     // workflow status names whichever step comes next.
                     'learning_authority', 'stale_learning_binding' => "agent-loop workflow status {$taskId} --format=json",
@@ -392,7 +393,7 @@ final readonly class WorkflowCloseCommand
                 } elseif ($result['gate'] === 'execution_plan') {
                     echo "[ACTION REQUIRED] The execution plan is missing. Run agent-loop enter {$taskId} to restore it, then complete its stages. Accepted risk does not replace it.\n";
                 } elseif ($result['gate'] === 'execution_review') {
-                    echo "[ACTION REQUIRED] Run agent-loop pipeline status {$taskId} --format=json, complete the independent review stages, then close again.\n";
+                    echo "[ACTION REQUIRED] Run {$result['next_action']}, complete the independent review stages, then close again.\n";
                 } elseif ($result['route'] === 'learning_authority' || $result['route'] === 'stale_learning_binding') {
                     echo "[FAIL] workflow close: {$result['message']}\n";
                 } else {

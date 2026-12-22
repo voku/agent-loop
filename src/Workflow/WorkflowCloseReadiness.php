@@ -71,6 +71,15 @@ final readonly class WorkflowCloseReadiness
     }
 
     /**
+     * Whether nothing but the review acknowledgement and the Learning conclusion is open, so one `finish` can take
+     * both. Any other open gate comes between them and may change what they are bound to.
+     */
+    public function needsOnlyReviewAndLearning(): bool
+    {
+        return $this->nonWaivableFailures === [] && array_column($this->gateFailures, 'gate') === ['review', 'learning_decision'];
+    }
+
+    /**
      * Whether a declared obligation ran against the current implementation and
      * failed, as opposed to simply having no current evidence yet.
      *

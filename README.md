@@ -77,7 +77,8 @@ exited 1 until the Run was complete; every non-zero exit came with the step that
 moved the task forward. Since #1482, `enter` and `finish` exit 2 whenever the next
 step is a human decision (`decision_required`), including the first Contract
 approval, which exited 1 in that run; a retired task exits 0 with next action
-`none`. Route on `next_action_kind`, not the exit code. The full table and
+`none`. Since #1868, `enter` names `pipeline stage` directly, and one `finish`
+takes `--reviewed-report-sha256` and `--learning` together. Route on `next_action_kind`, not the exit code. The full table and
 transcript are in [Your first governed task](docs/quick-start.md).
 
 ## Start a repository

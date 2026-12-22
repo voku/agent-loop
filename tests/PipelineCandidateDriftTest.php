@@ -209,8 +209,11 @@ final class PipelineCandidateDriftTest extends TestCase
             self::assertStringEndsWith(' --workspace ' . escapeshellarg($finishTree), $acknowledge['next_action']);
             $acknowledgeChoices = $this->finishChoiceCommands($finishTree, $acknowledge['next_action']);
             self::assertNotSame([], $acknowledgeChoices);
+            // The next action asks for the Learning conclusion in the same call; the card's choice acknowledges alone.
+            self::assertStringContainsString(' --learning <no_durable_learning|findings_recorded|follow_up_required> --by <actor> ', $acknowledge['next_action']);
+            $digest = $this->reviewSha256($finishTree);
             foreach ($acknowledgeChoices as $choice) {
-                self::assertSame($acknowledge['next_action'], $choice, 'the acknowledge choice runs the projected next action');
+                self::assertSame('agent-loop finish VER-1 --reviewed-report-sha256 ' . $digest . ' --by <actor> --workspace ' . escapeshellarg($finishTree), $choice);
             }
             // The review page the reviewer acknowledges is built from the worktree's reviewed content too.
             $presentation = $acknowledge['review_presentation'] ?? null;

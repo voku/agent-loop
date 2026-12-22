@@ -531,8 +531,9 @@ The recovered candidate must pass through the ordinary owner-side candidate
 observation, then the plan's deterministic pre-review validation gate, before a
 build result can advance to review. Correctness review, blind-spot review and
 final deterministic verification then run against the current candidate. Until that pipeline completes, close readiness remains blocked and
-`workflow status` routes to `pipeline status`, ahead of older close-out reports
-or Learning decisions. The exception is a recovered pipeline that stopped again
+`workflow status` routes to `pipeline stage` (or to `pipeline status`, when the
+candidate has to be settled first), ahead of older close-out reports or Learning
+decisions. The exception is a recovered pipeline that stopped again
 for execution Attention (#1480). Failing declared validation still comes first.
 Otherwise `workflow status`, `enter` and `finish` name the same decision as
 `pipeline status`:

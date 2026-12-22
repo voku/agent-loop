@@ -139,8 +139,20 @@ final class CanonicalActionKindTest extends TestCase
         $policy = (new RunPolicyEvaluator())->evaluate('E5-001', 'governed', $references, []);
 
         self::assertSame(RunPolicyEvaluation::KIND_COMMAND_TEMPLATE, $policy->nextActionKind);
-        self::assertStringContainsString('--reviewed-report-sha256 sha256:' . str_repeat('a', 64), $policy->nextAction);
-        self::assertStringContainsString('--by <actor>', $policy->nextAction);
+        self::assertSame('agent-loop finish E5-001 --reviewed-report-sha256 sha256:' . str_repeat('a', 64) . ' --by <actor>', $policy->nextAction);
+
+        // The projector adds the Learning question only when nothing else is open: one call then takes both answers.
+        foreach ([[], ['The delay is a bare literal.']] as $observations) {
+            $references['verification']['learning_disposition'] = ['review_observations' => $observations];
+            $policy = (new RunPolicyEvaluator())->evaluate('E5-001', 'governed', $references, []);
+
+            self::assertSame(RunPolicyEvaluation::KIND_COMMAND_TEMPLATE, $policy->nextActionKind);
+            self::assertStringStartsWith(
+                'agent-loop finish E5-001 --reviewed-report-sha256 sha256:' . str_repeat('a', 64) . ' --learning <no_durable_learning|findings_recorded|follow_up_required> --by <actor> ',
+                $policy->nextAction,
+            );
+            self::assertSame($observations !== [], str_contains($policy->nextAction, '--learning-reason'));
+        }
     }
 
     public function testIncompleteExecutionReviewPrecedesReportAcknowledgement(): void
@@ -152,7 +164,7 @@ final class CanonicalActionKindTest extends TestCase
 
         $policy = (new RunPolicyEvaluator())->evaluate('E5-001', 'governed', $references, []);
 
-        self::assertSame('agent-loop pipeline status E5-001 --format=json', $policy->nextAction);
+        self::assertSame('agent-loop pipeline stage E5-001', $policy->nextAction);
         self::assertSame(RunPolicyEvaluation::KIND_COMMAND, $policy->nextActionKind);
         self::assertFalse($policy->ordinaryCloseAllowed);
     }
@@ -200,20 +212,26 @@ final class CanonicalActionKindTest extends TestCase
                 $this->executionReviewReferences($state, 'independent review pipeline is incomplete at stage investigate'),
                 [],
             );
-            self::assertSame('agent-loop pipeline status E5-001 --format=json', $policy->nextAction);
+            self::assertSame('agent-loop pipeline stage E5-001', $policy->nextAction);
             self::assertSame(RunPolicyEvaluation::KIND_COMMAND, $policy->nextActionKind);
             self::assertStringNotContainsString('--reviewed-report-sha256', $policy->nextAction);
             self::assertFalse($policy->ordinaryCloseAllowed);
         }
 
-        foreach (['independent review pipeline has not started', 'independent review pipeline is waiting for Attention'] as $reason) {
+        foreach ([
+            'independent review pipeline has not started' => 'agent-loop pipeline stage E5-001',
+            'recovered execution pipeline: independent review pipeline is incomplete at stage build' => 'agent-loop pipeline stage E5-001',
+            // Something else than the next stage comes first, so pipeline status names it.
+            'independent review pipeline is waiting for Attention' => 'agent-loop pipeline status E5-001 --format=json',
+            'recovered execution pipeline: the workspace holds candidate b, not the reviewed candidate a' => 'agent-loop pipeline status E5-001 --format=json',
+        ] as $reason => $nextAction) {
             $policy = (new RunPolicyEvaluator())->evaluate(
                 'E5-001',
                 'governed',
                 $this->executionReviewReferences('unacknowledged', $reason),
                 [],
             );
-            self::assertSame('agent-loop pipeline status E5-001 --format=json', $policy->nextAction);
+            self::assertSame($nextAction, $policy->nextAction);
         }
     }
 

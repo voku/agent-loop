@@ -100,7 +100,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertSame('incomplete', $policy->state);
         self::assertFalse($policy->mutationAllowed);
         self::assertFalse($policy->ordinaryCloseAllowed);
-        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $policy->nextAction);
+        self::assertSame('agent-loop pipeline stage ABC-123', $policy->nextAction);
     }
 
     public function testMissingPersistedReviewEvidenceStaysOnExecutionReviewGate(): void
@@ -272,7 +272,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
             self::assertStringNotContainsString('stale validation evidence', $integrity);
         }
 
-        $this->assertStatusRoutesToPipelineStatus('independent review pipeline is incomplete at stage correctness-review');
+        $this->assertStatusRoutesToThePipelineStage('independent review pipeline is incomplete at stage correctness-review');
     }
 
     public function testPendingPipelineAttentionOutranksStaleIntegrityEvidence(): void
@@ -652,7 +652,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertSame('integrity', $readiness->nonWaivableFailures[1]['gate']);
         self::assertStringStartsWith('stale Learning decision: current Contract revision 1 / implementation ', $readiness->nonWaivableFailures[1]['detail']);
 
-        $this->assertStatusRoutesToPipelineStatus('independent review pipeline is incomplete at stage correctness-review');
+        $this->assertStatusRoutesToThePipelineStage('independent review pipeline is incomplete at stage correctness-review');
     }
 
     public function testStaleLearningBindingAloneOutranksANotStartedPipeline(): void
@@ -1096,7 +1096,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         );
         self::assertSame('integrity', $readiness->nonWaivableFailures[1]['gate'] ?? null);
 
-        $this->assertStatusRoutesToPipelineStatus('independent review pipeline is incomplete at stage verify');
+        $this->assertStatusRoutesToThePipelineStage('independent review pipeline is incomplete at stage verify');
     }
 
     public function testValidationConflictAttentionOutranksStaleIntegrityWhenSessionValidationPassed(): void
@@ -1161,8 +1161,8 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertStringContainsString('standing:', (string) ($manifest['learning']['reason'] ?? ''));
         self::assertSame('execution_review', $manifest['verification']['gate'] ?? null);
         // The pending stage keeps the route; the Learning template is not offered yet.
-        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $manifest['verification']['action'] ?? null);
-        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $policy->nextAction);
+        self::assertSame('agent-loop pipeline stage ABC-123', $manifest['verification']['action'] ?? null);
+        self::assertSame('agent-loop pipeline stage ABC-123', $policy->nextAction);
         self::assertSame(RunPolicyEvaluation::KIND_COMMAND, $policy->nextActionKind);
     }
 
@@ -1301,7 +1301,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
             'recovered execution pipeline: independent review pipeline is incomplete at stage build',
             $verification['reason'] ?? null,
         );
-        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $verification['action'] ?? null);
+        self::assertSame('agent-loop pipeline stage ABC-123', $verification['action'] ?? null);
         self::assertSame($verification['action'], $policy->nextAction);
         self::assertSame(RunPolicyEvaluation::KIND_COMMAND, $policy->nextActionKind);
     }
@@ -1316,7 +1316,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         $verification = $manifest['verification'];
         self::assertSame('execution_review', $verification['gate'] ?? null);
         self::assertSame('independent review pipeline has not started', $verification['reason'] ?? null);
-        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $verification['action'] ?? null);
+        self::assertSame('agent-loop pipeline stage ABC-123', $verification['action'] ?? null);
         self::assertSame($verification['action'], $policy->nextAction);
         self::assertSame(RunPolicyEvaluation::KIND_COMMAND, $policy->nextActionKind);
     }
@@ -1766,7 +1766,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertSame('decision_required', $status['policy']['next_action_kind'] ?? null);
     }
 
-    private function assertStatusRoutesToPipelineStatus(string $expectedReason): void
+    private function assertStatusRoutesToThePipelineStage(string $expectedReason): void
     {
         [, $statusOutput] = $this->runStatus(['--details', '--format=json']);
         $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
@@ -1775,12 +1775,12 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertSame('execution_review', $verification['gate'] ?? null);
         self::assertSame($expectedReason, $verification['reason'] ?? null);
         // The verification reference names the same command as the policy, not an extra hop through workflow status (#1252).
-        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $verification['action'] ?? null);
+        self::assertSame('agent-loop pipeline stage ABC-123', $verification['action'] ?? null);
         self::assertEquals(
-            ['executable' => 'agent-loop', 'arguments' => ['pipeline', 'status', 'ABC-123', '--format=json'], 'template' => false],
+            ['executable' => 'agent-loop', 'arguments' => ['pipeline', 'stage', 'ABC-123'], 'template' => false],
             $verification['action_invocation'] ?? null,
         );
-        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $status['manifest']['next_action'] ?? null);
+        self::assertSame('agent-loop pipeline stage ABC-123', $status['manifest']['next_action'] ?? null);
         self::assertSame('command', $status['policy']['next_action_kind'] ?? null);
     }
 

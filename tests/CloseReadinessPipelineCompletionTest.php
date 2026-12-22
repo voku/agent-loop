@@ -27,7 +27,7 @@ use voku\AgentSession\ValidationStatus;
 
 /**
  * GH-1252: end-to-end close readiness across a real pipeline. While a stage
- * is pending, finish routes to pipeline status and records no validation even
+ * is pending, finish routes to pipeline stage and records no validation even
  * though the session validation is already stale for the workspace; once the
  * pipeline completes, finish reconciles that stale validation against the
  * adopted candidate.
@@ -49,7 +49,7 @@ final class CloseReadinessPipelineCompletionTest extends TestCase
         $this->run->remove();
     }
 
-    public function testFinishRoutesAPendingStageToPipelineStatusThenRecordsFreshValidationAfterCompletion(): void
+    public function testFinishRoutesAPendingStageToItsStageCommandThenRecordsFreshValidationAfterCompletion(): void
     {
         self::assertSame('verify', (new ExecutionStateStore($this->run->root))->find('VER-1')?->currentStageId);
 
@@ -87,7 +87,7 @@ final class CloseReadinessPipelineCompletionTest extends TestCase
         self::assertFalse($this->policy()->mutationAllowed);
 
         [, $pending] = $this->finish();
-        self::assertSame('agent-loop pipeline status VER-1 --format=json', $pending['next_action'] ?? null, (string) json_encode($pending));
+        self::assertSame('agent-loop pipeline stage VER-1', $pending['next_action'] ?? null, (string) json_encode($pending));
         self::assertSame('command', $pending['next_action_kind'] ?? null);
         self::assertCount(1, $this->validationEvidence(), 'finish records no validation while a stage is pending.');
         self::assertSame('verify', (new ExecutionStateStore($this->run->root))->find('VER-1')?->currentStageId);

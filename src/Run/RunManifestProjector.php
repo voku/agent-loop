@@ -1302,7 +1302,7 @@ final class RunManifestProjector
                     ? (new WorkflowCloseReadinessInspector($this->rootPath))->pendingRecoveredExecutionFailure($contract, $run, $learningDecisionReader)
                     : null;
                 if ($recoveryFailure !== null) {
-                    $invocation = new RunCommandInvocation('agent-loop', ['pipeline', 'status', $taskId, '--format=json']);
+                    $invocation = new RunCommandInvocation('agent-loop', PipelineNextStep::arguments($taskId, $recoveryFailure));
 
                     return [
                         'owner' => 'agent-loop',
@@ -1310,7 +1310,7 @@ final class RunManifestProjector
                         'observation_mode' => 'checked',
                         'gate' => 'execution_review',
                         'reason' => $recoveryFailure,
-                        'action' => 'agent-loop pipeline status ' . $taskId . ' --format=json',
+                        'action' => PipelineNextStep::action($taskId, $recoveryFailure),
                         'action_invocation' => $invocation->toArray(),
                         'source' => $this->artifact($receipt->path),
                     ];
@@ -1413,7 +1413,7 @@ final class RunManifestProjector
                     $reference['host_work'] = $work;
                 }
             }
-            if (($failure['gate'] ?? null) === 'learning_decision') {
+            if (($failure['gate'] ?? null) === 'learning_decision' || $readiness->needsOnlyReviewAndLearning()) {
                 $observations = $this->reviewObservations($taskId, $run);
                 $reference['learning_disposition'] = [
                     'evaluate_reusable_learning' => true,
@@ -1613,8 +1613,8 @@ final class RunManifestProjector
         if (($failure['gate'] ?? null) === 'execution_plan') {
             return 'agent-loop enter ' . $taskId;
         }
-        if (self::isPendingExecutionReview($failure)) {
-            return 'agent-loop pipeline status ' . $taskId . ' --format=json';
+        if ($failure !== null && self::isPendingExecutionReview($failure)) {
+            return PipelineNextStep::action($taskId, $failure['detail']);
         }
         if (($failure['gate'] ?? null) === 'validation') {
             return $readiness->firstUnsatisfiedValidationCommand()
@@ -1653,15 +1653,15 @@ final class RunManifestProjector
      * An execution_review blocker that the pipeline can still advance (not
      * started, a current stage, or pending Attention, recovered or not), as
      * opposed to a terminal review failure. The same reasons route the policy
-     * next action to `pipeline status` (RunPolicyEvaluator), so the
+     * next action through PipelineNextStep (RunPolicyEvaluator), so the
      * verification reference names that command too instead of an extra hop
      * through `workflow status` (#1252).
      *
-     * @param array{gate: string, detail: string}|null $failure
+     * @param array{gate: string, detail: string} $failure
      */
-    private static function isPendingExecutionReview(?array $failure): bool
+    private static function isPendingExecutionReview(array $failure): bool
     {
-        if (($failure['gate'] ?? null) !== 'execution_review') {
+        if ($failure['gate'] !== 'execution_review') {
             return false;
         }
         $reason = $failure['detail'];
@@ -1681,8 +1681,8 @@ final class RunManifestProjector
         if (($failure['gate'] ?? null) === 'execution_plan') {
             return (new RunCommandInvocation('agent-loop', ['enter', $taskId]))->toArray();
         }
-        if (self::isPendingExecutionReview($failure)) {
-            return (new RunCommandInvocation('agent-loop', ['pipeline', 'status', $taskId, '--format=json']))->toArray();
+        if ($failure !== null && self::isPendingExecutionReview($failure)) {
+            return (new RunCommandInvocation('agent-loop', PipelineNextStep::arguments($taskId, $failure['detail'])))->toArray();
         }
         if (($failure['gate'] ?? null) === 'verify') {
             return (new RunCommandInvocation('agent-loop', ['verify', '--task-id=' . $taskId]))->toArray();

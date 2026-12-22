@@ -21,6 +21,19 @@ Do not hardcode `.agent-loop/` anywhere. It is the default, not the contract.
 
 ---
 
+## Fewer steps from `enter` to `finish` (#1868)
+
+Follow `next_action` and nothing changes for you. A script that expects fixed
+steps needs two changes:
+
+- `enter`, `finish` and `workflow status` name `agent-loop pipeline stage
+  <task-id>` while a stage is open, not `pipeline status`.
+- When only the review acknowledgement and the Learning conclusion are open, the
+  `finish` template asks for both: `--reviewed-report-sha256 <sha> --learning
+  <…> --by <actor>`. The two separate calls still work.
+
+---
+
 ## Short JSON from `enter`, `finish`, `quick`, `workflow plan` and `workflow status` (#1868)
 
 `--format=json` no longer carries the whole `manifest` or the decision card. A
