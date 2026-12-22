@@ -1096,8 +1096,10 @@ final readonly class HostFrontDoorCommand
                 // finish stays idempotent. --revalidate is the explicit re-run after a failure
                 // whose cause was outside the code (environment, missing tool, flaky service):
                 // the declared command runs again and its real result is recorded.
-                $revalidate = OptionTokens::hasFlag($tokens, 'revalidate');
-                if (($policy->mutationAllowed || $this->needsValidationReconciliation($manifest)) && ($revalidate || !$this->hasCurrentFailedValidation($manifest))) {
+                // It also runs when a review report exists already: the report closes mutation, but
+                // the next action still names --revalidate.
+                $revalidate = OptionTokens::hasFlag($tokens, 'revalidate') && $this->hasCurrentFailedValidation($manifest);
+                if ($revalidate || (($policy->mutationAllowed || $this->needsValidationReconciliation($manifest)) && !$this->hasCurrentFailedValidation($manifest))) {
                     [$contract, $run, $session] = $this->currentRunContext($taskId->value);
                     MapReadinessObservation::forget($this->rootPath);
                     (new WorkflowValidationRunner($this->rootPath))->run($contract, $run, $session);

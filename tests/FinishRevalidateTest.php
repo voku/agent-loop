@@ -11,6 +11,7 @@ use RuntimeException;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowReviewPreparer;
 use voku\AgentSession\SessionStore;
 
 /**
@@ -66,6 +67,28 @@ final class FinishRevalidateTest extends TestCase
         $revalidated = $this->finishJson(['--revalidate']);
         self::assertNotSame('host_work', $revalidated['next_action_kind'] ?? null, json_encode($revalidated, JSON_THROW_ON_ERROR));
         self::assertStringNotContainsString('validation evidence missing or not passed', (string) json_encode($revalidated, JSON_THROW_ON_ERROR));
+    }
+
+    /** `review blindspots` can write the report before finish validates; the advised --revalidate has to work then too. */
+    public function testRevalidateReRunsAnEnvironmentalFailureWhenAReviewReportExists(): void
+    {
+        $this->prepare('php -r "file_put_contents(\'runs\', \'x\', FILE_APPEND); exit(is_file(\'environment-ready\') ? 0 : 1);"');
+        (new WorkflowReviewPreparer($this->root))->prepare((new TaskContractStore($this->root))->load(self::TASK));
+
+        $failed = $this->finishJson([]);
+        self::assertStringContainsString('--revalidate', (string) ($failed['next_action'] ?? ''));
+
+        touch($this->root . '/environment-ready');
+        $this->finishJson([]);
+        self::assertStringEqualsFile($this->root . '/runs', 'x', 'Plain finish must not re-run a failed result.');
+
+        $revalidated = $this->finishJson(['--revalidate']);
+        self::assertStringEqualsFile($this->root . '/runs', 'xx');
+        self::assertNotSame('host_work', $revalidated['next_action_kind'] ?? null, json_encode($revalidated, JSON_THROW_ON_ERROR));
+
+        // Without a failed result the option changes nothing.
+        $this->finishJson(['--revalidate']);
+        self::assertStringEqualsFile($this->root . '/runs', 'xx');
     }
 
     public function testRevalidateRecordsARealFailureAgain(): void
