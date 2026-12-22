@@ -1,7 +1,17 @@
 name: Installed method removal refactor lifecycle
 
 on:
+  # Only changes that can affect a refactoring, and every release (its .release marker).
   pull_request:
+    paths:
+      - 'composer.json'
+      - 'composer.lock'
+      - 'bin/**'
+      - 'src/Edit/**'
+      - 'src/Map/**'
+      - '.release/**'
+      - '.github/workflows/installed-method-removal-refactor.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
