@@ -17,6 +17,7 @@ use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\UnreadableSessionEntry;
 use voku\AgentSession\UnreadableSessionMetadata;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 /**
  * #1263: a command that fails because agent-session cannot read Session metadata names the repair and the
@@ -486,7 +487,7 @@ final class UnreadableSessionRecoveryTest extends TestCase
         $contracts->create(self::TASK, 'Exercise.', ['src/Foo.php'], [], ['php -r "exit(0);"'], 'planner');
         $contract = $contracts->approve(self::TASK, 'approver', $contracts->load(self::TASK)->revision);
         $session = (new SessionStore())->create($this->sessionsRoot(), self::TASK, by: 'agent');
-        (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
         $recall = (new ProjectLayout($this->root))->recallTaskDirectory(self::TASK);
         mkdir($recall, 0o775, true);
         file_put_contents($recall . '/meta.json', json_encode([

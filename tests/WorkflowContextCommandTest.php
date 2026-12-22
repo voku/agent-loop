@@ -20,6 +20,7 @@ use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentSession\SessionStore;
 use voku\AgentLoop\Tests\Support\CachedAgentMapBuilder;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class WorkflowContextCommandTest extends TestCase
 {
@@ -550,7 +551,7 @@ final class WorkflowContextCommandTest extends TestCase
         $sessions = new SessionStore();
         $session = $sessions->load($this->root . '/.agent-loop/sessions', $this->sessionId());
 
-        (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
 
         $after = (new WorkflowContextCommand($this->root))->build('ABC-123', 120, 12000);
         $afterManifest = (new RunManifestProjector($this->root))->project('ABC-123');

@@ -294,7 +294,7 @@ final class LifecycleCellFixture
     {
         $session = (new SessionStore())->create((new ProjectLayout($this->root))->sessionsRoot(), self::TASK, by: self::ACTOR);
 
-        return (new GovernedRunStore($this->root))->prepare($this->contract(), $session, (new ProjectLayout($this->root))->learningRoot());
+        return ManualProfileLifecycleFixture::run($this->root, $this->contract(), $session, (new ProjectLayout($this->root))->learningRoot());
     }
 
     /**

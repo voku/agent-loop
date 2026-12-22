@@ -310,7 +310,7 @@ into one project verdict. Both views use one policy, in this order:
 | `candidate_changed` of a complete pipeline whose compared checkout still holds the base | `denied` / `candidate_not_adopted` |
 | `not_started`, `in_progress`, `waiting_for_attention`, `candidate_changed` | `denied` / `pipeline_owns_candidate` |
 | `none`, `selected` (approved, no Run yet) | `unknown` / `no_active_pipeline` |
-| `stale_plan`, `legacy_run`, `unreadable`, `stale_state`, anything else | `unknown` / `pipeline_state_unreadable` |
+| `stale_plan`, `missing_plan`, `unreadable`, `stale_state`, anything else | `unknown` / `pipeline_state_unreadable` |
 
 A completed pipeline is compared with the owner checkout exactly as
 `pipeline status <task-id>` compares it, so a candidate changed after

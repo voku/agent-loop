@@ -13,6 +13,7 @@ use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowReviewPreparer;
 use voku\AgentSession\SessionStore;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 /**
  * A validation failure whose cause was the environment (in real use: Composer
@@ -108,7 +109,7 @@ final class FinishRevalidateTest extends TestCase
         $contracts->create(self::TASK, 'Exercise finish --revalidate.', ['src/Foo.php'], [], [$validation], 'fixture-planner');
         $contract = $contracts->approve(self::TASK, 'fixture-approver', $contracts->load(self::TASK)->revision);
         $session = (new SessionStore())->create($this->root . '/.agent-loop/sessions', self::TASK, by: 'fixture-agent');
-        (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
 
         $recall = $this->root . '/.agent-loop/recall/' . self::TASK;
         mkdir($recall, 0o775, true);

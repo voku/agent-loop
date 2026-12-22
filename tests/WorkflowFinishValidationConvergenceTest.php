@@ -19,6 +19,7 @@ use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class WorkflowFinishValidationConvergenceTest extends TestCase
 {
@@ -310,7 +311,7 @@ final class WorkflowFinishValidationConvergenceTest extends TestCase
         );
         $contract = $contracts->approve($taskId, 'fixture-approver', $contracts->load($taskId)->revision);
         $session = (new SessionStore())->create($this->root . '/.agent-loop/sessions', $taskId, by: 'fixture-agent');
-        (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
 
         $recallDirectory = $this->root . '/.agent-loop/recall/' . $taskId;
         if (!mkdir($recallDirectory, 0o775, true) && !is_dir($recallDirectory)) {

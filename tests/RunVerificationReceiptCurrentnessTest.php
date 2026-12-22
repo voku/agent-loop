@@ -13,6 +13,7 @@ use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentSession\SessionStore;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class RunVerificationReceiptCurrentnessTest extends TestCase
 {
@@ -49,7 +50,8 @@ final class RunVerificationReceiptCurrentnessTest extends TestCase
             'VERIFY-328',
             by: 'fixture-agent',
         );
-        $run = (new GovernedRunStore($this->root))->prepare(
+        $run = ManualProfileLifecycleFixture::run(
+            $this->root,
             $contract,
             $session,
             $this->root . '/.agent-loop/learning',

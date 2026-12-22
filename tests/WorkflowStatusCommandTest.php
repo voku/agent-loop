@@ -21,6 +21,7 @@ use voku\AgentLoop\Workflow\WorkflowStatusCommand;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 final class WorkflowStatusCommandTest extends TestCase
 {
@@ -217,7 +218,7 @@ final class WorkflowStatusCommandTest extends TestCase
         file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
         $snapshot = ImplementationSnapshot::capture($this->root, $contract);
         $session = (new SessionStore())->create($this->root . '/.agent-loop/sessions', 'ABC-123', by: 'lars');
-        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $run = ManualProfileLifecycleFixture::run($this->root, $contract, $session, $this->root . '/.agent-loop/learning');
         $approved = $this->statusText('ABC-123');
         self::assertStringContainsString('Contract:', $approved);
         self::assertStringContainsString('revision 1', $approved);
