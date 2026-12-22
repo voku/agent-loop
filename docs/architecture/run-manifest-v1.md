@@ -87,6 +87,10 @@ Every reference identifies its owner and observation mode. File-backed evidence
 uses project-relative paths and SHA-256 digests. Mutable state is not copied merely
 for convenience when the owning package can expose a stable reference.
 
+The `search_index` reference has no digest, because the index can be hundreds of
+megabytes and every read would hash it. Its `state` and `snapshot` say which map
+it belongs to.
+
 ## Authority
 
 The manifest records what `agent-loop` observed. It does not make those
