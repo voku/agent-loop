@@ -12,8 +12,6 @@ final class CompatibilityContractDocumentationTest extends TestCase
     {
         $document = (string) file_get_contents(dirname(__DIR__) . '/docs/compatibility.md');
 
-        self::assertStringContainsString('ExecutionGateway', $document);
-        self::assertStringContainsString('public PHP symbol not named', $document);
         self::assertStringContainsString('durable authority', $document);
         self::assertStringContainsString('pruneable, resume-sensitive', $document);
         self::assertStringContainsString('derived/regenerable', $document);
@@ -27,9 +25,19 @@ final class CompatibilityContractDocumentationTest extends TestCase
     {
         $document = (string) file_get_contents(dirname(__DIR__) . '/docs/compatibility.md');
 
-        self::assertStringContainsString('private artifact filenames', $document);
+        self::assertStringContainsString('Private artifact filenames', $document);
         self::assertStringContainsString('Human CLI prose is never a sibling-package API', $document);
         self::assertStringContainsString('must never salvage it by reconstructing', $document);
         self::assertStringContainsString('already-internal', $document);
+    }
+
+    public function testPhpClassesStayOutsideTheOnePointZeroPromise(): void
+    {
+        $document = (string) file_get_contents(dirname(__DIR__) . '/docs/compatibility.md');
+
+        self::assertStringContainsString('No PHP class or method of `agent-loop` is part of the 1.0 promise', $document);
+        self::assertStringContainsString('ships in a minor release', $document);
+        self::assertStringNotContainsString('voku\\AgentLoop\\', $document);
+        self::assertStringNotContainsString('stable candidate', $document);
     }
 }
