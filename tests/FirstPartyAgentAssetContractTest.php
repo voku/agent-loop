@@ -35,11 +35,50 @@ final class FirstPartyAgentAssetContractTest extends TestCase
             'agent-loop-surgical-builder',
             ['runner=auto', 'smallest', 'scope'],
         ];
+    }
+
+    /** @return iterable<string, array{string, string, list<string>}> */
+    public static function skillBackedRoleProvider(): iterable
+    {
         yield 'code reviewer' => [
-            'agent-loop-code-review',
             'agent-loop-code-reviewer',
-            ['raw diff', 'agent-loop map', 'correctness'],
+            'agent-loop-code-review',
+            ['raw diff', 'agent-loop map', 'correctness', 'Read-only', '## Result', 'STATUS: findings', 'STATUS: clean', 'STATUS: blocked'],
         ];
+        yield 'blind-spot reviewer' => [
+            'agent-loop-blindspot-reviewer',
+            'agent-loop-blindspot-review',
+            ['Partial failure', 'Irreversible external writes', 'Audit trail', 'Abstraction justification', '### VERDICT:', '### Resolution Node'],
+        ];
+        yield 'solution triager' => [
+            'agent-loop-solution-triager',
+            'agent-loop-solution-triage',
+            ['already_implemented', 'verification_only', 'small_patch_needed', 'new_implementation_required', 'unclear', 'Read-only', '## Terminal Contract'],
+        ];
+    }
+
+    /**
+     * These subagents load their skill, so one call has one set of rules and one result format. They used to restate
+     * the skill with a second format and without some of its seams.
+     *
+     * @param list<string> $rules
+     */
+    #[DataProvider('skillBackedRoleProvider')]
+    public function testASkillBackedSubagentLeavesTheRulesToItsSkill(string $subagentName, string $skillName, array $rules): void
+    {
+        $root = dirname(__DIR__) . '/resources';
+        $subagentPath = $root . '/subagents/' . $subagentName . '.md';
+        self::assertSame([], SubagentDefinition::validationErrors($subagentPath));
+        $subagent = (string) file_get_contents($subagentPath);
+        $skill = (string) file_get_contents($root . '/skills/' . $skillName . '/SKILL.md');
+
+        self::assertStringContainsString('Load the installed `' . $skillName . '` skill before you start and follow it.', $subagent);
+        self::assertStringContainsString('read-only', $subagent);
+        self::assertStringContainsString('If the skill is not installed, name that gap in your result.', $subagent);
+        self::assertStringNotContainsString('```', $subagent, 'The result format belongs to the skill.');
+        foreach ($rules as $rule) {
+            self::assertStringContainsString($rule, $skill);
+        }
     }
 
     /** @param list<string> $invariants */

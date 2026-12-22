@@ -113,7 +113,7 @@ final readonly class WorkflowExplainCommand
             '_guide' => 'Fill in title, summary and blocks, delete what you do not need, then run: agent-loop workflow explain ' . $taskId . ' --from <file> '
                 . '(add --save so a host such as agent-ui can show it next to the decision). '
                 . 'Keep verified facts, assumptions and unknowns apart; every fact needs evidence a developer can check. '
-                . 'A preference is optional advisory text: add one only when the evidence supports it. See docs/workflow/decision-explanations.md.'
+                . 'A preference is optional advisory text: add one only when the evidence supports it. See https://github.com/voku/agent-loop/blob/main/docs/workflow/decision-explanations.md.'
                 . ($approval ? ' Keep the before/after diagram: draw the code or behavior today and after this Contract, with short labels and a label on every arrow.' : ''),
             '_policy' => [
                 'human_explanations' => $policy['interaction']['human_explanations'],

@@ -75,6 +75,9 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
         self::assertSame(0, $exit, json_encode($stage, JSON_THROW_ON_ERROR));
         self::assertSame($workspace, $stage['workspace']);
         self::assertStringNotContainsString('<workspace-with', (string) $stage['next_action']);
+        // A subagent that gets only the prompt still opens the worktree, not the main checkout.
+        $promptLine = "\nWorkspace: " . $workspace . ' (the project files of this Run are in this worktree, not in the main checkout;';
+        self::assertStringContainsString($promptLine, (string) $stage['prompt']);
         [$exit] = $this->pipeline(['submit', 'ISO-1', '--outcome', 'completed', '--summary', 'located']);
         self::assertSame(0, $exit);
 
@@ -95,6 +98,8 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
         self::assertSame(['agent-loop pipeline run ISO-1', 'command'], [$stage['next_action'], $stage['next_action_kind']]);
         [$exit, $validated] = $this->pipeline(['run', 'ISO-1']);
         self::assertSame(0, $exit, json_encode($validated, JSON_THROW_ON_ERROR));
+        [, $review] = $this->pipeline(['stage', 'ISO-1']);
+        self::assertStringContainsString($promptLine, (string) $review['prompt']);
         [$exit, $reviewed] = $this->pipeline(['submit', 'ISO-1', '--outcome', 'pass', '--summary', 'reviewed', '--context-id', 'ctx:review', '--artifact', 'src/Foo.php']);
         self::assertSame(0, $exit, json_encode($reviewed, JSON_THROW_ON_ERROR));
         [$exit, $verified] = $this->pipeline(['run', 'ISO-1']);
@@ -291,6 +296,7 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
             self::assertIsString($planJson);
             self::assertArrayNotHasKey('workspace', json_decode($planJson, true, 512, JSON_THROW_ON_ERROR), 'the plan keeps its bytes');
             self::assertNull((new ExecutionPlanStore($this->root))->boundWorkspace('ISO-1'));
+            self::assertStringNotContainsString("\nWorkspace: ", (string) $this->pipeline(['stage', 'ISO-1'])[1]['prompt']);
             self::assertDirectoryDoesNotExist($this->root . '.agent-loop-runs');
         }
     }
