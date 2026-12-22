@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.72] - 2026-12-22
+
 ### Fixed
 
 - A project that leaves its full suite to external CI no longer gets misleading warnings (#1974). The approval card reports no `remote_acceptance` problem when the Contract leaves every covered command to external CI. A declared project check that the Contract runs before review is no longer reported as omitted. While a plan is pending, `references.external_ci` of `enter` also names the project's `prepare` commands, so the planner can list the needed one.
