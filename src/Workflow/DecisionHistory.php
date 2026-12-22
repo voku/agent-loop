@@ -27,7 +27,6 @@ final readonly class DecisionHistory
     {
         $contracts = new TaskContractStore($this->rootPath);
         $current = $contracts->load($taskId);
-        $runs = $this->runsByRevision($taskId);
         $rows = [];
         $previous = null;
         foreach ([...$contracts->supersededRevisions($taskId), $current] as $contract) {
@@ -66,7 +65,7 @@ final readonly class DecisionHistory
                 'explanation_digest' => $digest,
                 'explanation' => $basis?->toArray(),
                 'human_read' => 'unknown',
-                'execution' => $contract === $current ? $this->currentExecution($contract) : $this->replacedExecution($contract, $runs),
+                'execution' => $this->execution($contract, $contract === $current),
             ];
             $previous = $contract;
         }
@@ -74,47 +73,19 @@ final readonly class DecisionHistory
         return $rows;
     }
 
-    /** @return array<int, GovernedRun|null> */
-    private function runsByRevision(string $taskId): array
-    {
-        try {
-            return (new GovernedRunStore($this->rootPath))->runsByRevision($taskId);
-        } catch (Throwable) {
-            // A damaged archive must not hide the Contract revisions.
-            return [];
-        }
-    }
-
-    /** @return array<string, mixed>|null */
-    private function currentExecution(TaskContract $contract): ?array
-    {
-        try {
-            $run = (new GovernedRunStore($this->rootPath))->findForContract($contract);
-        } catch (Throwable) {
-            return ['status' => 'unavailable'];
-        }
-
-        return $run === null ? null : $this->execution($run);
-    }
-
     /**
-     * @param array<int, GovernedRun|null> $runs
-     * @return array<string, mixed>|null null when no Run is recorded for the revision
+     * The retained evidence of the Run that worked for the revision.
+     *
+     * @return array<string, mixed>|null null when no Run is recorded for it
      */
-    private function replacedExecution(TaskContract $contract, array $runs): ?array
-    {
-        if (!array_key_exists($contract->revision, $runs)) {
-            return null;
-        }
-        $run = $runs[$contract->revision];
-
-        return $run === null ? ['status' => 'unavailable'] : $this->execution($run);
-    }
-
-    /** @return array<string, mixed> */
-    private function execution(GovernedRun $run): array
+    private function execution(TaskContract $contract, bool $isCurrent): ?array
     {
         try {
+            $runs = new GovernedRunStore($this->rootPath);
+            $run = $isCurrent ? $runs->findForContract($contract) : $runs->findForRevision($contract->taskId, $contract->revision);
+            if ($run === null) {
+                return null;
+            }
             $receipt = (new RunVerificationReceiptStore($this->rootPath))->findAt($this->runPath($run, 'verification.json'), $run->taskId);
             $review = (new ReviewAcknowledgementStore($this->rootPath))->findAt($this->runPath($run, 'review-acknowledgement.json'), $run->taskId);
             if ($receipt?->runId !== $run->runId || $receipt->contractRevision !== $run->contractRevision) {
@@ -163,10 +134,9 @@ final readonly class DecisionHistory
     /**
      * Who resolved a stop of the Run, and when. The response itself stays in the Run's record.
      *
-     * @return list<array{stage: string, attempt: int, kind: string|null, route: string|null, resolved_by: string, resolved_at: string}>|null
-     *     null when the records cannot be read
+     * @return list<array{stage: string, attempt: int, kind: string|null, route: string|null, resolved_by: string, resolved_at: string}>|array{status: 'unavailable'}
      */
-    private function attentionResolutions(GovernedRun $run): ?array
+    private function attentionResolutions(GovernedRun $run): array
     {
         try {
             $rows = [];
@@ -186,7 +156,7 @@ final readonly class DecisionHistory
 
             return $rows;
         } catch (Throwable) {
-            return null;
+            return ['status' => 'unavailable'];
         }
     }
 

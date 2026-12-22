@@ -831,14 +831,13 @@ final class GovernedRunStore
     }
 
     /**
-     * The task's Runs by the Contract revision they ended with: the archived ones, and the one still in place, which
-     * a newer revision leaves there until it is entered. Null for an archived Run whose run.json cannot be read.
+     * The Run that ended with a Contract revision: from the archive, or still in place, where a newer revision
+     * leaves it until it is entered. Null when none is recorded.
      *
-     * @return array<int, GovernedRun|null>
+     * @throws RuntimeException when the Run of that revision cannot be read
      */
-    public function runsByRevision(string $taskId): array
+    public function findForRevision(string $taskId, int $revision): ?GovernedRun
     {
-        $runs = [];
         $archive = (new ProjectLayout($this->rootPath))->runHistoryRoot($taskId);
         foreach (is_dir($archive) ? (scandir($archive) ?: []) : [] as $entry) {
             $directory = $archive . '/' . $entry;
@@ -847,32 +846,30 @@ final class GovernedRunStore
             }
             $path = $directory . '/run.json';
             try {
-                $run = is_file($path) && !is_link($path) ? $this->readAt($path, $taskId) : null;
-            } catch (RuntimeException) {
-                $run = null;
+                if (!is_file($path) || is_link($path)) {
+                    throw new RuntimeException('Archived governed Run artifact is missing or a symbolic link: ' . $path);
+                }
+                $run = $this->readAt($path, $taskId);
+            } catch (RuntimeException $damage) {
+                if ($this->supersededRevision($directory . '/supersession.json') === $revision) {
+                    throw $damage;
+                }
+                continue;
             }
-            $revision = $run->contractRevision ?? $this->supersededRevision($directory . '/supersession.json');
-            if ($revision !== null) {
-                $runs[$revision] = $run;
+            if ($run->contractRevision === $revision) {
+                return $run;
             }
         }
-        try {
-            $current = $this->find($taskId);
-        } catch (RuntimeException) {
-            // The caller asks for the current Run itself; its damage must not hide the archived ones.
-            $current = null;
-        }
-        if ($current !== null) {
-            $runs[$current->contractRevision] = $current;
-        }
+        $current = $this->find($taskId);
 
-        return $runs;
+        return $current?->contractRevision === $revision ? $current : null;
     }
 
     /** The Contract revision an archived Run was replaced at, as its supersession record names it. */
     private function supersededRevision(string $path): ?int
     {
-        $record = is_file($path) && !is_link($path) ? json_decode((string) file_get_contents($path), true) : null;
+        $contents = is_file($path) && !is_link($path) ? file_get_contents($path) : null;
+        $record = is_string($contents) ? json_decode($contents, true) : null;
         $revision = is_array($record) ? ($record['superseded_contract_revision'] ?? null) : null;
 
         return is_int($revision) ? $revision : null;

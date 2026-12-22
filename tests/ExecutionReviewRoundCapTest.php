@@ -618,8 +618,9 @@ final class ExecutionReviewRoundCapTest extends TestCase
 
         $record = $archives[0] . '/attention-resolutions/' . hash('sha256', $attention->id) . '.json';
         $this->whileDamaged($record, function () use ($history, $asCurrent): void {
-            self::assertSame(['attention_resolutions' => null] + $asCurrent, ['attention_resolutions' => null] + (array) $history->revisions('SUB-1')[0]['execution']);
-            self::assertNull(((array) $history->revisions('SUB-1')[0]['execution'])['attention_resolutions']);
+            $unavailable = ['status' => 'unavailable'];
+            self::assertSame(array_replace($asCurrent, ['attention_resolutions' => $unavailable]), $history->revisions('SUB-1')[0]['execution']);
+            self::assertStringContainsString('"attention_resolutions": { "status": "unavailable" }', $this->history());
         });
         foreach (['run.json', 'execution-state.json'] as $name) {
             $this->whileDamaged($archives[0] . '/' . $name, function () use ($history, $rows): void {
@@ -629,6 +630,12 @@ final class ExecutionReviewRoundCapTest extends TestCase
             });
         }
         self::assertSame($rows, $history->revisions('SUB-1'));
+
+        // An archive that must not be read is not the same as a revision that never had a Run.
+        $archive = dirname($archives[0]);
+        rename($archive, $archive . '-moved');
+        symlink($archive . '-moved', $archive);
+        self::assertSame([['status' => 'unavailable'], $rows[1]['execution']], array_column($history->revisions('SUB-1'), 'execution'));
     }
 
     private function history(string $format = 'text'): string

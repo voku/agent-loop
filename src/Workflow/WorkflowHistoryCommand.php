@@ -128,7 +128,7 @@ final readonly class WorkflowHistoryCommand
                         }
                         unset($value['stages']);
                         $resolutions = $value['attention_resolutions'] ?? null;
-                        if (is_array($resolutions)) {
+                        if (is_array($resolutions) && array_is_list($resolutions)) {
                             foreach ($resolutions as $resolution) {
                                 if (is_array($resolution)) {
                                     $output .= '|   ' . TerminalText::line(self::display($resolution['stage'] ?? null, $catalog) . ' · ' . sprintf(
