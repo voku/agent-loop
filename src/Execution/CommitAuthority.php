@@ -25,6 +25,8 @@ final readonly class CommitAuthority
     public const string REASON_NO_ACTIVE_PIPELINE = 'no_active_pipeline';
     public const string REASON_PIPELINE_STATE_UNREADABLE = 'pipeline_state_unreadable';
     public const string REASON_REMOTE_ACCEPTANCE_PUBLICATION = 'remote_acceptance_publication';
+    /** A completed pipeline compared with a checkout that still holds the base, not the reviewed candidate (#1615). */
+    public const string REASON_CANDIDATE_NOT_ADOPTED = 'candidate_not_adopted';
 
     /** Pipeline states in which the pipeline owns the uncommitted candidate. */
     private const array ACTIVE_STATES = ['not_started', 'in_progress', 'waiting_for_attention', 'candidate_changed'];
@@ -52,6 +54,19 @@ final readonly class CommitAuthority
             self::DENIED,
             self::REASON_PIPELINE_OWNS_CANDIDATE,
             'The governed pipeline owns the uncommitted candidate. Its stages forbid commits, and a commit would change the candidate under review.',
+        );
+    }
+
+    /**
+     * A completed pipeline whose compared checkout still holds the base on the approved scope (#1615): the reviewed
+     * candidate lives in another worktree. A commit here would not contain it, so it stays denied until it is adopted.
+     */
+    public static function candidateNotAdopted(): self
+    {
+        return new self(
+            self::DENIED,
+            self::REASON_CANDIDATE_NOT_ADOPTED,
+            'The governed pipeline is complete, but this checkout still holds the base, not the reviewed candidate. Adopt the reviewed candidate from its worktree first; a commit here would not contain it.',
         );
     }
 
@@ -88,10 +103,12 @@ final readonly class CommitAuthority
      * checked first, so a closed Run reads the same in both views; an ended (retired or verified) Run then has no
      * active pipeline; only a recognised active state is denied. Anything unrecognised cannot be determined.
      * `$publication` is the remote acceptance publication an in-progress Run waits for at verify (#1724), if any.
+     * `$candidateNotAdopted` says that a `candidate_changed` pipeline is complete and its compared checkout still
+     * holds the base (#1615); it only changes the reason a commit is denied.
      *
      * @param array{base_commit: string, candidate_revision: string}|null $publication
      */
-    public static function forPipelineState(string $pipelineState, bool $runEnded, ?array $publication = null): self
+    public static function forPipelineState(string $pipelineState, bool $runEnded, ?array $publication = null, bool $candidateNotAdopted = false): self
     {
         if ($pipelineState === 'complete') {
             return self::completedPipeline();
@@ -101,6 +118,9 @@ final readonly class CommitAuthority
         }
         if ($pipelineState === 'in_progress' && $publication !== null) {
             return self::remoteAcceptancePublication($publication['base_commit'], $publication['candidate_revision']);
+        }
+        if ($candidateNotAdopted && $pipelineState === 'candidate_changed') {
+            return self::candidateNotAdopted();
         }
         if (in_array($pipelineState, self::ACTIVE_STATES, true)) {
             return self::activePipeline();

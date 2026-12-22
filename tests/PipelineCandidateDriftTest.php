@@ -461,6 +461,42 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertSame('complete', $explicit['status'], 'The worktree still holds the reviewed candidate.');
     }
 
+    public function testCommitAuthorityNamesACandidateNotAdoptedIntoTheOwnerCheckout(): void
+    {
+        // #1615: a completed pipeline whose owner checkout still holds the base denies commits because the
+        // candidate is not here yet, not because the pipeline owns an uncommitted candidate.
+        $gateway = new ExecutionGateway($this->run->root);
+        self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
+
+        [, $status] = $this->pipeline(['status', 'VER-1']);
+        self::assertSame('candidate_changed', $status['status']);
+        self::assertStringContainsString('adopt the reviewed candidate from its worktree before finish', $status['next_action']);
+        $notAdopted = CommitAuthority::candidateNotAdopted()->toArray('VER-1', $status['commit_authority']['run_id']);
+        self::assertSame($notAdopted, $status['commit_authority']);
+        self::assertSame('denied', $notAdopted['status']);
+        self::assertSame('candidate_not_adopted', $notAdopted['reason_code']);
+        self::assertStringContainsString('complete, but this checkout still holds the base', $notAdopted['reason']);
+        [, $run] = $this->pipeline(['run', 'VER-1']);
+        self::assertSame($notAdopted, $run['commit_authority'], 'pipeline run reports what pipeline status reports.');
+        [, $all] = $this->pipeline(['status', '--all']);
+        self::assertSame('candidate_changed', $all['pipelines'][0]['pipeline_state']);
+        self::assertSame($notAdopted, $all['pipelines'][0]['commit_authority']);
+
+        [, $named] = $this->pipeline(['status', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame('complete', $named['status']);
+        self::assertSame('no_pipeline_restriction', $named['commit_authority']['reason_code']);
+
+        copy($this->run->workspace . '/src/Foo.php', $this->run->root . '/src/Foo.php');
+        [, $adopted] = $this->pipeline(['status', 'VER-1']);
+        self::assertSame('complete', $adopted['status']);
+        self::assertSame(CommitAuthority::completedPipeline()->toArray('VER-1', $adopted['commit_authority']['run_id']), $adopted['commit_authority']);
+
+        file_put_contents($this->run->root . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 3; }\n");
+        [, $changed] = $this->pipeline(['status', 'VER-1']);
+        self::assertSame('candidate_changed', $changed['status']);
+        self::assertSame(CommitAuthority::activePipeline()->toArray('VER-1', $changed['commit_authority']['run_id']), $changed['commit_authority'], 'Other drift keeps pipeline_owns_candidate.');
+    }
+
     public function testNamingTheUntouchedOwnerCheckoutAsWorkspaceNeverRecoversToTheBase(): void
     {
         $statePath = (new ExecutionStateStore($this->run->root))->path('VER-1');
