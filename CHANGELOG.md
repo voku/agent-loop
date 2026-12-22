@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-22
+
+This release has breaking changes for scripts: the JSON answers of `enter`, `finish`, `quick`, `workflow plan` and `workflow status` are shorter, and two steps of the workflow are gone. [UPGRADING.md](UPGRADING.md) names what to change. Whoever follows `next_action` changes nothing.
+
 ### Changed
 
 - The JSON of `enter`, `finish`, `quick`, `workflow plan` and `workflow status <task-id>` is short (#1868). An agent reads every answer, and most of each one was the whole run manifest and the decision card, which the next step does not need. The answer now has the next step, the warnings and blockers, the pending decision with its brief, `state`, `run_id`, one state per owner (`states`, with `reasons`) and `verification` with what the open close gate asks for. `--details` adds `manifest`, the complete `context`, `human_decision.card`, the brief's `blocks` and the storage details. While a decision is pending the context is left out, as in text output. Breaking for scripts that read these fields: add `--details`, also to `workflow status`, which knows the option now.
