@@ -134,7 +134,7 @@ final readonly class CommitAuthority
     {
         return $mutatingAgentStage
             ? 'Do not commit, push, merge, or rewrite unrelated work. Do not modify files outside the approved scope except disposable task-local work checks in a scratch area explicitly permitted by task or repository instructions. Scratch permission does not authorize other edits outside the approved scope or override host and sandbox restrictions.'
-            : 'Do not commit, push, merge, rewrite unrelated work, or modify files outside the approved scope.';
+            : 'This stage is read-only: do not commit, push or merge, and do not change any project file.';
     }
 
     /**

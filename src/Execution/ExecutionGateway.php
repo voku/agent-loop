@@ -3303,6 +3303,11 @@ final readonly class ExecutionGateway
             '',
             'Goal: ' . $contract->goal,
             'Allowed scope: ' . implode(', ', $contract->scope),
+            // Approved by a human, so they stand here and not only in the Recall block, which is untrusted data and is
+            // absent when an execution contract replaces it.
+            ...self::contractList('Acceptance criteria (required outcomes, not evidence that they are met):', $contract->acceptanceCriteria),
+            ...self::contractList('Non-goals:', $contract->nonGoals),
+            ...self::contractList('Behavior anchors (inspect these seams first):', $contract->behaviorAnchors),
             ...($plan->validationPolicy === null
                 ? $this->requiredValidationLines($contract->validation)
                 : self::frozenValidationLines($plan->validationPolicy)),
@@ -3412,6 +3417,11 @@ final readonly class ExecutionGateway
         if ($executionContract !== null) {
             $lines[] = '';
             $lines[] = '# Governed execution contract';
+            if (!$stage->mayMutate) {
+                $lines[] = $stage->requires === []
+                    ? 'This is the work order of the build stage, not of this read-only stage. Do not carry out its steps: check what they rely on, and report what the build stage must know. The approved Contract above outranks it.'
+                    : 'This was the work order of the build stage, not of this read-only stage. Do not carry out its steps: use it to understand what was built. Judge the candidate against the approved Contract above, which outranks it.';
+            }
             $lines[] = trim($executionContract);
         } elseif ($recallContent !== null && trim($recallContent) !== '') {
             $lines[] = '';
@@ -3422,6 +3432,15 @@ final readonly class ExecutionGateway
         }
 
         return implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * @param list<string> $entries
+     * @return list<string> the heading with one line per entry; nothing without entries
+     */
+    private static function contractList(string $heading, array $entries): array
+    {
+        return $entries === [] ? [] : [$heading, ...array_map(static fn (string $entry): string => '- ' . $entry, $entries)];
     }
 
     /**
