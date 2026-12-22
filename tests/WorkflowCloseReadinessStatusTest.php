@@ -32,6 +32,7 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
+use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\PostExecutionEvidenceBoundary;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
@@ -1347,6 +1348,39 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertSame(1, $exit);
         self::assertSame('agent-loop enter ABC-123', $payload['next_action'] ?? null);
         self::assertSame(SessionStatus::ACTIVE, (new SessionStore())->load($this->root . '/.agent-loop/sessions', $session->id)->status);
+    }
+
+    /** A new plan the recorded stage results do not belong to would hide the loss; enter refuses and writes nothing. */
+    public function testEnterRestoresNoPlanThatTheRecordedStageResultsDoNotBelongTo(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::STANDARD);
+        $plan = $this->root . '/.agent-loop/runs/ABC-123/execution-plan.json';
+        $original = (string) file_get_contents($plan);
+        unlink($plan);
+        // This Contract pins no base commit, so a plan resolved now would bind the new HEAD.
+        $this->git('commit', '--allow-empty', '-qm', 'later');
+
+        foreach (['first', 'repeated'] as $round) {
+            $payload = $this->enterPayload();
+            self::assertFalse($payload['mutation_ready'], $round);
+            self::assertStringContainsString('does not match its recorded stage results', (string) json_encode($payload['blockers'] ?? null), $round);
+            self::assertFileDoesNotExist($plan, $round);
+        }
+
+        file_put_contents($plan, $original);
+        self::assertNotContains('enter.preparation_failed', array_column($this->enterPayload()['blockers'] ?? [], 'code'));
+    }
+
+    /** @return array<string, mixed> */
+    private function enterPayload(): array
+    {
+        ob_start();
+        (new HostFrontDoorApplication($this->root))->run('enter', ['ABC-123', '--format=json']);
+        $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+
+        return $payload;
     }
 
     private function validationConflict(): AttentionRequest
