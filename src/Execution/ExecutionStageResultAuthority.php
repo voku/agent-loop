@@ -169,7 +169,7 @@ final readonly class ExecutionStageResultAuthority
         $attestation = $bound['record'];
         // A record without an attesting human stands only for verify of a plan whose base declares remote acceptance (#1724).
         if ($attestation['attested_by'] === null && ($result->stageId !== 'verify' || (new ExecutionPlanStore($this->rootPath))->remoteAcceptance($plan) === null)) {
-            throw new StageResultRejected('EVIDENCE_MISMATCH: a remote run without a human attestation stands only for verify of a plan whose base declares remote acceptance.');
+            throw new StageResultRejected('EVIDENCE_MISMATCH: a remote run without a human attestation stands only for verify of a plan whose base declares remote acceptance for exactly its acceptance commands.');
         }
 
         return $bound['command'];

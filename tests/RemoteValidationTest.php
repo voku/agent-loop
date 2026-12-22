@@ -457,6 +457,7 @@ final class RemoteValidationTest extends TestCase
         self::assertStringContainsString('commit exactly the candidate tree ' . $tree . ' with the base ' . $base . ' as its only parent', (string) $run['next_action']);
         self::assertStringContainsString('agent-loop pipeline remote-validation VER-1 --run <github-actions-run-url>', (string) $run['next_action']);
         self::assertStringContainsString('agent-loop pipeline run VER-1 --local-verify', (string) $run['next_action']);
+        self::assertStringNotContainsString('pull request', (string) $run['next_action'], 'a push starts the workflow too');
         $authority = $run['commit_authority'] ?? null;
         self::assertIsArray($authority);
         self::assertSame(['publish_candidate_only', 'remote_acceptance_publication', $base, $candidate], [$authority['status'], $authority['reason_code'], $authority['base_commit'], $authority['candidate_revision']]);
@@ -487,6 +488,20 @@ final class RemoteValidationTest extends TestCase
         self::assertSame('unknown', $local['commit_authority']['status'] ?? null);
     }
 
+    /** #1978: GitHub starts a pull_request run only for an open pull request; the host work says so when no push starts one. */
+    public function testTheHostWorkNamesTheOpenPullRequestWhenOnlyPullRequestRunsCount(): void
+    {
+        $this->reachOptedInVerify(['events' => ['pull_request']] + self::coverage($this->command));
+        [, $run] = $this->pipeline(['run', 'VER-1', '--format=json']);
+        [, $status] = $this->pipeline(['status', 'VER-1', '--format=json']);
+
+        self::assertSame('host_work', $run['next_action_kind'] ?? null);
+        self::assertStringContainsString('make sure a pull request is open for it (the workflow starts only for an open one; open one only where the project or the developer allows it), and wait until', (string) $run['next_action']);
+        self::assertStringContainsString('If CI is unavailable or you may not open the pull request, run agent-loop pipeline run VER-1 --local-verify instead.', (string) $run['next_action']);
+        self::assertSame($run['next_action'], $status['next_action'] ?? null);
+        self::assertStringContainsString('grants no other commit, push, pull request, merge', (string) ($status['commit_authority']['reason'] ?? ''));
+    }
+
     /** #1724: submit --auto-verify does not run an opted-in verify either. */
     public function testSubmitAutoVerifyStopsAtVerifyForPublication(): void
     {
@@ -514,7 +529,7 @@ final class RemoteValidationTest extends TestCase
 
         [$exit, $result] = $this->pipeline(['remote-validation', 'VER-1', '--run', self::RUN_URL, '--format=json'], $this->source($run));
         self::assertSame(1, $exit);
-        self::assertSame('pipeline remote-validation requires --run <github-actions-run-url> and --by <named-human>.', $result['message'] ?? null);
+        self::assertSame('pipeline remote-validation requires --run <github-actions-run-url> and --by <named-human>; --by can be left out only at verify of a plan whose base declares contract.validation.remote_acceptance for exactly its acceptance commands.', $result['message'] ?? null);
         self::assertStringContainsString('named human (--by)', $this->refusal(fn () => $this->gateway()->acceptRemoteValidation('VER-1', 'verify', $run, null)));
         self::assertSame($before, LifecycleCellFixture::snapshotOf($this->fixture->root));
         [, $status] = $this->pipeline(['status', 'VER-1', '--format=json']);
@@ -573,7 +588,12 @@ final class RemoteValidationTest extends TestCase
         ExecutionVerifyCandidateValidationTest::reachPolicyVerify($this->fixture, $base, self::VALID);
         self::assertSame('verify', $this->gateway()->projection('VER-1')->currentStageId);
         $run = $this->declaredRun($this->candidateCommit());
-        self::assertStringContainsString('named human (--by)', $this->refusal(fn () => $this->gateway()->acceptRemoteValidation('VER-1', 'verify', $run, null)));
+        $refusal = $this->refusal(fn () => $this->gateway()->acceptRemoteValidation('VER-1', 'verify', $run, null));
+        self::assertStringContainsString('named human (--by)', $refusal);
+        self::assertStringContainsString('for exactly its acceptance commands', $refusal);
+        [$exit, $result] = $this->pipeline(['remote-validation', 'VER-1', '--run', self::RUN_URL, '--format=json'], $this->source($run));
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('--by can be left out only at verify of a plan whose base declares contract.validation.remote_acceptance for exactly its acceptance commands.', (string) ($result['message'] ?? ''));
         [, $status] = $this->pipeline(['status', 'VER-1', '--format=json']);
         self::assertSame('denied', $status['commit_authority']['status'] ?? null);
 
@@ -584,10 +604,14 @@ final class RemoteValidationTest extends TestCase
         self::assertFileExists($this->fixture->root . '/ran-locally.txt');
     }
 
-    /** Enters an opted-in Run and reaches verify with the candidate in place; returns the base commit. */
-    private function reachOptedInVerify(): string
+    /**
+     * Enters an opted-in Run and reaches verify with the candidate in place; returns the base commit.
+     *
+     * @param array<string, mixed>|null $coverage
+     */
+    private function reachOptedInVerify(?array $coverage = null): string
     {
-        $base = $this->enterOptedIn();
+        $base = $this->enterOptedIn([], $coverage);
         ExecutionVerifyCandidateValidationTest::reachPolicyVerify($this->fixture, $base, self::VALID);
         self::assertSame('verify', $this->gateway()->projection('VER-1')->currentStageId);
 
