@@ -6,7 +6,9 @@ guessed at.
 
 From 1.0 on, an update within 1.x does not break the documented commands, their
 documented JSON output, their exit codes or the documented settings. Such a
-change waits for 2.0. Only the newest 1.x release gets fixes.
+change waits for 2.0. The commands `board`, `learn`, `recall`, `session`, `map`,
+`review` and `edit` are not covered: they may change in any 1.x release, with a
+release note. Only the newest 1.x release gets fixes.
 [Compatibility](docs/compatibility.md) has the details, also for saved state and
 for the internal PHP classes.
 
