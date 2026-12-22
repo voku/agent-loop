@@ -18,6 +18,7 @@ final class ReleaseTagWorkflowTest extends TestCase
         self::assertSame(0, $result['exit'], $result['stderr']);
         self::assertStringNotContainsString('show ' . self::TARGET_SHA . ':CHANGELOG.md', $result['git_log']);
         self::assertStringNotContainsString('tag -a', $result['git_log']);
+        self::assertSame('', $result['gh_log'], 'An existing tag must not build its archives again.');
     }
 
     public function testExistingTagAtAnotherCommitFails(): void
@@ -62,6 +63,45 @@ final class ReleaseTagWorkflowTest extends TestCase
         self::assertNotSame(0, $result['exit']);
         self::assertStringContainsString('push --dry-run origin refs/tags/' . self::VERSION, $result['git_log']);
         self::assertStringNotContainsString('push --atomic', $result['git_log']);
+        self::assertSame('', $result['gh_log'], 'Without a published tag there is nothing to build.');
+    }
+
+    public function testNewTagStartsTheStandaloneBuildBecauseTheDefaultTokenStartsNone(): void
+    {
+        $result = $this->runReleaseScript('absent', '## ' . self::VERSION . ' - 2026-09-19');
+
+        self::assertSame(0, $result['exit'], $result['stderr']);
+        self::assertSame('workflow run standalone-release.yml -R voku/agent-loop --ref main -f tag=' . self::VERSION . "\n", $result['gh_log']);
+    }
+
+    public function testNewTagPushedWithTheReleaseCredentialDoesNotStartTheBuildTwice(): void
+    {
+        $result = $this->runReleaseScript('absent', '## ' . self::VERSION . ' - 2026-09-19', tagPushStartsWorkflows: 'true');
+
+        self::assertSame(0, $result['exit'], $result['stderr']);
+        self::assertStringContainsString('push --atomic origin refs/tags/' . self::VERSION, $result['git_log']);
+        self::assertSame('', $result['gh_log']);
+    }
+
+    public function testAStandaloneBuildThatDoesNotStartFailsVisiblyAfterTheTag(): void
+    {
+        $result = $this->runReleaseScript('absent', '## ' . self::VERSION . ' - 2026-09-19', dispatchState: 'rejected');
+
+        self::assertNotSame(0, $result['exit']);
+        self::assertStringContainsString('push --atomic origin refs/tags/' . self::VERSION, $result['git_log']);
+        self::assertStringContainsString("Run the workflow 'Standalone distribution' with this tag.", $result['stderr']);
+    }
+
+    public function testTheTagJobMayStartTheStandaloneWorkflow(): void
+    {
+        $workflow = file_get_contents(__DIR__ . '/../.github/workflows/release-tag.yml');
+        $standalone = file_get_contents(__DIR__ . '/../.github/workflows/standalone-release.yml');
+
+        self::assertIsString($workflow);
+        self::assertIsString($standalone);
+        self::assertStringContainsString("\n  actions: write", $workflow);
+        self::assertStringContainsString("TAG_PUSH_STARTS_WORKFLOWS: \${{ secrets.RELEASE_TAG_TOKEN != '' }}", $workflow);
+        self::assertMatchesRegularExpression('~^  workflow_dispatch:\R    inputs:\R      tag:~m', $standalone);
     }
 
     public function testCheckoutCanUsePurposeScopedReleaseCredential(): void
@@ -73,14 +113,20 @@ final class ReleaseTagWorkflowTest extends TestCase
     }
 
     /**
-     * @return array{exit: int, stderr: string, git_log: string}
+     * @return array{exit: int, stderr: string, git_log: string, gh_log: string}
      */
-    private function runReleaseScript(string $tagState, string $targetChangelog, string $pushState = 'allowed'): array
-    {
+    private function runReleaseScript(
+        string $tagState,
+        string $targetChangelog,
+        string $pushState = 'allowed',
+        string $tagPushStartsWorkflows = 'false',
+        string $dispatchState = 'allowed',
+    ): array {
         $root = sys_get_temp_dir() . '/agent-loop-release-tag-' . bin2hex(random_bytes(8));
         $bin = $root . '/bin';
         $markerDirectory = $root . '/.release';
         $gitLog = $root . '/git.log';
+        $ghLog = $root . '/gh.log';
         $scriptPath = $root . '/release-tag.sh';
 
         self::assertTrue(mkdir($root));
@@ -99,9 +145,15 @@ final class ReleaseTagWorkflowTest extends TestCase
             self::assertTrue(chmod($bin . '/git', 0700));
             self::assertNotFalse(file_put_contents($bin . '/jq', $this->fakeJqScript()));
             self::assertTrue(chmod($bin . '/jq', 0700));
+            self::assertNotFalse(file_put_contents($bin . '/gh', $this->fakeGhScript()));
+            self::assertTrue(chmod($bin . '/gh', 0700));
 
             $result = $this->runProcess(['bash', $scriptPath], $root, [
                 'FAKE_GIT_LOG' => $gitLog,
+                'FAKE_GH_LOG' => $ghLog,
+                'FAKE_DISPATCH_STATE' => $dispatchState,
+                'GITHUB_REPOSITORY' => 'voku/agent-loop',
+                'TAG_PUSH_STARTS_WORKFLOWS' => $tagPushStartsWorkflows,
                 'FAKE_TAG_STATE' => $tagState,
                 'FAKE_PUSH_STATE' => $pushState,
                 'FAKE_TARGET_CHANGELOG' => $targetChangelog,
@@ -114,9 +166,10 @@ final class ReleaseTagWorkflowTest extends TestCase
                 'exit' => $result['exit'],
                 'stderr' => $result['stderr'],
                 'git_log' => file_exists($gitLog) ? (string) file_get_contents($gitLog) : '',
+                'gh_log' => file_exists($ghLog) ? (string) file_get_contents($ghLog) : '',
             ];
         } finally {
-            foreach ([$markerDirectory . '/' . self::VERSION . '.json', $root . '/CHANGELOG.md', $scriptPath, $bin . '/git', $bin . '/jq', $gitLog] as $path) {
+            foreach ([$markerDirectory . '/' . self::VERSION . '.json', $root . '/CHANGELOG.md', $scriptPath, $bin . '/git', $bin . '/jq', $bin . '/gh', $gitLog, $ghLog] as $path) {
                 if (is_file($path)) {
                     unlink($path);
                 }
@@ -186,6 +239,17 @@ esac
 
 printf 'Unexpected git invocation: %s\n' "$*" >&2
 exit 1
+BASH;
+    }
+
+    private function fakeGhScript(): string
+    {
+        return <<<'BASH'
+#!/usr/bin/env bash
+set -euo pipefail
+
+printf '%s\n' "$*" >> "$FAKE_GH_LOG"
+[[ "$FAKE_DISPATCH_STATE" == 'allowed' ]]
 BASH;
     }
 

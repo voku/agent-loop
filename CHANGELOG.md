@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Each release publishes the standalone archives for machines without PHP. Nothing started their build after the automatic tag, so the versions after 0.21.39 had none until 0.21.74, and the documented download answered "not found".
+
 ## [0.21.74] - 2026-12-22
 
 ### Fixed

@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: write # starts the standalone build of a new tag
 
 jobs:
   tag:
@@ -20,6 +21,9 @@ jobs:
 
       - name: Create requested release tags
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_PUSH_STARTS_WORKFLOWS: ${{ secrets.RELEASE_TAG_TOKEN != '' }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -71,4 +75,15 @@ jobs:
           if [ "${#refs[@]}" -gt 0 ]; then
             git push --dry-run origin "${refs[@]}"
             git push --atomic origin "${refs[@]}"
+
+            # A tag pushed with the default token starts no workflow, so the archives need this start.
+            if [[ "$TAG_PUSH_STARTS_WORKFLOWS" != 'true' ]]; then
+              for ref in "${refs[@]}"; do
+                version="${ref#refs/tags/}"
+                if ! gh workflow run standalone-release.yml -R "$GITHUB_REPOSITORY" --ref main -f tag="$version"; then
+                  echo "Tag $version is published, but its standalone build did not start. Run the workflow 'Standalone distribution' with this tag." >&2
+                  exit 1
+                fi
+              done
+            fi
           fi

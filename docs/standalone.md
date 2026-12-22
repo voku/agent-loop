@@ -120,9 +120,10 @@ that leaves invalid PHP behind or is not applied, a failed Map or Search build, 
 space-in-path failure, or a PHPStan-backed map that is structural only or differs from the
 Composer install's.
 
-Tags created by the release-tag workflow with the default `GITHUB_TOKEN` do not start other
-workflows. Publish the archives for such a tag with **Run workflow** on *Standalone
-distribution*, entering the tag.
+Tags created with the default `GITHUB_TOKEN` do not start other workflows, so the release-tag
+workflow starts this build for each tag it creates. The archives are published some minutes after
+the tag. To publish them for an older tag, use **Run workflow** on *Standalone distribution* and
+enter the tag.
 
 ## Build locally
 
