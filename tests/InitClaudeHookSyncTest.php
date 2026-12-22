@@ -302,7 +302,7 @@ final class InitClaudeHookSyncTest extends TestCase
         );
     }
 
-    public function testLegacyWholeKeyOwnershipMigratesWithoutDeletingForeignHooks(): void
+    public function testHooksInstalledBeforeTheRegistrationReceiptAreRefusedUntilTheyAreRemovedOnce(): void
     {
         $this->writeBundle();
         $sourceRoot = $this->root . '/resources/hooks/claude';
@@ -334,18 +334,34 @@ final class InitClaudeHookSyncTest extends TestCase
             ),
         ], []);
 
+        $settings = $this->readSettings();
+        foreach ([[], ['--dry-run'], ['--force']] as $options) {
+            $refused = $this->runSync(['--agent=claude', ...$options]);
+            self::assertSame(1, $refused['exit'], $refused['output']);
+            self::assertStringContainsString(
+                '[FAIL] sync hooks: These Claude hooks were installed before agent-loop 0.20.65, which did not record its own registrations. '
+                . 'Remove them by hand once: take the commands that run .claude/hooks/policy.php out of "hooks" in .claude/settings.json, '
+                . 'then delete .claude/hooks/policy.php, .claude/.agent-loop-manifest.json. '
+                . 'To install the hooks again, run agent-loop setup sync-hooks --agent=claude.',
+                $refused['output'],
+            );
+        }
+        self::assertSame($settings, $this->readSettings());
+
+        // Exactly the steps the message names.
+        unset($settings['hooks']['PreToolUse']);
+        $this->writeSettings($settings);
+        unlink($this->root . '/.claude/hooks/policy.php');
+        unlink($this->root . '/.claude/.agent-loop-manifest.json');
         $result = $this->runSync(['--agent=claude']);
 
         self::assertSame(0, $result['exit'], $result['output']);
-        self::assertStringContainsString('migrate legacy whole-key Claude hook ownership', $result['output']);
         self::assertSame(
             'echo project-stop',
             $this->readSettings()['hooks']['Stop'][0]['hooks'][0]['command'] ?? null,
         );
-
-        $entries = $this->manifestEntries();
-        self::assertArrayNotHasKey('settings.json#hooks', $entries);
-        self::assertArrayHasKey('hooks/.agent-loop-registration.json', $entries);
+        self::assertContains('php .claude/hooks/policy.php', $this->allHookCommands($this->readSettings()));
+        self::assertArrayHasKey('hooks/.agent-loop-registration.json', $this->manifestEntries());
     }
 
     public function testStatusReportsMissingOwnedLiveRegistrationWithoutTreatingForeignHooksAsDrift(): void

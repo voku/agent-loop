@@ -292,10 +292,10 @@ final class RunManifestProjector
         );
 
         $ephemeral = $session !== null && $session->ephemeral;
-        $mode = $ephemeral ? 'ephemeral' : ($run !== null ? 'governed' : ($contract !== null ? 'planned' : 'legacy_inferred'));
+        $mode = $ephemeral ? 'ephemeral' : ($run !== null ? 'governed' : ($contract !== null ? 'planned' : 'unplanned'));
         $runId = $ephemeral
             ? 'session:' . $session->id
-            : ($run !== null ? $run->runId : ($contract !== null ? 'task:' . $taskId . ':planned' : 'task:' . $taskId . ':legacy'));
+            : ($run !== null ? $run->runId : ($contract !== null ? 'task:' . $taskId . ':planned' : 'task:' . $taskId . ':unplanned'));
         $policy = (new RunPolicyEvaluator())->evaluate($taskId, $mode, $references, $disagreements);
 
         return new RunManifest(

@@ -99,7 +99,7 @@ final class RunPolicyEvaluatorTest extends TestCase
     {
         $policy = (new RunPolicyEvaluator())->evaluate(
             'ABC-123',
-            'legacy_inferred',
+            'unplanned',
             $this->references(
                 contract: 'missing',
                 approval: 'unavailable',

@@ -14,7 +14,7 @@ final class CanonicalActionKindTest extends TestCase
     {
         $policy = (new RunPolicyEvaluator())->evaluate(
             'E5-001',
-            'legacy_inferred',
+            'unplanned',
             $this->references(
                 contract: 'missing',
                 approval: 'unavailable',

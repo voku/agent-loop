@@ -76,7 +76,7 @@ final class WorkflowStatusAllCommandTest extends TestCase
             // The question comes from the brief in its language; the line that sends the agent to the brief stays English, like the next action and every token.
             "\n      Entscheidung: Contract KAN-1 Revision 1 freigeben?\n      ask from the brief: agent-loop workflow status KAN-1 (--format=json: human_decision.brief)\n",
             "\nAusführbar oder reparierbar (2):\n",
-            '  - KAN-3 (Run task:KAN-3:legacy, Karte READY)',
+            '  - KAN-3 (Run task:KAN-3:unplanned, Karte READY)',
             'Claim: "agent-a" seit 2026-01-01T00:00:00+00:00, läuft ab 2026-01-02T00:00:00+00:00 (abgelaufen)',
             'Claim: "agent-b" seit 2026-01-01T00:00:00+00:00, ohne Ablauf',
             "\nBlockiert (0):\n",

@@ -218,15 +218,6 @@ final class ExecutionReviewRoundCapTest extends TestCase
             'Keep the requested change in scope.',
         );
 
-        // Simulate a Run state written by the earlier schema, before routed
-        // review response ids were persisted.
-        $statePath = (new ExecutionStateStore($this->root))->path('SUB-1');
-        $stateJson = file_get_contents($statePath);
-        self::assertNotFalse($stateJson);
-        $legacyState = json_decode($stateJson, true, 512, JSON_THROW_ON_ERROR);
-        unset($legacyState['routed_review_attention_ids']);
-        self::assertNotFalse(file_put_contents($statePath, json_encode($legacyState, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)));
-
         [$exit, $payload] = $this->submit([
             '--outcome', 'needs_clarification', '--summary', 'Clarify the implementation choice.', '--context-id', 'ctx:build-clarification',
         ]);

@@ -29,7 +29,7 @@ final readonly class ManagedAssetPlanner
 
         foreach ($this->relevant($projections, $agent, $withHooks) as $projection) {
             $target = $projection->target;
-            $refusal = $this->skillRefusal($target);
+            $refusal = $this->skillRefusal($target) ?? $this->oldClaudeHooksRefusal($projection);
             if ($refusal !== null) {
                 $blocked[] = $refusal;
                 continue;
@@ -52,7 +52,7 @@ final readonly class ManagedAssetPlanner
             foreach ($projection->stale as $entry) {
                 // Outside the project a record this project does not want may be another project's (#1440): it is
                 // left untouched, as recordProjections() leaves it, instead of blocking the whole install.
-                if (isset($desired[$entry]) || $ownership !== null || $this->isClaudeLegacyHookOwnership($target, $entry)) {
+                if (isset($desired[$entry]) || $ownership !== null) {
                     continue;
                 }
                 $blocked[] = new ManagedAssetOperation(
@@ -121,7 +121,7 @@ final readonly class ManagedAssetPlanner
 
         foreach ($this->relevant($projections, $agent, $withHooks) as $projection) {
             $target = $projection->target;
-            $refusal = $this->skillRefusal($target);
+            $refusal = $this->skillRefusal($target) ?? $this->oldClaudeHooksRefusal($projection);
             if ($refusal !== null) {
                 $blocked[] = $refusal;
                 continue;
@@ -161,9 +161,7 @@ final readonly class ManagedAssetPlanner
                     $target->kind,
                     ClaudeHookRegistrationProjector::RECEIPT_ENTRY,
                     rtrim($target->targetRoot, '/') . '/' . ClaudeHookRegistrationProjector::RECEIPT_ENTRY,
-                    in_array(ClaudeHookRegistrationProjector::LEGACY_WHOLE_KEY_ENTRY, $projection->stale, true)
-                        ? 'Legacy Claude whole-key hook ownership must be migrated with setup sync-hooks --agent=claude before uninstall.'
-                        : 'Claude agent-loop hook registrations are missing or changed; sync or review them before uninstall.',
+                    'Claude agent-loop hook registrations are missing or changed; sync or review them before uninstall.',
                 );
 
                 continue;
@@ -205,6 +203,27 @@ final readonly class ManagedAssetPlanner
             return null;
         }
         $reason = ManagedTargetOwnership::skillWriteRefusal($this->projectRoot, $target->targetRoot);
+
+        return $reason === null ? null : new ManagedAssetOperation(
+            ManagedAssetOperationKind::BLOCKED,
+            $target->host,
+            $target->kind,
+            $target->label,
+            $target->targetRoot,
+            $reason,
+        );
+    }
+
+    private function oldClaudeHooksRefusal(ManagedAssetDriftProjection $projection): ?ManagedAssetOperation
+    {
+        $target = $projection->target;
+        if ($target->host !== 'claude' || $target->kind !== ManagedAssetKind::HOOKS
+            || $projection->manifestState !== ManagedAssetDriftProjection::MANIFEST_PRESENT) {
+            return null;
+        }
+        $reason = ClaudeHookRegistrationProjector::oldInstallRefusal(
+            InitSyncManifest::load($target->targetRoot, $target->kind->value, $target->host),
+        );
 
         return $reason === null ? null : new ManagedAssetOperation(
             ManagedAssetOperationKind::BLOCKED,
@@ -269,21 +288,10 @@ final readonly class ManagedAssetPlanner
         return $ownership->projectLocal ? null : $ownership;
     }
 
-    private function isClaudeLegacyHookOwnership(ManagedAssetTarget $target, string $entry): bool
-    {
-        return $target->host === 'claude'
-            && $target->kind === ManagedAssetKind::HOOKS
-            && $entry === ClaudeHookRegistrationProjector::LEGACY_WHOLE_KEY_ENTRY;
-    }
-
     private function claudeHookRegistrationBlocksUninstall(ManagedAssetDriftProjection $projection): bool
     {
         if ($projection->target->host !== 'claude' || $projection->target->kind !== ManagedAssetKind::HOOKS) {
             return false;
-        }
-
-        if (in_array(ClaudeHookRegistrationProjector::LEGACY_WHOLE_KEY_ENTRY, $projection->stale, true)) {
-            return true;
         }
 
         return !in_array(ClaudeHookRegistrationProjector::RECEIPT_ENTRY, $projection->current, true);

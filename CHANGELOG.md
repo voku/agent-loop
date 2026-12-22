@@ -3,9 +3,12 @@
 ### Removed
 
 - Every command has one name (#1868). `init` is `setup`, `board:verify` is `board verify`, and `prompt` is `recall prompt`. `setup install-assets` replaces `setup sync-skills`, `setup sync-subagents`, `setup sync-instructions` and, with `--dry-run`, `setup install-plan`. `workflow transparency` is gone, because the task page of agent-ui shows the same facts, and so is `workflow retention`, which nothing used. An old name fails and says what to run instead. The file `.agent-loop/init.json` keeps its name. [UPGRADING.md](UPGRADING.md) has the table, also for the Make targets.
+- agent-loop no longer continues pipeline progress saved before 0.20.108 (#1868). Those files do not say which human answers still apply, and agent-loop guessed. Every command that would go on with such a task now refuses and says to plan it again. Finished tasks and the history stay readable.
+- agent-loop no longer converts Claude hooks installed before 0.20.65 (#1868). That version did not record which entries in `.claude/settings.json` are its own. `setup sync-hooks`, install and uninstall refuse and name the files and commands to remove once by hand.
 
 ### Changed
 
+- The mode `legacy_inferred` is called `unplanned`, because it means a task without a plan, not old state (#1868). `run_id` of such a task ends in `:unplanned`.
 - The 1.0 promise leaves out `board`, `learn`, `recall`, `session`, `map`, `review` and `edit` (#1868). They may change in any 1.x release, with a release note. The first six show the output of packages that are still 0.x, and `edit` is not frozen yet. [docs/compatibility.md](docs/compatibility.md) has the exact text.
 - `setup install-assets` works for a project that switches the package skills or roles off and has none of its own (#1868). It stopped with "No subagents roots configured or found". Now it warns, installs the other kind and removes package copies that are no longer wanted.
 - The Make include has one target for skills, roles and instructions, `install_client_assets` (#1868). `AGENT=codex` limits it to one client. It replaces 16 targets.

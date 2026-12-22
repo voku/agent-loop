@@ -47,7 +47,7 @@ final class RunManifestProjectorTest extends TestCase
 
     public function testManifestSerializesTypedNextActionInvocation(): void
     {
-        $manifest = new RunManifest('ABC-123', 'task:ABC-123:legacy', 'legacy_inferred', 'incomplete', [], [], 'agent-loop enter ABC-123', 'command', new RunCommandInvocation('agent-loop', ['enter', 'ABC-123']));
+        $manifest = new RunManifest('ABC-123', 'task:ABC-123:unplanned', 'unplanned', 'incomplete', [], [], 'agent-loop enter ABC-123', 'command', new RunCommandInvocation('agent-loop', ['enter', 'ABC-123']));
 
         self::assertSame(['executable' => 'agent-loop', 'arguments' => ['enter', 'ABC-123'], 'template' => false], $manifest->toArray()['next_action_invocation']);
     }
@@ -67,8 +67,8 @@ final class RunManifestProjectorTest extends TestCase
     {
         $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
 
-        self::assertSame('task:ABC-123:legacy', $manifest->runId);
-        self::assertSame('legacy_inferred', $manifest->mode);
+        self::assertSame('task:ABC-123:unplanned', $manifest->runId);
+        self::assertSame('unplanned', $manifest->mode);
         self::assertSame('incomplete', $manifest->state);
         self::assertSame('missing', $manifest->references['session']['state']);
         self::assertSame('missing', $manifest->references['contract']['state']);
@@ -182,7 +182,7 @@ MD
 
         $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
 
-        self::assertSame('legacy_inferred', $manifest->mode);
+        self::assertSame('unplanned', $manifest->mode);
         self::assertSame('blocked', $manifest->state);
         self::assertSame('linked', $manifest->references['board']['state']);
         self::assertSame('DOING', $manifest->references['board']['lane']);
@@ -209,7 +209,7 @@ MD
 
         $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
 
-        self::assertSame('legacy_inferred', $manifest->mode);
+        self::assertSame('unplanned', $manifest->mode);
         self::assertSame('incomplete', $manifest->state);
         self::assertSame('DOING', $manifest->references['board']['lane']);
         self::assertSame([], $manifest->disagreements);

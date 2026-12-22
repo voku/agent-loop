@@ -20,6 +20,8 @@ final readonly class ExecutionState
      * }> $recoveryHistory
      * @param list<non-empty-string> $routedReviewAttentionIds
      * @param list<non-empty-string> $routedValidationAttentionIds
+     * @param bool $lacksOpenAnswers the file is from before 0.20.108 and its pipeline is unfinished: the two lists of open
+     *                               answers are missing, not empty, so the pipeline can be read but not continued
      */
     public function __construct(
         public string $taskId,
@@ -35,6 +37,7 @@ final readonly class ExecutionState
         public ?string $lastAttentionId = null,
         public array $routedReviewAttentionIds = [],
         public array $routedValidationAttentionIds = [],
+        public bool $lacksOpenAnswers = false,
     ) {
     }
 

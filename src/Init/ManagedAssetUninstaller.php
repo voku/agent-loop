@@ -67,17 +67,6 @@ final readonly class ManagedAssetUninstaller
             }
 
             foreach ($group['operations'] as $operation) {
-                if ($group['host'] === 'claude'
-                    && $operation->entry === ClaudeHookRegistrationProjector::LEGACY_WHOLE_KEY_ENTRY
-                ) {
-                    $blocked[] = $this->block(
-                        $operation,
-                        'Legacy Claude whole-key hook ownership must be migrated before removal; refusing to delete the shared project hooks key.',
-                    );
-
-                    continue;
-                }
-
                 $verification = $this->verifyStillRemovable($manifest, $targetRoot, $operation->entry);
                 if ($verification !== null) {
                     $blocked[] = $this->block($operation, $verification);
@@ -125,17 +114,6 @@ final readonly class ManagedAssetUninstaller
 
             $removed = [];
             foreach ($group['operations'] as $operation) {
-                if ($group['host'] === 'claude'
-                    && $operation->entry === ClaudeHookRegistrationProjector::LEGACY_WHOLE_KEY_ENTRY
-                ) {
-                    $blocked[] = $this->block(
-                        $operation,
-                        'Legacy Claude whole-key hook ownership must be migrated before removal; refusing to delete the shared project hooks key.',
-                    );
-
-                    continue;
-                }
-
                 $verification = $this->verifyStillRemovable($manifest, $targetRoot, $operation->entry);
                 if ($verification !== null) {
                     $blocked[] = $this->block($operation, $verification);

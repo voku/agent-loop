@@ -210,12 +210,7 @@ final readonly class RepositoryManagedAssetInstaller
             }
 
             if ($registrationPlanned) {
-                (new ClaudeHookRegistrationProjector($this->rootPath))->sync(
-                    $definition->hooksObject(),
-                    legacyWholeKeyOwned: $this->manifest($target)->isManaged(
-                        ClaudeHookRegistrationProjector::LEGACY_WHOLE_KEY_ENTRY,
-                    ),
-                );
+                (new ClaudeHookRegistrationProjector($this->rootPath))->sync($definition->hooksObject());
             }
         }
 
@@ -238,6 +233,10 @@ final readonly class RepositoryManagedAssetInstaller
 
         $target = $this->target('claude', ManagedAssetKind::HOOKS, $paths);
         $manifest = $this->manifest($target);
+        $oldInstall = ClaudeHookRegistrationProjector::oldInstallRefusal($manifest);
+        if ($oldInstall !== null) {
+            throw new InvalidArgumentException($oldInstall);
+        }
         $registration = new ClaudeHookRegistrationProjector($this->rootPath);
         if (is_file($registration->receiptPath())
             && !$manifest->isManaged(ClaudeHookRegistrationProjector::RECEIPT_ENTRY)
@@ -249,13 +248,7 @@ final readonly class RepositoryManagedAssetInstaller
         }
 
         $definition = ClaudeHooksDefinition::fromRoot($paths->absoluteClaudeHooksRoot());
-        $registration->sync(
-            $definition->hooksObject(),
-            true,
-            legacyWholeKeyOwned: $manifest->isManaged(
-                ClaudeHookRegistrationProjector::LEGACY_WHOLE_KEY_ENTRY,
-            ),
-        );
+        $registration->sync($definition->hooksObject(), true);
     }
 
     private function validateHookSources(AgentAssetSourcePaths $paths, ManagedAssetChangePlan $plan): void
