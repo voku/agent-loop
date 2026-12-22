@@ -93,10 +93,16 @@ final readonly class DecisionHistory
             }
 
             $state = (new ExecutionStateStore($this->rootPath))->findAt($this->runPath($run, 'execution-state.json'), $run->taskId);
+            // Plan and state are written together, so a plan alone means that the state was lost, not that nothing ran.
+            // A Run that continued under a carried revision keeps its state bound to the revision its plan was made for.
+            if ($state === null
+                ? file_exists($this->runPath($run, 'execution-plan.json'))
+                : $state->runId !== $run->runId || $state->contractRevision !== $run->executionAnchorRevision()) {
+                return ['status' => 'unavailable'];
+            }
             $stages = [];
             $candidate = null;
-            // A Run that continued under a carried revision keeps its state bound to the revision its plan was made for.
-            if ($state?->runId === $run->runId && $state->contractRevision === $run->executionAnchorRevision()) {
+            if ($state !== null) {
                 $candidate = $state->candidateRevision;
                 foreach ($state->history as $accepted) {
                     $result = $accepted->result;
