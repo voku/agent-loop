@@ -68,7 +68,7 @@ Top-level fields:
 | `schema_version` | Run-manifest schema. Version 1 is `1.0`. |
 | `task_id` | Product-level task identity supplied to the workflow. |
 | `run_id` | Current resolved run identity. |
-| `mode` | `governed`, `ephemeral`, `planned`, or `legacy_inferred`. |
+| `mode` | `governed`, `ephemeral`, `planned`, or `unplanned` (a task without a plan). |
 | `state` | Derived overall state such as `incomplete`, `blocked`, `ready_to_close`, `complete`, or `retired` (a Run ended by `workflow retire`: terminal, not a successful close, no next action). |
 | `references` | Package-owned artifact references and observed states. |
 | `disagreements` | Deterministically ordered contradictions or invalid authoritative artifacts. |
@@ -130,12 +130,12 @@ The command never invents a new Contract revision merely to recover from a faile
 compiler invocation. Requiring a human to approve identical scope twice would
 produce more ceremony, not more governance.
 
-## Legacy behavior
+## Tasks without a manifest
 
 A task without a persisted manifest remains inspectable. The projector derives
 only the relationships that current artifacts prove. Depending on available
 Contract/Run evidence the mode may be `planned`, `governed`, `ephemeral`, or
-`legacy_inferred`. It does not fabricate a Session, approval, map snapshot or
+`unplanned`. It does not fabricate a Session, approval, map snapshot or
 learning link.
 
 The implementation still reads some map/search paths directly and reports them

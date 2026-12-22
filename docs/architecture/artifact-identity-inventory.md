@@ -140,7 +140,7 @@ Each reference requires:
 - stable ID or path constrained to the project root;
 - content digest where the owning artifact has one;
 - observed status;
-- observation mode (`checked`, `cached`, `unknown`, or `legacy_inferred`);
+- observation mode (`checked`, `cached` or `unknown`);
 - disagreement details rather than an automatic repair.
 
 ## Blocking gaps before schema design is final

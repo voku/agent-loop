@@ -632,15 +632,12 @@ final readonly class ExecutionStateStore
                 $state->attention->kind === AttentionKind::REVIEW_CHANGES_REQUIRED
                     || ($repairStageId === null && $plan->stage($state->currentStageId)->reviewRound)
                     ? $this->appendRoutedReviewAttentionId($state->routedReviewAttentionIds, $attentionId)
-                    : $this->restoreLegacyRoutedReviewAttentionId($plan, $state),
+                    : $state->routedReviewAttentionIds,
                 // An authorized verify repair, like a capped validation, keeps its response for every repair stage
                 // attempt (a build clarification included) until verify passes again.
                 $state->attention->kind === AttentionKind::VALIDATION_CONFLICT || $repairStageId !== null
-                    ? $this->appendRoutedValidationAttentionId(
-                        $this->restoreLegacyRoutedValidationAttentionIds($plan, $state),
-                        $attentionId,
-                    )
-                    : $this->restoreLegacyRoutedValidationAttentionIds($plan, $state),
+                    ? $this->appendRoutedValidationAttentionId($state->routedValidationAttentionIds, $attentionId)
+                    : $state->routedValidationAttentionIds,
             );
             $this->write($next);
 
@@ -735,6 +732,13 @@ final readonly class ExecutionStateStore
             || !hash_equals($state->executionPlanDigest, $plan->digest())) {
             throw new RuntimeException('Execution state is stale for the current governed execution plan.');
         }
+        if ($state->lacksOpenAnswers) {
+            throw new RuntimeException(sprintf(
+                'The saved pipeline progress of %1$s was written before agent-loop 0.20.108 and cannot be continued: '
+                . 'it does not say which human answers still apply. Plan the task again with agent-loop workflow plan %1$s --supersede.',
+                $state->taskId,
+            ));
+        }
     }
 
     private function assertResultBinding(ExecutionState $state, ExecutionPlan $plan, StageResult $result): void
@@ -821,16 +825,13 @@ final readonly class ExecutionStateStore
         StageOutcome $outcome,
         ?string $nextStageId,
     ): array {
-        $pendingAttentionIds = $nextStageId === null
-            ? []
-            : $this->restoreLegacyRoutedValidationAttentionIds($plan, $state);
-        if ($pendingAttentionIds === []) {
+        if ($state->routedValidationAttentionIds === [] || $nextStageId === null) {
             return [];
         }
 
         $pending = [];
         $store = new AttentionResolutionStore($this->rootPath);
-        foreach ($pendingAttentionIds as $attentionId) {
+        foreach ($state->routedValidationAttentionIds as $attentionId) {
             $resolution = $store->load($plan->taskId, $attentionId);
             if ($resolution->taskId !== $plan->taskId
                 || $resolution->runId !== $plan->runId
@@ -846,47 +847,6 @@ final readonly class ExecutionStateStore
         }
 
         return $pending;
-    }
-
-    /**
-     * Restore a validation-cap response saved by an older release as just
-     * last_attention_id, before the durable pending-validation list existed.
-     *
-     * @return list<non-empty-string>
-     */
-    private function restoreLegacyRoutedValidationAttentionIds(ExecutionPlan $plan, ExecutionState $state): array
-    {
-        $attentionId = $state->lastAttentionId;
-        if ($attentionId === null || $state->currentStageId === null) {
-            return $state->routedValidationAttentionIds;
-        }
-
-        $resolution = (new AttentionResolutionStore($this->rootPath))->load($plan->taskId, $attentionId);
-        if ($resolution->taskId !== $plan->taskId
-            || $resolution->runId !== $plan->runId
-            || $resolution->contractRevision !== $plan->contractRevision
-            || !hash_equals($resolution->executionPlanDigest, $plan->digest())) {
-            throw new RuntimeException('ATTENTION_RESOLUTION_STALE: previous validation response does not match the current execution.');
-        }
-
-        $validationStage = $plan->stage($resolution->stageId);
-        if ($validationStage->kind !== ExecutionStageKind::DETERMINISTIC
-            || ($validationStage->transitions[StageOutcome::FAILED->value] ?? null) !== $state->currentStageId) {
-            return $state->routedValidationAttentionIds;
-        }
-        foreach (array_reverse($state->history) as $accepted) {
-            if ($accepted->result->stageId !== $resolution->stageId) {
-                continue;
-            }
-            if ($accepted->result->attempt === $resolution->attempt
-                && $accepted->result->outcome === StageOutcome::FAILED) {
-                return $this->appendRoutedValidationAttentionId($state->routedValidationAttentionIds, $attentionId);
-            }
-
-            break;
-        }
-
-        return $state->routedValidationAttentionIds;
     }
 
     /**
@@ -985,61 +945,6 @@ final readonly class ExecutionStateStore
         $attentionIds[] = $attentionId;
 
         return array_values(array_unique($attentionIds));
-    }
-
-    /**
-     * Older state files did not persist routed review Attention ids. If a
-     * routed build opens a second Attention before accepting its next result,
-     * its previous last_attention_id is the only durable reference to the
-     * capped review decision. Reconstruct that pending binding from the exact
-     * review changes-required result that opened it.
-     *
-     * @return list<non-empty-string>
-     */
-    private function restoreLegacyRoutedReviewAttentionId(ExecutionPlan $plan, ExecutionState $state): array
-    {
-        $attentionId = $state->lastAttentionId;
-        if ($attentionId === null || $state->currentStageId === null) {
-            return $state->routedReviewAttentionIds;
-        }
-
-        $store = new AttentionResolutionStore($this->rootPath);
-        $resolution = $store->load($plan->taskId, $attentionId);
-        if ($resolution->taskId !== $plan->taskId
-            || $resolution->runId !== $plan->runId
-            || $resolution->contractRevision !== $plan->contractRevision
-            || !hash_equals($resolution->executionPlanDigest, $plan->digest())) {
-            throw new RuntimeException('ATTENTION_RESOLUTION_STALE: prior review response does not match the current execution.');
-        }
-
-        $reviewStage = $plan->stage($resolution->stageId);
-        $roleId = $reviewStage->roleId;
-        if ($roleId === null) {
-            return $state->routedReviewAttentionIds;
-        }
-        $capabilities = $plan->role($roleId)->requiredCapabilities;
-        if (!in_array('review', $capabilities, true) && !in_array('architecture-review', $capabilities, true)) {
-            return $state->routedReviewAttentionIds;
-        }
-
-        $repairStageId = $reviewStage->next(StageOutcome::CHANGES_REQUIRED);
-        if ($repairStageId === null || $repairStageId !== $state->currentStageId) {
-            return $state->routedReviewAttentionIds;
-        }
-
-        foreach (array_reverse($state->history) as $accepted) {
-            if ($accepted->result->stageId !== $resolution->stageId) {
-                continue;
-            }
-            if ($accepted->result->attempt !== $resolution->attempt
-                || $accepted->result->outcome !== StageOutcome::CHANGES_REQUIRED) {
-                return $state->routedReviewAttentionIds;
-            }
-
-            return $this->appendRoutedReviewAttentionId($state->routedReviewAttentionIds, $attentionId);
-        }
-
-        return $state->routedReviewAttentionIds;
     }
 
     /** @param list<AcceptedStageResult> $history */
@@ -1240,6 +1145,9 @@ final readonly class ExecutionStateStore
             $lastAttentionId,
             $routedReviewAttentionIds,
             $routedValidationAttentionIds,
+            // A finished pipeline has no open answer, so its history stays readable without the two lists.
+            $currentStageId !== null
+                && !isset($data['routed_review_attention_ids'], $data['routed_validation_attention_ids']),
         );
     }
 

@@ -60,6 +60,21 @@ If you use the Make include:
 
 ---
 
+## Old saved state is refused (#1868)
+
+- A task whose pipeline was last used before 0.20.108 and is not finished cannot
+  continue. Finish such tasks before you update, or plan them again with
+  `agent-loop workflow plan <task-id> --supersede`. Finished tasks are not
+  affected.
+- Claude hooks installed before 0.20.65 and never updated since cannot be updated
+  or removed by agent-loop. `setup sync-hooks --agent=claude` names the commands
+  and files to remove once. Then run it again.
+- A script that compares the manifest's `mode` with `legacy_inferred` compares
+  with `unplanned`. The `run_id` of such a task ends in `:unplanned` instead of
+  `:legacy`.
+
+---
+
 ## Fewer steps from `enter` to `finish` (#1868)
 
 Follow `next_action` and nothing changes for you. A script that expects fixed

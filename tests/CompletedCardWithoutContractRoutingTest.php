@@ -58,7 +58,7 @@ final class CompletedCardWithoutContractRoutingTest extends TestCase
 
         $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
 
-        self::assertSame('legacy_inferred', $manifest->mode);
+        self::assertSame('unplanned', $manifest->mode);
         self::assertSame('blocked', $manifest->state);
         self::assertSame('missing', $manifest->references['contract']['state']);
         self::assertCount(1, $manifest->disagreements);
@@ -133,7 +133,7 @@ final class CompletedCardWithoutContractRoutingTest extends TestCase
         foreach ([[$completed, $multipleSessions], [$multipleSessions, $completed]] as $disagreements) {
             $evaluation = (new RunPolicyEvaluator())->evaluate(
                 'ABC-123',
-                'legacy_inferred',
+                'unplanned',
                 ['contract' => ['owner' => 'agent-loop', 'state' => 'missing']],
                 $disagreements,
             );

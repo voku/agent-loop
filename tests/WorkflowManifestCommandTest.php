@@ -31,7 +31,7 @@ final class WorkflowManifestCommandTest extends TestCase
         [$exit, $output] = $this->invoke(['ABC-123']);
 
         self::assertSame(0, $exit);
-        self::assertStringContainsString('task:ABC-123:legacy', $output);
+        self::assertStringContainsString('task:ABC-123:unplanned', $output);
         self::assertStringContainsString('Manifest:  missing', $output);
         self::assertSame($before, $this->files());
     }
@@ -53,7 +53,7 @@ final class WorkflowManifestCommandTest extends TestCase
             self::assertIsArray($decoded['storage'] ?? null);
             self::assertIsArray($decoded['manifest'] ?? null);
             self::assertSame('current', $decoded['storage']['state']);
-            self::assertSame('legacy_inferred', $decoded['manifest']['mode']);
+            self::assertSame('unplanned', $decoded['manifest']['mode']);
             self::assertSame('ABC-123', $decoded['manifest']['task_id']);
         }
     }

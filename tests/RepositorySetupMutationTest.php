@@ -165,7 +165,7 @@ final class RepositorySetupMutationTest extends TestCase
     }
 
 
-    public function testTypedClaudeLegacyHookOwnershipMustMigrateBeforeUninstall(): void
+    public function testTypedPlansRefuseClaudeHooksFromBeforeTheRegistrationReceipt(): void
     {
         $this->writeClaudeHookBundle();
         $sourceRoot = $this->root . '/fixture/claude-hooks';
@@ -204,13 +204,14 @@ final class RepositorySetupMutationTest extends TestCase
             ),
         ], []);
 
-        $plan = (new RepositorySetupService($this->root))->planUninstall('claude', true, $this->paths());
-
-        $blocked = $this->operation($plan, 'hooks/.agent-loop-registration.json', true);
-        self::assertNotNull($blocked);
-        self::assertStringContainsString('must be migrated', (string) $blocked->reason);
-        foreach ($plan->operations as $operation) {
-            self::assertNotSame(ManagedAssetKind::HOOKS, $operation->kind);
+        $service = new RepositorySetupService($this->root);
+        foreach ([$service->planInstall('claude', true, $this->paths()), $service->planUninstall('claude', true, $this->paths())] as $plan) {
+            $hooks = array_values(array_filter($plan->blocked, static fn ($operation): bool => $operation->kind === ManagedAssetKind::HOOKS));
+            self::assertCount(1, $hooks);
+            self::assertStringContainsString('were installed before agent-loop 0.20.65', (string) $hooks[0]->reason);
+            foreach ($plan->operations as $operation) {
+                self::assertNotSame(ManagedAssetKind::HOOKS, $operation->kind);
+            }
         }
 
         $settings = $this->readClaudeSettings();

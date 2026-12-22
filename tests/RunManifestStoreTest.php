@@ -146,8 +146,8 @@ final class RunManifestStoreTest extends TestCase
     {
         return new RunManifest(
             taskId: 'ABC-123',
-            runId: 'task:ABC-123:legacy',
-            mode: 'legacy_inferred',
+            runId: 'task:ABC-123:unplanned',
+            mode: 'unplanned',
             state: 'incomplete',
             references: ['session' => ['owner' => 'agent-session', 'state' => 'missing']],
             disagreements: [],

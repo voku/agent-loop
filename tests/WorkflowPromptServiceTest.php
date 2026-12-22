@@ -73,7 +73,7 @@ final class WorkflowPromptServiceTest extends TestCase
         $after = scandir($this->root);
         self::assertSame($before, $after);
         self::assertSame(WorkflowPromptEnvelope::MODE_CONTINUE, $first->mode);
-        self::assertSame('task:ABC-123:legacy', $first->runId);
+        self::assertSame('task:ABC-123:unplanned', $first->runId);
         self::assertSame('incomplete', $first->state);
         self::assertFalse($first->mutationAllowed);
         self::assertSame('missing', $first->references['contract']['state']);

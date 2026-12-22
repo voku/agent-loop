@@ -15,7 +15,7 @@ final class HumanDecisionUxDogfoodTest extends TestCase
     {
         $evaluator = new RunPolicyEvaluator();
 
-        $plan = $evaluator->evaluate('UX-1', 'legacy_inferred', [
+        $plan = $evaluator->evaluate('UX-1', 'unplanned', [
             'contract' => ['owner' => 'agent-loop', 'state' => 'missing'],
         ], []);
         self::assertSame(RunPolicyEvaluation::KIND_COMMAND_TEMPLATE, $plan->nextActionKind);

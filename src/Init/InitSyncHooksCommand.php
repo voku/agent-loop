@@ -109,6 +109,13 @@ final readonly class InitSyncHooksCommand
             return 1;
         }
 
+        $oldInstall = ClaudeHookRegistrationProjector::oldInstallRefusal($manifest);
+        if ($oldInstall !== null) {
+            echo '[FAIL] sync hooks: ' . $oldInstall . "\n";
+
+            return 1;
+        }
+
         $desiredEntries = [ClaudeHookRegistrationProjector::RECEIPT_ENTRY];
         $projectionSources = [
             ClaudeHookRegistrationProjector::RECEIPT_ENTRY => ManagedAssetSource::fromPath(
@@ -128,17 +135,8 @@ final readonly class InitSyncHooksCommand
         }
         sort($desiredEntries);
 
-        $legacyWholeKeyOwned = $manifest->isManaged(
-            ClaudeHookRegistrationProjector::LEGACY_WHOLE_KEY_ENTRY,
-        );
-
         try {
-            $registrationWouldChange = $registration->sync(
-                $definition->hooksObject(),
-                true,
-                $force,
-                $legacyWholeKeyOwned,
-            );
+            $registrationWouldChange = $registration->sync($definition->hooksObject(), true, $force);
         } catch (InvalidArgumentException $exception) {
             fwrite(\STDERR, '[FAIL] sync hooks: ' . $exception->getMessage() . "\n");
 
@@ -165,13 +163,6 @@ final readonly class InitSyncHooksCommand
         }
 
         foreach ($manifest->staleEntries($desiredEntries) as $staleEntry) {
-            if ($staleEntry === ClaudeHookRegistrationProjector::LEGACY_WHOLE_KEY_ENTRY) {
-                echo ($dryRun ? '[DRY-RUN]' : '[OK]')
-                    . ' sync hooks: migrate legacy whole-key Claude hook ownership to granular registration ownership' . "\n";
-
-                continue;
-            }
-
             $targetPath = $targetRoot . '/' . $staleEntry;
             if ($dryRun) {
                 echo '[DRY-RUN] sync hooks: remove stale ' . $targetPath . "\n";
@@ -214,12 +205,7 @@ final readonly class InitSyncHooksCommand
         try {
             $registrationChanged = $dryRun
                 ? $registrationWouldChange
-                : $registration->sync(
-                    $definition->hooksObject(),
-                    false,
-                    $force,
-                    $legacyWholeKeyOwned,
-                );
+                : $registration->sync($definition->hooksObject(), false, $force);
         } catch (InvalidArgumentException $exception) {
             fwrite(\STDERR, '[FAIL] sync hooks: ' . $exception->getMessage() . "\n");
 

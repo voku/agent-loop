@@ -15,13 +15,13 @@ use stdClass;
  * `hooks` object. The receipt persists the exact subset agent-loop registered,
  * so later sync/uninstall operations can distinguish owned handlers from project
  * configuration without claiming the whole settings key.
-
  */
 final readonly class ClaudeHookRegistrationProjector
 {
     public const string RECEIPT_ENTRY = 'hooks/.agent-loop-registration.json';
 
-    public const string LEGACY_WHOLE_KEY_ENTRY = 'settings.json#hooks';
+    /** An install before 0.20.65 claimed the whole `hooks` key and did not record which registrations are its own. */
+    private const string WHOLE_KEY_ENTRY = 'settings.json#hooks';
 
     private const int RECEIPT_VERSION = 1;
 
@@ -32,13 +32,30 @@ final readonly class ClaudeHookRegistrationProjector
         $this->store = new ClaudeHookRegistrationStore($rootPath);
     }
 
+    /** What to do about hooks installed before 0.20.65, or null when the manifest is a current one. */
+    public static function oldInstallRefusal(InitSyncManifest $manifest): ?string
+    {
+        if (!$manifest->isManaged(self::WHOLE_KEY_ENTRY)) {
+            return null;
+        }
+        $scripts = [];
+        foreach ($manifest->managedEntries() as $entry) {
+            if ($entry !== self::WHOLE_KEY_ENTRY) {
+                $scripts[] = '.claude/' . $entry;
+            }
+        }
+
+        return 'These Claude hooks were installed before agent-loop 0.20.65, which did not record its own registrations. '
+            . 'Remove them by hand once: '
+            . ($scripts === [] ? 'take the agent-loop commands' : 'take the commands that run ' . implode(', ', $scripts))
+            . ' out of "hooks" in .claude/settings.json, then delete '
+            . implode(', ', [...$scripts, '.claude/' . InitSyncManifest::fileName()])
+            . '. To install the hooks again, run agent-loop setup sync-hooks --agent=claude.';
+    }
+
     /** @param array<string, mixed> $desiredHooks */
-    public function sync(
-        array $desiredHooks,
-        bool $dryRun = false,
-        bool $force = false,
-        bool $legacyWholeKeyOwned = false,
-    ): bool {
+    public function sync(array $desiredHooks, bool $dryRun = false, bool $force = false): bool
+    {
         $settings = $this->readSettings();
         $hooks = $this->hooksObject($settings);
         $before = $hooks;
@@ -65,10 +82,8 @@ final readonly class ClaudeHookRegistrationProjector
         foreach ($this->records($desiredHooks) as $record) {
             $matches = $this->recordsForCommand($hooks, $record['command']);
             if ($matches !== []) {
-                $exact = count($matches) === 1 && $this->sameRecord($matches[0], $record);
-                $claimableLegacy = $previousHooks === null && $legacyWholeKeyOwned && $exact;
-                $alreadyOwned = $previousHooks !== null && $exact;
-                if (!$alreadyOwned && !$claimableLegacy) {
+                $alreadyOwned = $previousHooks !== null && count($matches) === 1 && $this->sameRecord($matches[0], $record);
+                if (!$alreadyOwned) {
                     if (!$force) {
                         throw new InvalidArgumentException(
                             'Claude project hook already uses the agent-loop command identity without matching owned provenance: '
