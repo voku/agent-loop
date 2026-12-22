@@ -9,6 +9,7 @@ use RuntimeException;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
+use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\ClosedRunRecord;
@@ -98,7 +99,7 @@ final readonly class ExecutionPlanStore
         }
         if ($run->executionAnchor !== null) {
             // The plan this Run continued with is gone; a new one would bind a revision nothing anchors to.
-            throw new RuntimeException('Execution plan of the continued governed Run ' . $run->runId . ' is missing.');
+            throw $this->lostPlan($run, 'Execution plan of the continued governed Run %s is missing.');
         }
 
         // Preset, then the policy committed at the Contract base commit, then the authorized task override: frozen here.
@@ -119,9 +120,23 @@ final readonly class ExecutionPlanStore
             $this->validationPolicy($contract, $baseCommit),
             $this->workspace($run, $baseCommit),
         );
+        // The plan of this Run is gone but its stage results are not: only the plan they were recorded for continues them.
+        $state = (new ExecutionStateStore($this->rootPath))->find($run->taskId);
+        if ($state !== null && $state->runId === $run->runId && !hash_equals($state->executionPlanDigest, $plan->digest())) {
+            throw $this->lostPlan($run, 'Execution plan of the governed Run %s is missing, and a new one does not match its recorded stage results.');
+        }
         $this->write($plan);
 
         return $plan;
+    }
+
+    private function lostPlan(GovernedRun $run, string $problem): RuntimeException
+    {
+        return new RuntimeException(sprintf($problem, $run->runId) . sprintf(
+            ' Restore %s from a copy, or plan the task again with agent-loop workflow plan %s --supersede.',
+            PathResolver::relativeTo($this->rootPath, $this->path($run->taskId)),
+            $run->taskId,
+        ));
     }
 
     /**

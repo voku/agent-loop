@@ -68,6 +68,29 @@ final class CarriedRunContinuationTest extends TestCase
         exec('rm -rf ' . escapeshellarg($this->root));
     }
 
+    /** The plan a continued Run lost is not resolved again; the way out that enter names has to work. */
+    public function testAContinuedRunWithoutItsPlanIsRefusedUntilTheTaskIsPlannedAgain(): void
+    {
+        $lost = $this->enteredAtBuild();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->enterJson();
+        unlink($this->runFile('execution-plan.json'));
+
+        $refused = $this->enterJson(1);
+        self::assertFalse($refused['mutation_ready']);
+        self::assertStringContainsString(
+            'Execution plan of the continued governed Run ' . $lost->runId . ' is missing. Restore .agent-loop/runs/CARRY-1/execution-plan.json from a copy, or plan the task again with agent-loop workflow plan CARRY-1 --supersede.',
+            implode("\n", array_column($refused['blockers'], 'message')),
+        );
+        self::assertFileDoesNotExist($this->runFile('execution-plan.json'));
+
+        $this->planJson('--file', 'src/Foo.php', '--goal', 'Plan the task again.', '--validation', 'php -l src/Foo.php');
+        $this->approve(3);
+        $this->enterJson();
+        self::assertNotSame($lost->runId, $this->governedRun()->runId);
+        self::assertSame('investigate', $this->state()->currentStageId);
+    }
+
     public function testACarriedSuccessorContinuesTheOpenRunAtItsExecutionStage(): void
     {
         $before = $this->enteredAtBuild();
