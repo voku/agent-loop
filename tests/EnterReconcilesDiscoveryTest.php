@@ -111,17 +111,7 @@ final class EnterReconcilesDiscoveryTest extends TestCase
         file_put_contents($this->root . '/src/Unrelated.php', "<?php\n\nfinal class Unrelated {}\n");
         $this->approvedPhpContract('MAP-STALE');
         $this->buildStructuralMap(['src']);
-        $previous = (string) file_get_contents($this->mapIndex());
-        file_put_contents(
-            $this->mapIndex(),
-            str_replace(
-                // A real default PHPStan build records the default configuration in its fingerprint;
-                // agent-map 0.26.2 refuses to refresh a PHPStan map whose configuration is unknown.
-                ['simple-php-code-parser+structural-only', '"phpstan_config_sha256":"sha256:none"'],
-                ['simple-php-code-parser+phpstan', '"phpstan_config_sha256":"sha256:' . hash('sha256', 'default-level-0') . '"'],
-                $previous,
-            ),
-        );
+        $this->relabelMapAsPhpStan();
         file_put_contents($this->root . '/src/Greeter.php', "<?php\n\nfinal class Greeter {}\n");
 
         $this->enter('MAP-STALE');
@@ -141,17 +131,7 @@ final class EnterReconcilesDiscoveryTest extends TestCase
         $this->approvedPhpContract('MAP-SEARCH-STALE');
         $this->buildStructuralMap(['src']);
 
-        $mapJson = (string) file_get_contents($this->mapIndex());
-        file_put_contents(
-            $this->mapIndex(),
-            str_replace(
-                // A real default PHPStan build records the default configuration in its fingerprint;
-                // agent-map 0.26.2 refuses to refresh a PHPStan map whose configuration is unknown.
-                ['simple-php-code-parser+structural-only', '"phpstan_config_sha256":"sha256:none"'],
-                ['simple-php-code-parser+phpstan', '"phpstan_config_sha256":"sha256:' . hash('sha256', 'default-level-0') . '"'],
-                $mapJson,
-            ),
-        );
+        $this->relabelMapAsPhpStan();
 
         $artifacts = MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map');
         $before = (new IndexReader())->read($this->mapIndex());
@@ -262,6 +242,27 @@ final class EnterReconcilesDiscoveryTest extends TestCase
             artifacts: $artifacts,
         ))->build($this->root, $paths, [], null, null, null);
         (new IndexWriter())->write($map, $artifacts->indexJson());
+    }
+
+    /**
+     * Makes the structural map look like a default PHPStan build without the cost of running PHPStan.
+     *
+     * Both files of a map record its backend and configuration, and agent-map 0.26.13 refuses a pair
+     * that disagrees. A real default build records the default configuration; agent-map 0.26.2 refuses
+     * to refresh a PHPStan map whose configuration is unknown.
+     */
+    private function relabelMapAsPhpStan(): void
+    {
+        foreach ([$this->mapIndex(), MapArtifactPaths::relationsFileFor($this->mapIndex())] as $file) {
+            file_put_contents(
+                $file,
+                str_replace(
+                    ['simple-php-code-parser+structural-only', '"phpstan_config_sha256":"sha256:none"'],
+                    ['simple-php-code-parser+phpstan', '"phpstan_config_sha256":"sha256:' . hash('sha256', 'default-level-0') . '"'],
+                    (string) file_get_contents($file),
+                ),
+            );
+        }
     }
 
     /**

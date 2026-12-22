@@ -34,7 +34,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: voku/agent-map
-          ref: 0.26.5
+          ref: 0.26.15
           path: build/released-agent-map
           persist-credentials: false
 
@@ -49,7 +49,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C build/released-agent-map rev-parse 'HEAD^{commit}')" = "0ecccf59122f14bc77973b5793c535430f5fcc0b"
+          test "$(git -C build/released-agent-map rev-parse 'HEAD^{commit}')" = "5cd47581db8cd4865adbb5ff8dcb1c05a3d462d5"
 
       - name: Run released class-constant-removal plan through governed installed consumer
         shell: bash
@@ -81,7 +81,7 @@ jobs:
                 "url": "${GITHUB_WORKSPACE}/build/released-agent-map",
                 "options": {
                   "symlink": false,
-                  "versions": {"voku/agent-map": "0.26.5"}
+                  "versions": {"voku/agent-map": "0.26.15"}
                 }
               }
             ],
@@ -138,7 +138,7 @@ jobs:
           cd "$root"
           composer update --no-interaction --prefer-dist --no-progress --no-ansi
           composer show voku/agent-map --format=json > resolved-agent-map.json
-          jq -e '.versions | index("0.26.5") != null' resolved-agent-map.json >/dev/null
+          jq -e '.versions | index("0.26.15") != null' resolved-agent-map.json >/dev/null
 
           git init --initial-branch=main
           git config user.name 'Installed Class Constant Removal Dogfood'
