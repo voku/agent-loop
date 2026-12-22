@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-22
+
+This release has breaking changes: old command names fail and name the new one, and saved state from old versions is refused instead of repaired. [UPGRADING.md](UPGRADING.md) names what to change.
+
 ### Removed
 
 - Every command has one name (#1868). `init` is `setup`, `board:verify` is `board verify`, and `prompt` is `recall prompt`. `setup install-assets` replaces `setup sync-skills`, `setup sync-subagents`, `setup sync-instructions` and, with `--dry-run`, `setup install-plan`. `workflow transparency` is gone, because the task page of agent-ui shows the same facts, and so is `workflow retention`, which nothing used. An old name fails and says what to run instead. The file `.agent-loop/init.json` keeps its name. [UPGRADING.md](UPGRADING.md) has the table, also for the Make targets.
