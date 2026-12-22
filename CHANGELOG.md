@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Changed
+
+- One governed review reads the triage rule once (#1868). The stage prompt, the review skill and the reviewer subagent each repeated it. The stage prompt keeps it, and the review skills hold it in `references/triage.md` for reviews outside a pipeline.
+- The subagents `agent-loop-code-reviewer`, `agent-loop-blindspot-reviewer` and `agent-loop-solution-triager` load their skill instead of restating it (#1868). They had a second result format, and the blind-spot reviewer lacked three of the skill's seams: irreversible external writes, the audit trail and unjustified abstractions. Their result is now the one the skill describes. Run `init install-assets` to update installed copies.
+
+### Fixed
+
+- The stage prompts of the pipeline no longer contradict themselves (#1868). They state the approved acceptance criteria, non-goals and behavior anchors as instructions; these stood only in the Recall block, which is untrusted data, and were missing when the task has an operating-prompt recipe. A read-only stage is told that the execution contract is the build stage's work order, and that it must not change any project file.
+- Three skill texts that led to a refusal or a dead end (#1868): `agent-loop-learning-boundary` recorded a captured Finding before a human had validated it, `agent-loop-task-progress` named the next phase instead of following `next_action`, and `agent-loop-workflow` and `workflow explain` pointed to a document that the package does not contain.
+
 ## [0.21.72] - 2026-12-22
 
 ### Fixed

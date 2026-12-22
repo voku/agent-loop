@@ -38,25 +38,17 @@ For a governed task, read the `prompting` projection from `agent-loop workflow c
 
 ## Triage Before Blocking
 
-The same rule governs a governed review stage (`ReviewTriageGuidance`); keep these lines verbatim.
+In a governed pipeline review stage, the stage prompt states the triage rule and the result format. Use those and skip the rest of this section and the next one.
 
-- A finding is not an implementation order. Triage each finding against the approved Contract before you decide whether it blocks.
-- A finding blocks only when the candidate misses an approved goal or acceptance criterion, breaks a binding project or security rule, or when this diff introduces or worsens the defect. Name which one, with path:line evidence. A risk that existed before this diff still blocks when it breaks a binding requirement or security rule.
-- Every other finding is a non-blocking observation: for example a pre-existing risk, one outside the approved goal, or one no change here can fully remove (a form already open in a browser, a change made outside the system). Say what is known about how often it occurs and its impact, whether a change here can remove it, and the simplest local alternative.
-- Missing evidence is unknown, not a pass. When a fact that decides whether a finding blocks (how often it occurs, its business impact, the intended behaviour) is missing and the Contract does not settle it, ask the developer that one question instead of guessing.
-- Your analysis may cross module boundaries; a change you ask for must fit the approved change scope.
-
-A blocking finding is a blind spot that must be fixed before approval; every other finding is reported as non-blocking. In a governed pipeline the outcomes are `changes_required`, `pass` with observations, and `needs_clarification` for the question.
+For any other review, read [references/triage.md](references/triage.md) before you decide whether a finding blocks. A blocking finding is a blind spot that must be fixed before approval; report every other finding as non-blocking.
 
 ## Verdict and Resolution Outside a Governed Stage
 
-For a review that is not a governed pipeline stage, end with exactly one verdict and exactly one resolution:
+A prompt that `review blindspots` generated names its own result headings: use those. For any other review outside a governed stage, end with exactly one verdict and exactly one resolution:
 
 - Verdict: `REJECT`, `ACCEPT WITH CONSTRAINTS`, `MINIMAL PATCH FIRST`, `DEFER` or `GATHER EVIDENCE FIRST`, with a one-sentence justification.
 - Resolution: the single next action, or one sharp question with a recommended default.
 - Hand off to at most one specialist skill, or none.
-
-In a governed stage the pipeline outcomes above take the place of the verdict.
 
 ```markdown
 ### BLIND SPOT: <target>

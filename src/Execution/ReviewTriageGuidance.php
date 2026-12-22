@@ -6,8 +6,8 @@ namespace voku\AgentLoop\Execution;
 
 /**
  * The one source of the review-triage and solution-premise guidance (#345, restored after #680 removed it from the
- * always-on discipline). Stage prompts render these lines; the review skills and reviewer subagents quote REVIEW
- * verbatim, and ReviewTriageGuidanceTest keeps every copy identical.
+ * always-on discipline). Stage prompts render these lines. For a review outside a stage, both review skills quote REVIEW
+ * verbatim in references/triage.md, so one review reads the rule once; ReviewTriageGuidanceTest keeps the copies identical.
  *
  * Nothing here is a phase, a questionnaire or a record: a reviewer triages a finding before deciding whether it
  * blocks, and a repair stage checks its solution premise once review findings repeat.

@@ -57,28 +57,23 @@ final class InstalledCodeReviewReachabilityTest extends TestCase
             'A normal review must remain executable when no optional `code-review-*` engineering lens is installed.',
             $skill,
         );
-        self::assertStringContainsString(
-            'guaranteed default correctness-review capability',
-            $reviewer,
-        );
-        self::assertStringContainsString(
-            'do not block merely because no optional lens is installed',
-            $reviewer,
-        );
+        self::assertStringContainsString('guaranteed default correctness-review capability', $skill);
+        self::assertStringContainsString('do not block merely because no optional lens is installed', $skill);
+        self::assertStringContainsString('Load the installed `agent-loop-code-review` skill', $reviewer);
+        self::assertFileExists(dirname($skillPath) . '/references/triage.md');
         self::assertStringContainsString('review code <task-id>', $skill);
         self::assertStringContainsString('review first-draft', $skill);
         // Inside a pipeline review stage the stage prompt is the basis and nothing builds a second prompt (#1868);
         // every other governed review still starts with `review code`.
-        foreach ([$skill, $reviewer] as $text) {
-            self::assertStringContainsString('it starts `# Governed execution stage`, names a review stage and holds a `# Completion protocol` section', $text);
-            self::assertMatchesRegularExpression('/[Dd]o not run `review code` for it\./', $text);
-            self::assertStringContainsString('treat the candidate as a first draft, try to prove concrete failures against the Contract\'s acceptance criteria', $text);
-            self::assertStringContainsString('acceptance criteria, prior rationale and unexecuted commands as claims, not verification', $text);
-        }
+        self::assertStringContainsString('it starts `# Governed execution stage`, names a review stage and holds a `# Completion protocol` section', $skill);
+        self::assertStringContainsString('so do not run `review code` for it.', $skill);
+        self::assertStringContainsString('It also states the triage rule and the result format', $skill);
+        self::assertStringContainsString('treat the candidate as a first draft, try to prove concrete failures against the Contract\'s acceptance criteria', $skill);
+        self::assertStringContainsString('acceptance criteria, prior rationale and unexecuted commands as claims, not verification', $skill);
         self::assertStringContainsString('For a governed task, run `agent-loop review code <task-id>` first', $skill);
         self::assertStringContainsString('The one exception is a pipeline review stage', $skill);
-        self::assertStringContainsString('For any other governed task, first run `vendor/bin/agent-loop review code <task-id>`', $reviewer);
-        self::assertStringContainsString('use `vendor/bin/agent-loop review first-draft` instead', $reviewer);
+        // The subagent without its skill still finds a review basis.
+        self::assertStringContainsString('run `vendor/bin/agent-loop review code <task-id>`, or `vendor/bin/agent-loop review first-draft` when there is no governed task', $reviewer);
         self::assertStringNotContainsString(
             'UNKNOWN: no applicable code-review-* capability is available.',
             $skill . "\n" . $reviewer,

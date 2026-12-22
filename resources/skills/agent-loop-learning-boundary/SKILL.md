@@ -57,6 +57,12 @@ Findings are **not** durable memory. A Run learning close-out records what happe
        --hypothesis "<why it happened>" \
        --evidence "<where it was observed>" \
        --scope <where the lesson applies>
+     ```
+     The captured Finding is a candidate, and `workflow learn` refuses a candidate. Validating it is the human's decision: hand them the first command, and run the second one only after it.
+     ```bash
+     vendor/bin/agent-loop learn finding-transition <finding-id> validated \
+       --by <human> \
+       --conclusion "<what they confirmed>"
 
      vendor/bin/agent-loop workflow learn <task-id> \
        --finding <finding-id> \
