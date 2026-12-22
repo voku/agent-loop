@@ -166,7 +166,9 @@ final readonly class GitActionPolicy
         }
 
         return match ($pipeline->status) {
-            CommitAuthority::DENIED => 'denied by the active pipeline',
+            CommitAuthority::DENIED => $pipeline->reasonCode === CommitAuthority::REASON_CANDIDATE_NOT_ADOPTED
+                ? 'denied until the reviewed candidate is adopted'
+                : 'denied by the active pipeline',
             CommitAuthority::PUBLISH_CANDIDATE_ONLY => 'limited by the active pipeline to publishing its exact candidate',
             default => 'not to be run while the pipeline state is unreadable',
         };
