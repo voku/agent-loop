@@ -234,7 +234,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
     public function testContractApprovalAsksTheAgentForABeforeAfterDiagramByDefault(): void
     {
         (new TaskContractStore($this->root))->create('VIEW-4', 'Show status', ['src'], [], ['php -v'], 'planner');
-        $args = ['enter', 'VIEW-4', '--format=json'];
+        $args = ['enter', 'VIEW-4', '--details', '--format=json'];
 
         $before = $this->json($this->runBinary($args)['stdout']);
         self::assertSame('decision_required', $before['next_action_kind']);
