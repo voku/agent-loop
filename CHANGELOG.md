@@ -9,6 +9,9 @@
 
 - A search on the HTML review page that matches a review stage by its name, summary or observations shows the findings of that stage again (#1868). It kept the stage but hid its findings. If the search also matches findings of the stage, only those are shown. The "Stage findings" heading is hidden when a filter leaves none of its findings visible.
 - The texts around remote acceptance say when it applies (#1974). `pipeline remote-validation` without `--by`, its help and the evidence check name the condition that the declaration covers exactly the plan's acceptance commands. Where only `pull_request` runs count, the host work at `verify` says that the workflow starts only for an open pull request.
+- `workflow history` shows the review rounds of a replaced Contract revision (#1991). It read the Run of the current revision only, so a task whose earlier revision needed several rounds looked as if it had passed the first time. A replaced revision now shows the stages, outcomes and `changes_requested` of its archived Run in text, JSON and HTML, also in the bundle and in the HTML page of `workflow report`. An archived Run that cannot be read shows `unavailable` and does not hide the other revisions. `process-review` still counts the current Run only.
+- `workflow history` shows who resolved an Attention of a Run, and when (#1991). JSON gains `attention_resolutions` in `execution`; the bundle, which names no actor, leaves it out.
+- `workflow history` shows the stages of a Run that continued under a carried approval (#1991). They were missing, because the Run's state stays bound to the revision its plan was made for.
 
 ## [0.21.69] - 2026-12-21
 

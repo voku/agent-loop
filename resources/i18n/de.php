@@ -606,6 +606,7 @@ return [
     'Delta' => 'Änderungen',
     'Execution' => 'Ausführung',
     'not recorded' => 'nicht festgehalten',
+    'Attention resolved by %s at %s' => 'Attention aufgelöst von %s am %s',
 
     // Interactive setup wizard (InitWizardInteractive): labels carry their padding so the values stay in one column.
     'input ended before the wizard finished; nothing was changed.' => 'die Eingabe endete, bevor der Assistent fertig war; nichts wurde geändert.',
