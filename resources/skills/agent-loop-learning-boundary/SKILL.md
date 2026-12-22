@@ -58,7 +58,7 @@ Findings are **not** durable memory. A Run learning close-out records what happe
        --evidence "<where it was observed>" \
        --scope <where the lesson applies>
      ```
-     The captured Finding is a candidate, and `workflow learn` refuses a candidate. Validating it is the human's decision: hand them the first command, and run the second one only after it.
+     The captured Finding is a candidate, and `workflow learn` refuses a candidate. Ask the human to confirm the conclusion, then run both commands, the first with the human's name. Without an answer, record `follow_up_required` with a reference instead.
      ```bash
      vendor/bin/agent-loop learn finding-transition <finding-id> validated \
        --by <human> \
@@ -92,7 +92,7 @@ vendor/bin/agent-loop workflow learn TASK-1 --status findings_recorded --by self
 ### Good
 Separating task close-out from durable promotion:
 ```bash
-# Record the finding in the task Run, validate candidate, await human review
+# A human confirmed the conclusion and the Finding is validated; now record it for the task Run
 vendor/bin/agent-loop workflow learn TASK-1 \
   --status findings_recorded \
   --finding finding.TASK-1.001 \

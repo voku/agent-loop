@@ -3303,6 +3303,8 @@ final readonly class ExecutionGateway
             '',
             'Goal: ' . $contract->goal,
             'Allowed scope: ' . implode(', ', $contract->scope),
+            // A subagent may get only this prompt, not the output around it, and would then open the main checkout.
+            ...($plan->boundWorkspace() === null ? [] : ['Workspace: ' . $plan->boundWorkspace() . ' (the project files of this Run are in this worktree, not in the main checkout; run agent-loop itself from the main checkout)']),
             // Approved by a human, so they stand here and not only in the Recall block, which is untrusted data and is
             // absent when an execution contract replaces it.
             ...self::contractList('Acceptance criteria (required outcomes, not evidence that they are met):', $contract->acceptanceCriteria),
@@ -3419,7 +3421,7 @@ final readonly class ExecutionGateway
             $lines[] = '# Governed execution contract';
             if (!$stage->mayMutate) {
                 $lines[] = $stage->requires === []
-                    ? 'This is the work order of the build stage, not of this read-only stage. Do not carry out its steps: check what they rely on, and report what the build stage must know. The approved Contract above outranks it.'
+                    ? 'This is the work order of the build stage, not of this read-only stage. Do not carry out its steps: check what they rely on and report what does not hold. The approved Contract above outranks it.'
                     : 'This was the work order of the build stage, not of this read-only stage. Do not carry out its steps: use it to understand what was built. Judge the candidate against the approved Contract above, which outranks it.';
             }
             $lines[] = trim($executionContract);

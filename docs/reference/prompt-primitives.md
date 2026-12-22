@@ -100,9 +100,10 @@ evidence boundary and `agent-loop` owns workflow progression.
 A reviewer inside a pipeline review stage does not run `review code`. The stage
 prompt from `agent-loop pipeline stage` is that review's basis: it carries the
 Contract, the candidate identity with its diff command, the validation that
-passed and the Recall briefing. The `agent-loop-code-review` skill and the
-`agent-loop-code-reviewer` definition state the first-draft falsification
-stance for that case themselves. Every other review of a governed task still
+passed and the Recall briefing, or the build stage's work order for a task with
+a recipe. The `agent-loop-code-review` skill, which the
+`agent-loop-code-reviewer` subagent loads, states the first-draft falsification
+stance for that case itself. Every other review of a governed task still
 starts with `review code <task-id>`.
 
 When the review method itself must be compiled from project evidence, select

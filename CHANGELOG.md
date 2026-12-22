@@ -7,8 +7,8 @@
 
 ### Fixed
 
-- The stage prompts of the pipeline no longer contradict themselves (#1868). They state the approved acceptance criteria, non-goals and behavior anchors as instructions; these stood only in the Recall block, which is untrusted data, and were missing when the task has an operating-prompt recipe. A read-only stage is told that the execution contract is the build stage's work order, and that it must not change any project file.
-- Three skill texts that led to a refusal or a dead end (#1868): `agent-loop-learning-boundary` recorded a captured Finding before a human had validated it, `agent-loop-task-progress` named the next phase instead of following `next_action`, and `agent-loop-workflow` and `workflow explain` pointed to a document that the package does not contain.
+- The stage prompts of the pipeline no longer contradict themselves (#1868). They state the approved acceptance criteria, non-goals and behavior anchors as instructions; these stood only in the Recall block, which is untrusted data, and were missing when the task has an operating-prompt recipe. A read-only stage is told that the execution contract is the build stage's work order, and that it must not change any project file. In an isolated Run every stage prompt names the Run's worktree, so an agent that receives only the prompt does not read the main checkout.
+- Texts that led to a refusal or a dead end (#1868): `agent-loop-learning-boundary` recorded a captured Finding before a human had validated it, `finish` proposed `--finding-observation` without saying that a human must have confirmed the conclusion, `agent-loop-task-progress` named the next phase instead of following `next_action`, and `agent-loop-workflow` and `workflow explain` pointed to a document that the package does not contain.
 
 ## [0.21.72] - 2026-12-22
 

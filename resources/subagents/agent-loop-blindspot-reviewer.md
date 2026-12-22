@@ -1,6 +1,6 @@
 ---
 name: agent-loop-blindspot-reviewer
-description: Stress-test proposed changes, execution plans, or open diffs with evidence-first blind-spot review, failure-mode analysis, and deterministic terminal status without applying fixes.
+description: Stress-test proposed changes, execution plans, or open diffs with evidence-first blind-spot review, and failure-mode analysis, without applying fixes.
 mutation: read-only
 ---
 
