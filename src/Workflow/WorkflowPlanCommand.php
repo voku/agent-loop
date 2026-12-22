@@ -293,7 +293,7 @@ final readonly class WorkflowPlanCommand
             ) {
                 $validity = $this->taskValidityDecision($taskId->value, $contract);
                 if ($validity !== null) {
-                    echo json_encode([
+                    echo JsonAnswer::encode([
                         'schema_version' => '1.0',
                         'command' => 'workflow plan',
                         'task_id' => $taskId->value,
@@ -307,7 +307,7 @@ final readonly class WorkflowPlanCommand
                         'next_action' => $validity['next_action'],
                         'next_action_kind' => $decisionKind,
                         'human_decision' => $validity['human_decision'],
-                    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+                    ], $options['details'] ? [JsonAnswer::DETAILS] : []);
 
                     return 0;
                 }
@@ -324,7 +324,7 @@ final readonly class WorkflowPlanCommand
                 return 1;
             }
 
-            echo json_encode([
+            echo JsonAnswer::encode([
                 'schema_version' => '1.0',
                 'command' => 'workflow plan',
                 'task_id' => $taskId->value,
@@ -341,7 +341,7 @@ final readonly class WorkflowPlanCommand
                 'next_action_kind' => $decisionKind,
                 'human_decision' => $decision,
                 ...($learningPrecedents === null ? [] : ['learning_precedents' => $learningPrecedents]),
-            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+            ], $options['details'] ? [JsonAnswer::DETAILS] : []);
 
             return 0;
         }

@@ -782,7 +782,7 @@ final class ReleaseSetDogfood
     private function recoveryManifest(string $root, array $arguments): array
     {
         $result = $this->mustRun(
-            ['vendor/bin/agent-loop', ...$arguments, '--format=json'],
+            ['vendor/bin/agent-loop', ...$arguments, '--details', '--format=json'],
             [0, 1, 2],
             $root,
         );
@@ -893,7 +893,7 @@ final class ReleaseSetDogfood
             'command' => $arguments[0] ?? 'unknown',
             'phase' => $phase,
             'exit' => $result['exit'],
-            'state' => $payload['manifest']['state'] ?? null,
+            'state' => $payload['state'] ?? null,
             'mutation_ready' => $payload['mutation_ready'] ?? null,
             'complete' => $payload['complete'] ?? null,
             'next_action' => $payload['next_action'] ?? null,
@@ -948,7 +948,7 @@ final class ReleaseSetDogfood
     /** @return array<string, mixed> */
     private function status(string $taskId, ?string $expectedState = null): array
     {
-        $command = ['vendor/bin/agent-loop', 'workflow', 'status', $taskId, '--format=json'];
+        $command = ['vendor/bin/agent-loop', 'workflow', 'status', $taskId, '--details', '--format=json'];
         if ($expectedState !== null) {
             $command[] = '--expect=' . $expectedState;
         }

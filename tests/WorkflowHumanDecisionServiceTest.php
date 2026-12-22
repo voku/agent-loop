@@ -335,7 +335,7 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
             (new TaskContractStore($root))->create('UI-10', 'Goal', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'planner');
             [$exit, , $error] = $this->invokeCli($root, ['workflow', 'reject', 'UI-10', '--revision', '1', '--by', 'lars', '--reason', 'Scope needs revision']);
             self::assertSame(0, $exit, is_string($error) ? $error : '');
-            [$status, $output] = $this->invokeCli($root, ['workflow', 'status', 'UI-10', '--format=json']);
+            [$status, $output] = $this->invokeCli($root, ['workflow', 'status', 'UI-10', '--details', '--format=json']);
             self::assertSame(0, $status);
             self::assertIsString($output);
             $projection = json_decode($output, true, 512, JSON_THROW_ON_ERROR);

@@ -1900,7 +1900,7 @@ final class CarriedRunContinuationTest extends TestCase
     {
         ob_start();
         try {
-            (new WorkflowStatusCommand($this->root))->run([self::TASK, '--format=json']);
+            (new WorkflowStatusCommand($this->root))->run([self::TASK, '--details', '--format=json']);
             $output = (string) ob_get_contents();
         } finally {
             ob_end_clean();

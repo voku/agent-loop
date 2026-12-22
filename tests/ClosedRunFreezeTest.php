@@ -105,7 +105,7 @@ final class ClosedRunFreezeTest extends TestCase
         file_put_contents($learningPath, '{');
 
         ob_start();
-        $exit = (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--format=json']);
+        $exit = (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--details', '--format=json']);
         $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
 
         // The projection survives: a blocked task, exit 2 as for any blocked state, not a failed command (exit 1).
@@ -385,7 +385,7 @@ final class ClosedRunFreezeTest extends TestCase
     private function statusPayload(): array
     {
         ob_start();
-        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--format=json']);
+        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--details', '--format=json']);
         $decoded = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decoded);
 

@@ -73,7 +73,7 @@ final class ProgressiveCloseoutOrderTest extends TestCase
 
         ob_start();
         try {
-            $exit = (new WorkflowStatusCommand($this->root))->run(['SIMPLE-2', '--format=json']);
+            $exit = (new WorkflowStatusCommand($this->root))->run(['SIMPLE-2', '--details', '--format=json']);
             $output = ob_get_contents();
         } finally {
             ob_end_clean();

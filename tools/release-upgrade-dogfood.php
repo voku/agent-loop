@@ -661,7 +661,8 @@ final class ReleaseUpgradeDogfood
     /** @param list<int> $allowedExitCodes @return array<string, mixed> */
     private function status(UpgradeScenario $scenario, string $taskId, array $allowedExitCodes = [0]): array
     {
-        return $this->agentLoopJson($scenario, ['workflow', 'status', $taskId, '--format=json'], $allowedExitCodes);
+        // The baseline release knows no `workflow status --details`; `workflow manifest` answers the same in both.
+        return $this->agentLoopJson($scenario, ['workflow', 'manifest', $taskId, '--format=json'], $allowedExitCodes);
     }
 
     /**

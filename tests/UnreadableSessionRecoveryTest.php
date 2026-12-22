@@ -158,11 +158,11 @@ final class UnreadableSessionRecoveryTest extends TestCase
     public function testFindingIdFinishWithAnUnreadableSessionExitsOneWhileADecisionIsPending(): void
     {
         $this->entered();
-        [, $first] = $this->cli('finish', self::TASK, '--format=json');
+        [, $first] = $this->cli('finish', self::TASK, '--details', '--format=json');
         $review = json_decode($first, true, 512, JSON_THROW_ON_ERROR);
         $sha = $review['review_presentation']['review_sha256'] ?? null;
         self::assertIsString($sha, $first);
-        $this->cli('finish', self::TASK, '--reviewed-report-sha256', $sha, '--by', 'lars', '--format=json');
+        $this->cli('finish', self::TASK, '--reviewed-report-sha256', $sha, '--by', 'lars', '--details', '--format=json');
         [$planExit, , $planErr] = $this->cli(
             'workflow',
             'plan',
@@ -182,7 +182,7 @@ final class UnreadableSessionRecoveryTest extends TestCase
         self::assertSame('decision_required', json_decode($status, true, 512, JSON_THROW_ON_ERROR)['policy']['next_action_kind'] ?? null, $status);
         $this->corrupt($this->runSessionId());
 
-        [$exit, $stdout] = $this->cli('finish', self::TASK, '--finding', 'finding.x', '--by', 'lars', '--format=json');
+        [$exit, $stdout] = $this->cli('finish', self::TASK, '--finding', 'finding.x', '--by', 'lars', '--details', '--format=json');
         $result = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
         [$textExit, , $stderr] = $this->cli('finish', self::TASK, '--finding', 'finding.x', '--by', 'lars');
 

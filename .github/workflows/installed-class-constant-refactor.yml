@@ -277,7 +277,7 @@ jobs:
             --reason 'The released class-constant integration proof added no reusable project-specific guidance.'
           vendor/bin/agent-loop verify --task-id=DEMO-1
 
-          vendor/bin/agent-loop workflow status DEMO-1 --format=json > status.json
+          vendor/bin/agent-loop workflow status DEMO-1 --details --format=json > status.json
           review_sha="$(jq -er '.manifest.references.review.source.sha256' status.json)"
           case "$review_sha" in
             sha256:*) ;;
@@ -432,7 +432,7 @@ jobs:
             --reason 'The released method-move integration proof added no reusable project-specific guidance.'
           vendor/bin/agent-loop verify --task-id=METHOD-MOVE-1
 
-          vendor/bin/agent-loop workflow status METHOD-MOVE-1 --format=json > method-move-status.json
+          vendor/bin/agent-loop workflow status METHOD-MOVE-1 --details --format=json > method-move-status.json
           method_move_review_sha="$(jq -er '.manifest.references.review.source.sha256' method-move-status.json)"
           case "$method_move_review_sha" in
             sha256:*) ;;

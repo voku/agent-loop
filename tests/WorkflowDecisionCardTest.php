@@ -400,7 +400,7 @@ final class WorkflowDecisionCardTest extends TestCase
     private function enterJson(): array
     {
         ob_start();
-        (new HostFrontDoorApplication($this->root))->run('enter', ['DEMO-1', '--format=json']);
+        (new HostFrontDoorApplication($this->root))->run('enter', ['DEMO-1', '--details', '--format=json']);
         $decoded = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decoded);
 

@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- The JSON of `enter`, `finish`, `quick`, `workflow plan` and `workflow status <task-id>` is short (#1868). An agent reads every answer, and most of each one was the whole run manifest and the decision card, which the next step does not need. The answer now has the next step, the warnings and blockers, the pending decision with its brief, `state`, `run_id`, one state per owner (`states`, with `reasons`) and `verification` with what the open close gate asks for. `--details` adds `manifest`, the complete `context`, `human_decision.card`, the brief's `blocks` and the storage details. While a decision is pending the context is left out, as in text output. Breaking for scripts that read these fields: add `--details`, also to `workflow status`, which knows the option now.
+
 ### Fixed
 
 - A task whose execution plan file is missing no longer closes without its reviews (#1868). `finish` treated such a task as one from before execution plans existed, asked only for the report confirmation and reported `complete`, also when the approved profile requires two independent reviews. Now `finish` and `workflow close` refuse it, accepted risk does not help, and every command names `agent-loop enter <task-id>`, which restores the same plan, so stages already done stay done. The manifest and `pipeline status` report the state as `missing_plan`; it was `legacy_run`. A task that is already closed stays closed.

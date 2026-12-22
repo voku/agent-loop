@@ -239,7 +239,7 @@ final class HostFinishFindingIdContractTest extends TestCase
             mkdir($this->root . '/.agent-loop/learning/findings', 0o775, true);
         }
 
-        $status = $this->runBinary(['workflow', 'status', 'FINISH-1535', '--format=json']);
+        $status = $this->runBinary(['workflow', 'status', 'FINISH-1535', '--details', '--format=json']);
         $sessionId = json_decode($status['stdout'], true, 512, JSON_THROW_ON_ERROR)['manifest']['references']['session']['session_id'] ?? null;
         self::assertSame($session->id, $sessionId, $status['stdout'] . $status['stderr']);
 

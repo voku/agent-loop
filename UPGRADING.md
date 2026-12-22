@@ -21,6 +21,31 @@ Do not hardcode `.agent-loop/` anywhere. It is the default, not the contract.
 
 ---
 
+## Short JSON from `enter`, `finish`, `quick`, `workflow plan` and `workflow status` (#1868)
+
+`--format=json` no longer carries the whole `manifest` or the decision card. A
+script that reads them adds `--details`:
+
+```bash
+vendor/bin/agent-loop workflow status <task-id> --details --format=json
+```
+
+| Before | Without `--details` |
+| --- | --- |
+| `manifest.state`, `manifest.run_id` | `state`, `run_id` |
+| `manifest.references.<owner>.state` | `states.<owner>` |
+| `manifest.references.<owner>.reason` | `reasons.<owner>`; for `verification`: `verification.reason` |
+| `manifest.references.verification.gate`, `.host_work`, `.learning_disposition` | `verification.gate`, `.host_work`, `.learning_disposition` |
+| `manifest.disagreements` | `disagreements`, only when there are any |
+| `manifest.next_action` and its `kind` | `next_action`, `next_action_kind`; for `workflow status`: `policy.next_action` |
+| `context.lines` | `context.lines`, but not while a human decision is pending |
+| `human_decision.card`, `human_decision.brief.blocks` | only with `--details`; `brief.lines`, `.markdown` and `.choices` stay |
+| paths, revisions, digests, other `context` fields | only with `--details` |
+
+`workflow manifest <task-id> --format=json` still prints the whole manifest.
+
+---
+
 ## A task without its execution plan does not close (#1868)
 
 `enter` writes `.agent-loop/runs/<task-id>/execution-plan.json` for every task.

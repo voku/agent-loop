@@ -118,7 +118,7 @@ final class WorkflowStatusShowsTheDecisionSubjectTest extends TestCase
         $status = json_decode($this->render('json'), true, 512, JSON_THROW_ON_ERROR);
         $toon = $this->render('toon');
 
-        self::assertSame(['human_decision', 'manifest', 'policy', 'storage'], array_keys($status));
+        self::assertSame('incomplete', $status['state']);
         $decision = $status['human_decision'];
         self::assertSame(['contract_approval', 'ABC-404', $status['policy']['next_action']], [$decision['type'], $decision['task_id'], $decision['action']]);
         $lines = $decision['brief']['lines'];
@@ -163,7 +163,7 @@ final class WorkflowStatusShowsTheDecisionSubjectTest extends TestCase
         $status = json_decode($this->render('json'), true, 512, JSON_THROW_ON_ERROR);
 
         self::assertNotSame('decision_required', $status['policy']['next_action_kind']);
-        self::assertSame(['manifest', 'policy', 'storage'], array_keys($status));
+        self::assertArrayNotHasKey('human_decision', $status);
         self::assertStringNotContainsString('Decision:', $this->render());
     }
 

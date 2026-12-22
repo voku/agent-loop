@@ -149,7 +149,7 @@ final class CanonicalNextActionConvergenceTest extends TestCase
             'workflow',
             'status',
             'CONV-001',
-            '--format=json',
+            '--details', '--format=json',
         ]);
         $statusOutput = (string) ob_get_clean();
         $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
@@ -239,7 +239,7 @@ final class CanonicalNextActionConvergenceTest extends TestCase
     private function nextStep(): array
     {
         ob_start();
-        $this->dispatchInRoot(['agent-loop', 'workflow', 'status', 'CONV-001', '--format=json']);
+        $this->dispatchInRoot(['agent-loop', 'workflow', 'status', 'CONV-001', '--details', '--format=json']);
         $output = (string) ob_get_clean();
         $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($status);
@@ -325,7 +325,7 @@ final class CanonicalNextActionConvergenceTest extends TestCase
     private function nextAction(): string
     {
         ob_start();
-        $this->dispatchInRoot(['agent-loop', 'workflow', 'status', 'CONV-001', '--format=json']);
+        $this->dispatchInRoot(['agent-loop', 'workflow', 'status', 'CONV-001', '--details', '--format=json']);
         $output = (string) ob_get_clean();
         $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($status);

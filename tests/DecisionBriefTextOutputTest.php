@@ -59,7 +59,7 @@ final class DecisionBriefTextOutputTest extends TestCase
     public function testAFirstRevisionApprovalIsItsBriefAndEachCommandOnce(): void
     {
         $this->plan('DEMO-1');
-        $decision = $this->json('enter', ['DEMO-1'])['human_decision'];
+        $decision = $this->json('enter', ['DEMO-1', '--details'])['human_decision'];
         $brief = $decision['brief']['lines'];
 
         $text = $this->text('enter', ['DEMO-1']);
@@ -253,7 +253,7 @@ final class DecisionBriefTextOutputTest extends TestCase
         $this->plan('DEMO-1');
         $this->plan('DEMO-1', ['--supersede', ...array_slice(self::PLAN, 0, 4), '--file', $path, ...array_slice(self::PLAN, 4)]);
 
-        $decision = $this->json('enter', ['DEMO-1'])['human_decision'];
+        $decision = $this->json('enter', ['DEMO-1', '--details'])['human_decision'];
         self::assertSame(['Scope: + ' . $path], $decision['card']['why_now']['changes'], 'the card keeps the difference whole');
 
         // The brief wraps: the path does not fit behind its label and takes the next row, whole.
@@ -305,7 +305,7 @@ final class DecisionBriefTextOutputTest extends TestCase
         $this->plan('DEMO-1');
         $this->plan('DEMO-1', ['--supersede', ...self::PLAN, '--non-goal', $nonGoal, '--acceptance', $criterion, '--validation', $validation]);
 
-        $decision = $this->json('enter', ['DEMO-1'])['human_decision'];
+        $decision = $this->json('enter', ['DEMO-1', '--details'])['human_decision'];
         self::assertSame(['Validation: + ' . $validation, 'Non-goals: + ' . $nonGoal, 'Acceptance criteria: + ' . $criterion], $decision['card']['why_now']['changes']);
         self::assertSame([0, 1, 2], $decision['card']['why_now']['restated']);
 
@@ -333,7 +333,7 @@ final class DecisionBriefTextOutputTest extends TestCase
         ob_start();
         self::assertSame(0, (new WorkflowRejectCommand($this->root))->run(['DEMO-1', '--revision', '1', '--by', 'lars', '--reason', 'Not wanted.']));
         ob_end_clean();
-        $decision = $this->json('enter', ['DEMO-1'])['human_decision'];
+        $decision = $this->json('enter', ['DEMO-1', '--details'])['human_decision'];
         self::assertSame('contract_rejection', $decision['type']);
 
         foreach (['enter', 'finish'] as $command) {
@@ -355,7 +355,7 @@ final class DecisionBriefTextOutputTest extends TestCase
 
     /** @param list<string> $args */
     #[DataProvider('jsonDoors')]
-    public function testJsonDoesNotDependOnDetails(string $command, array $args): void
+    public function testJsonHasTheSameBriefWithAndWithoutTheCardBehindDetails(string $command, array $args): void
     {
         $this->plan('DEMO-1');
 
@@ -363,8 +363,13 @@ final class DecisionBriefTextOutputTest extends TestCase
         $details = $this->frontDoor($command, [...$args, '--format=json', '--details']);
 
         self::assertSame($plain['exit'], $details['exit']);
-        self::assertSame($plain['stdout'], $details['stdout'], 'byte for byte');
-        self::assertArrayHasKey('card', json_decode($plain['stdout'], true, 512, JSON_THROW_ON_ERROR)['human_decision']);
+        $short = json_decode($plain['stdout'], true, 512, JSON_THROW_ON_ERROR);
+        $full = json_decode($details['stdout'], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame([], array_diff_key($short, $full), '--details adds only');
+        self::assertArrayNotHasKey('card', $short['human_decision']);
+        self::assertArrayHasKey('card', $full['human_decision']);
+        unset($full['human_decision']['card'], $full['human_decision']['brief']['blocks']);
+        self::assertSame($full['human_decision'], $short['human_decision']);
     }
 
     /** @return iterable<string, array{string, list<string>}> */
@@ -399,13 +404,14 @@ final class DecisionBriefTextOutputTest extends TestCase
             self::assertStringEndsWith("Next:\n  agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>" . ApprovalCommandDigest::suffix($this->root, 'DEMO-1') . "\n", $details);
             self::assertStringNotContainsString("\nCommands:\n", $details);
 
-            // The JSON of the same plan in two fresh projects differs only in where the project is.
+            // The JSON of the same plan in two fresh projects differs only in where the project is and in the card.
             $third = $this->newRoot();
             try {
-                self::assertSame(
-                    str_replace($other, '<root>', $this->plan('DEMO-2', [...self::PLAN, '--format=json'], $other)),
-                    str_replace($third, '<root>', $this->plan('DEMO-2', [...self::PLAN, '--format=json', '--details'], $third)),
-                );
+                $short = json_decode(str_replace($other, '<root>', $this->plan('DEMO-2', [...self::PLAN, '--format=json'], $other)), true, 512, JSON_THROW_ON_ERROR);
+                $full = json_decode(str_replace($third, '<root>', $this->plan('DEMO-2', [...self::PLAN, '--format=json', '--details'], $third)), true, 512, JSON_THROW_ON_ERROR);
+                self::assertArrayHasKey('card', $full['human_decision']);
+                unset($full['human_decision']['card'], $full['human_decision']['brief']['blocks']);
+                self::assertSame($full, $short);
             } finally {
                 exec('rm -rf ' . escapeshellarg($third));
             }

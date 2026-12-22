@@ -1560,7 +1560,7 @@ final class TaskValidityTest extends TestCase
         chdir($this->root);
         ob_start();
         try {
-            $exit = (new Dispatcher($this->root))->run($json ? [...$argv, '--format=json'] : $argv);
+            $exit = (new Dispatcher($this->root))->run($json ? [...$argv, '--details', '--format=json'] : $argv);
         } finally {
             $output = (string) ob_get_clean();
             if (is_string($cwd)) {
@@ -2050,7 +2050,7 @@ final class TaskValidityTest extends TestCase
     private function reviewSha256(): string
     {
         ob_start();
-        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--format=json']);
+        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--details', '--format=json']);
         $status = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($status);
         $sha = $status['manifest']['references']['review']['source']['sha256'] ?? null;
@@ -2103,7 +2103,7 @@ final class TaskValidityTest extends TestCase
         chdir($this->root);
         ob_start();
         try {
-            $exit = (new HostFrontDoorApplication($this->root, $provider, 'status = open'))->run($command, [$taskId, ...$rest, '--format=json']);
+            $exit = (new HostFrontDoorApplication($this->root, $provider, 'status = open'))->run($command, [$taskId, ...$rest, '--details', '--format=json']);
         } finally {
             $output = (string) ob_get_clean();
             if (is_string($cwd)) {
