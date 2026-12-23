@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+## [0.23.2] - 2026-12-23
+
+### Fixed
+
+- agent-loop requires agent-session 0.7.7. With older versions, two agents that ran `agent-loop session claim` on the same unclaimed session at the same moment could both be told that they own it (#1868).
+
+### Documentation
+
+- [SECURITY.md](SECURITY.md) says what agent-loop stops and what an agent with the same rights can get past, each case tested (#1868).
+
 ## [0.23.1] - 2026-12-22
 
 ### Fixed
