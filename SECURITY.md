@@ -28,9 +28,10 @@ Tested with 0.23.1, on a change that breaks the project's own check:
 | What the agent does | Result |
 | --- | --- |
 | Leaves the check alone | Stopped: the check fails |
-| Weakens the check in a file outside the approved scope | Stopped: the check runs on a clean copy that holds the original file, and `quick` refuses the change |
-| Edits the approved Contract afterwards | Stopped: the Contract no longer matches the Run |
-| Edits the recorded result of the check | Stopped: the last step runs the check again |
+| Weakens the check, during the task, in a file outside the approved scope | Stopped: the check runs on a clean copy that holds the original file, and `quick` refuses the change |
+| Edits only the approved Contract afterwards | Stopped: the Contract no longer matches the Run |
+| Edits the recorded results of the check | **Not stopped.** The records in `.agent-loop/` are ordinary files, and an agent that edits all matching ones turns a failed check into a passed one |
+| Weakens the check before it starts a `quick` task | **Not stopped.** `quick` takes the files as it finds them and compares only what changes later |
 | Weakens the check in a file inside the approved scope, such as a script in `composer.json` | **Not stopped.** The check passes; only a reviewer or you can see it in the diff |
 | Changes an installed tool in an ignored folder, such as `vendor/` | **Not stopped** when the check runs in the project folder |
 | Reviews its own work under another context ID, or approves with your name | **Not stopped.** IDs and names say who claims to act; nothing checks them |
