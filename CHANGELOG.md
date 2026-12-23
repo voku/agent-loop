@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Documentation
+
+- [SECURITY.md](SECURITY.md) says what agent-loop stops and what an agent with the same rights can get past, each case tested (#1868).
+
 ## [0.23.1] - 2026-12-22
 
 ### Fixed
