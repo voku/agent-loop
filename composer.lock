@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "2385d17d119d7c432514aa22b877137a",
+    "content-hash": "5702afaf42ae575d43b3e4f023959f66",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1341,16 +1341,16 @@
         },
         {
             "name": "voku/agent-session",
-            "version": "0.7.6",
+            "version": "0.7.7",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-session.git",
-                "reference": "717cbe474698ba6cb36c11c36687c877d3b0ed45"
+                "reference": "30ddbd77b59c63e74969cf596d8bbd5523fd87e8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-session/zipball/717cbe474698ba6cb36c11c36687c877d3b0ed45",
-                "reference": "717cbe474698ba6cb36c11c36687c877d3b0ed45",
+                "url": "https://api.github.com/repos/voku/agent-session/zipball/30ddbd77b59c63e74969cf596d8bbd5523fd87e8",
+                "reference": "30ddbd77b59c63e74969cf596d8bbd5523fd87e8",
                 "shasum": ""
             },
             "require": {
@@ -1409,7 +1409,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-18T11:10:36+00:00"
+            "time": "2026-12-23T21:29:54+00:00"
         },
         {
             "name": "voku/agent-skills",
