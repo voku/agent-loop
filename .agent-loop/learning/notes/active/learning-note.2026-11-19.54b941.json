@@ -31,7 +31,7 @@
         },
         {
             "source_ref": "tests/ReleaseTagWorkflowTest.php",
-            "sha256": "cb9a36009eb6af603f8d2e37b5c206ec9ea1ada23d1894740895aa2245ef6a03"
+            "sha256": "37237045d06475ec8660da03678572ef7cfbaa7176730c28aec0a7fa8a84788c"
         }
     ],
     "content": {
@@ -41,13 +41,13 @@
         "why_it_works": "The producer finishes writing before anything is matched, so no SIGPIPE can occur and the check's result depends only on the content.",
         "when_to_apply": "In Bash scripts or CI steps with `set -o pipefail` that check output of unbounded size, such as changelogs, logs or `git show` content.",
         "when_not_to_apply": "When the producer's output is guaranteed small, or when streaming is required because the output cannot be held in memory.",
-        "verification": "vendor/bin/phpunit --filter ReleaseTagWorkflowTest (testNewTagAcceptsLargeTargetChangelogBeforeCreatingTheTag). The same construct also failed 5/5 in voku/agent-learning's release workflow at 75 KB (fixed in voku/agent-learning#197) and is fixed in agent-map#200 and agent-recall-compiler#280. On 2026-12-24 the old pipe was put back into a scratch copy of the workflow: that test failed in 17 of 20 runs (GNU grep 3.11), so one passing run does not prove that the pipe is gone.",
+        "verification": "vendor/bin/phpunit --filter ReleaseTagWorkflowTest (testNewTagAcceptsLargeTargetChangelogBeforeCreatingTheTag). The same construct also failed 5/5 in voku/agent-learning's release workflow at 75 KB (fixed in voku/agent-learning#197) and is fixed in agent-map#200 and agent-recall-compiler#280. That test sends a changelog far larger than a pipe buffer: with the old pipe put back into a scratch copy of the workflow it failed 50 of 50 runs (GNU grep 3.11, 2026-12-24). A smaller fixture misses the mistake in some runs.",
         "symptoms": "A presence check reports content missing that is demonstrably present, typically only once the producer's output grows beyond the pipe buffer (about 64 KB); exit status 141 in traces.",
         "failed_approaches": [],
         "root_cause": "An early-exiting predicate (`grep -q`, `head`) closes the pipe while the producer is still writing; pipefail turns the producer's SIGPIPE into a failed pipeline.",
         "examples": []
     },
     "created_at": "2026-11-19T19:34:49+00:00",
-    "updated_at": "2026-12-24T23:05:36+00:00",
+    "updated_at": "2026-12-24T23:07:56+00:00",
     "retired_reason": null
 }
