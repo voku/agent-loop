@@ -58,7 +58,7 @@ final readonly class WorkflowRunPreparer
     public function discoveryReadiness(TaskContract $contract): MapReadiness
     {
         $readiness = $this->mapReadiness();
-        $this->assertDiscoveryReady($contract, $readiness);
+        $this->assertDiscoveryReady($contract->scope, $readiness);
 
         return $readiness;
     }
@@ -81,15 +81,26 @@ final readonly class WorkflowRunPreparer
      */
     public function reconcileDiscovery(TaskContract $contract): MapReadiness
     {
+        return $this->reconcileDiscoveryForScope($contract->scope);
+    }
+
+    /**
+     * The same for a scope that has no Contract yet: `quick` prepares the map first, so that a file agent-map cannot
+     * read leaves no approved Contract behind.
+     *
+     * @param list<string> $scope
+     */
+    public function reconcileDiscoveryForScope(array $scope): MapReadiness
+    {
         $readiness = $this->mapReadiness();
-        if ($this->discoveryBlocker($contract, $readiness) === null) {
+        if ($this->discoveryBlocker($scope, $readiness) === null) {
             return $readiness;
         }
 
         // A failed rebuild may have changed the map too.
         MapReadinessObservation::forget($this->rootPath);
         try {
-            $this->rebuildMap($contract, $readiness);
+            $this->rebuildMap($scope, $readiness);
         } catch (Throwable $exception) {
             throw new RuntimeException(
                 'agent-map could not prepare discovery for this Contract: ' . $exception->getMessage(),
@@ -100,7 +111,7 @@ final readonly class WorkflowRunPreparer
 
         // Fail closed: reconciliation may not invent readiness it did not reach.
         $readiness = $this->mapReadiness();
-        $this->assertDiscoveryReady($contract, $readiness);
+        $this->assertDiscoveryReady($scope, $readiness);
 
         return $readiness;
     }
@@ -114,11 +125,13 @@ final readonly class WorkflowRunPreparer
      * performs an unbounded repository-wide discovery or carries unrelated entries
      * forward from an unreadable snapshot. Explicit Map commands remain the front
      * door for intentionally broader discovery.
+     *
+     * @param list<string> $contractScope
      */
-    private function rebuildMap(TaskContract $contract, MapReadiness $readiness): void
+    private function rebuildMap(array $contractScope, MapReadiness $readiness): void
     {
         $maps = ProjectMapBuilder::forProject($this->rootPath);
-        $scope = array_values(array_unique([...$maps->paths(), ...$this->existingMapScope($contract, $maps)]));
+        $scope = array_values(array_unique([...$maps->paths(), ...$this->existingMapScope($contractScope, $maps)]));
         $stale = array_column($readiness->staleEntries, 'path');
         $rebuildPaths = array_values(array_unique([...$scope, ...$stale]));
         if ($rebuildPaths === []) {
@@ -245,7 +258,7 @@ final readonly class WorkflowRunPreparer
             } else {
                 $searchWarning = 'agent-map Search is ' . $mapReadiness->searchState
                     . ' at ' . $layout->display($mapReadiness->searchPath)
-                    . '; Recall compiles without ranked map evidence. Run `agent-loop map search-index build` or refresh it first.';
+                    . '; Recall compiles without ranked map evidence.' . self::searchRepair($mapReadiness);
             }
         }
 
@@ -335,18 +348,20 @@ final readonly class WorkflowRunPreparer
         }
     }
 
-    private function assertDiscoveryReady(TaskContract $contract, MapReadiness $readiness): void
+    /** @param list<string> $scope */
+    private function assertDiscoveryReady(array $scope, MapReadiness $readiness): void
     {
-        $blocker = $this->discoveryBlocker($contract, $readiness);
+        $blocker = $this->discoveryBlocker($scope, $readiness);
         if ($blocker !== null) {
             throw new RuntimeException($blocker->reason . ' ' . $blocker->nextAction);
         }
     }
 
-    private function discoveryBlocker(TaskContract $contract, MapReadiness $readiness): ?DiscoveryRepair
+    /** @param list<string> $scope */
+    private function discoveryBlocker(array $scope, MapReadiness $readiness): ?DiscoveryRepair
     {
         $maps = ProjectMapBuilder::forProject($this->rootPath);
-        $existingPhpScope = $this->existingMapScope($contract, $maps);
+        $existingPhpScope = $this->existingMapScope($scope, $maps);
         $requiredScope = array_values(array_unique([...$maps->paths(), ...$existingPhpScope]));
         if ($requiredScope === []) {
             return null;
@@ -432,6 +447,18 @@ final readonly class WorkflowRunPreparer
         return null;
     }
 
+    /** A search index of a map that holds only the files of the task would find nothing else either. */
+    private static function searchRepair(MapReadiness $readiness): string
+    {
+        $map = $readiness->currentMap();
+        $files = $map === null ? [] : ProjectMapBuilder::scopeOfSingleFiles($map);
+
+        return $files === []
+            ? ' Run `agent-loop map search-index build` or refresh it first.'
+            : ' The map holds only ' . implode(', ', $files) . '. If the project has other source files, queries and callers miss them:'
+                . ' run `agent-loop map build --paths=<source directories>`, then `agent-loop map search-index build`.';
+    }
+
     private function mapScopeCovers(AgentMapIndex $map, ProjectMapBuilder $maps, string $path): bool
     {
         $scope = $map->fingerprint?->semanticScope;
@@ -463,7 +490,7 @@ final readonly class WorkflowRunPreparer
         }
         $maps = ProjectMapBuilder::forProject($this->rootPath);
         $outside = array_values(array_filter(
-            $this->existingMapScope($contract, $maps),
+            $this->existingMapScope($contract->scope, $maps),
             fn (string $relative): bool => $map->file($relative) === null && $this->outsideRecordedMapScope($map, $maps, $relative),
         ));
         if ($outside === []) {
@@ -511,9 +538,10 @@ final readonly class WorkflowRunPreparer
     /**
      * Existing Contract scope files in a language the project declared for its map.
      *
+     * @param list<string> $scope
      * @return list<string>
      */
-    private function existingMapScope(TaskContract $contract, ProjectMapBuilder $maps): array
+    private function existingMapScope(array $scope, ProjectMapBuilder $maps): array
     {
         $projectRoot = realpath($this->rootPath);
         if (!is_string($projectRoot)) {
@@ -522,7 +550,7 @@ final readonly class WorkflowRunPreparer
         $projectRoot = rtrim(str_replace('\\', '/', $projectRoot), '/');
 
         $existingPhpScope = [];
-        foreach ($contract->scope as $scopePath) {
+        foreach ($scope as $scopePath) {
             $absolute = realpath(PathResolver::join($projectRoot, $scopePath));
             if (!is_string($absolute)) {
                 continue;
