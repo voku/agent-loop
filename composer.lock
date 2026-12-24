@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "81c22466a7677e4cdf1116d6395913e4",
+    "content-hash": "b9ca081a1ce95dc89201eb17200c22b6",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -6322,16 +6322,16 @@
         },
         {
             "name": "voku/phpstan-agent-format",
-            "version": "0.6.0",
+            "version": "0.7.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/phpstan-agent-format.git",
-                "reference": "f52c5819613464ca6d8f0e1a6a199906225919ed"
+                "reference": "eff473be0ecdd3f4a58d50356650fc3e1eb5af4d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/phpstan-agent-format/zipball/f52c5819613464ca6d8f0e1a6a199906225919ed",
-                "reference": "f52c5819613464ca6d8f0e1a6a199906225919ed",
+                "url": "https://api.github.com/repos/voku/phpstan-agent-format/zipball/eff473be0ecdd3f4a58d50356650fc3e1eb5af4d",
+                "reference": "eff473be0ecdd3f4a58d50356650fc3e1eb5af4d",
                 "shasum": ""
             },
             "require": {
@@ -6366,10 +6366,10 @@
             "description": "PHPStan custom error formatter optimized for coding-agent repair loops.",
             "support": {
                 "issues": "https://github.com/voku/phpstan-agent-format/issues",
-                "source": "https://github.com/voku/phpstan-agent-format/tree/0.6.0"
+                "source": "https://github.com/voku/phpstan-agent-format/tree/0.7.0"
             },
-            "time": "2026-12-23T20:03:43+00:00",
-            "published-time": "2026-12-23T20:54:06+00:00"
+            "time": "2026-12-23T22:54:39+00:00",
+            "published-time": "2026-12-23T23:01:43+00:00"
         }
     ],
     "aliases": [],
