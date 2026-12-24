@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.23.4] - 2026-12-24
+
 ### Fixed
 
 - `agent-loop edit` works after `quick` or `enter` prepared a project that had no map. Such a map holds only the files of that task, so an edit of any other class failed with "Method target not found", although the same edit works without a map. `edit` now builds the map it needs. A map of directories is kept: if it does not cover the class, the message names what it covers and the options that add a directory without losing its present ones.
@@ -9,6 +11,10 @@
 - The warning about a missing search index says when the map holds only the files of the task, and names the map build that has to come first. The index would otherwise cover only these files.
 - The discovery evidence before PLAN keeps the found methods when their context exceeds 12 excerpts, and `omitted` names what was left out, up to its limit of 12 entries. The context of the first method could push the second and third one out without a sign.
 - `agent-loop recall compile --help` does not report written artifacts once the installed Recall has a help for `compile`.
+
+### Changed
+
+- When `agent-loop quick` refuses and has created no Contract, `next_action` in the JSON answer is the message itself (`host_work`), which says what to fix. It named `workflow plan`, the way to a governed task.
 
 ## [0.23.3] - 2026-12-24
 
