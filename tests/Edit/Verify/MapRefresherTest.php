@@ -39,20 +39,30 @@ final class MapRefresherTest extends TestCase
         $this->write('src/Beta.php', 'Beta', 'go');
 
         $index = CachedAgentMapBuilder::build($this->root, ['src']);
+        // A build that is not served from the test cache leaves its own caches there; they are no part of the fixture.
+        $this->removeDirectory($this->root . '/.agent-map');
         (new IndexWriter())->write($index, $this->sharedIndex());
         file_put_contents($this->bundle . '/request.json', json_encode(['map_index' => $this->sharedIndex()], JSON_THROW_ON_ERROR));
     }
 
     protected function tearDown(): void
     {
+        $this->removeDirectory($this->root);
+    }
+
+    private function removeDirectory(string $directory): void
+    {
+        if (!is_dir($directory)) {
+            return;
+        }
         $iterator = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($this->root, RecursiveDirectoryIterator::SKIP_DOTS),
+            new RecursiveDirectoryIterator($directory, RecursiveDirectoryIterator::SKIP_DOTS),
             RecursiveIteratorIterator::CHILD_FIRST,
         );
         foreach ($iterator as $item) {
             $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
         }
-        rmdir($this->root);
+        rmdir($directory);
     }
 
     /** Regression for the old symbols-only copy: the companion now travels with the bundle index. */
