@@ -101,6 +101,7 @@ final class MapRefresherTest extends TestCase
         self::assertTrue($result['available']);
         self::assertSame([], $result['stale']);
         self::assertSame($before, $this->sharedSnapshot(), 'verification must not rewrite the shared index');
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-map', 'Caches belong to the state folder.');
         self::assertSame('src/Alpha.php', $this->readIndex($this->bundleIndex())->resolveMethod('Demo\Alpha::runRenamed')->file->path);
     }
 

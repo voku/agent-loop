@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Edit\EditMapPreparer;
 use voku\AgentLoop\Edit\EditRequest;
+use voku\AgentLoop\Map\ProjectMapBuilder;
 use voku\AgentLoop\Tests\Support\CachedAgentMapBuilder;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
@@ -47,6 +48,7 @@ final class EditMapPreparerTest extends TestCase
         self::assertFileExists($this->index);
         self::assertSame(['src/Alpha.php', 'src/Beta.php'], $this->paths($map));
         self::assertSame('src/Alpha.php', $map->resolveMethod('Demo\Alpha::run')->file->path);
+        self::assertSame(['.agent-loop', 'src'], array_values(array_diff(scandir($this->root) ?: [], ['.', '..'])), 'Caches belong to the state folder too.');
     }
 
     public function testMissingIndexIsRefusedWithoutWritingWhenRebuildingIsForbidden(): void
@@ -175,6 +177,84 @@ final class EditMapPreparerTest extends TestCase
         $this->expectException(RuntimeException::class);
 
         (new EditMapPreparer())->prepare($this->request(target: 'Demo\Alpha::missing'));
+    }
+
+    /** `quick` and `enter` build a missing map from the files of the task alone. */
+    public function testAMapOfTaskFilesIsBuiltOnlyWhenTheTargetIsElsewhere(): void
+    {
+        (new IndexWriter())->write(CachedAgentMapBuilder::build($this->root, ['src/Beta.php']), $this->index);
+        $before = $this->snapshot($this->index);
+
+        (new EditMapPreparer())->prepare($this->request(target: 'Demo\Beta::go'));
+        self::assertSame($before, $this->snapshot($this->index), 'A target in the map needs no build.');
+        foreach (['Demo\Beta::missing', 'Demo\Alpha::run'] as $target) {
+            try {
+                (new EditMapPreparer())->prepare($this->request(allowRebuild: false, target: $target));
+                self::fail('The target must not resolve: ' . $target);
+            } catch (RuntimeException $exception) {
+                self::assertStringContainsString('Method target not found: ' . $target, $exception->getMessage());
+                self::assertSame($target === 'Demo\Alpha::run', str_contains($exception->getMessage(), 'The map covers only src/Beta.php.'));
+            }
+        }
+        self::assertSame($before, $this->snapshot($this->index));
+
+        $map = (new EditMapPreparer())->prepare($this->request());
+
+        self::assertSame('src/Alpha.php', $map->resolveMethod('Demo\Alpha::run')->file->path);
+        self::assertSame(['src/Alpha.php', 'src/Beta.php'], $this->paths((new IndexReader())->read($this->index)));
+    }
+
+    public function testAMapOfTaskFilesStaysOneAfterATaskFileWasRenamed(): void
+    {
+        $map = CachedAgentMapBuilder::build($this->root, ['src/Beta.php']);
+        (new IndexWriter())->write($map, $this->index);
+        $data = json_decode((string) file_get_contents($this->index), true, 512, JSON_THROW_ON_ERROR);
+        $data['fingerprint']['semantic_scope']['paths'] = ['src/Before.php', 'src/Beta.php'];
+        file_put_contents($this->index, json_encode($data, JSON_THROW_ON_ERROR));
+
+        self::assertSame(['src/Beta.php'], ProjectMapBuilder::scopeOfSingleFiles((new IndexReader())->read($this->index)));
+        self::assertSame('src/Alpha.php', (new EditMapPreparer())->prepare($this->request())->resolveMethod('Demo\Alpha::run')->file->path);
+    }
+
+    public function testAShortClassNameInAMapOfTaskFilesDoesNotHideTheClassElsewhere(): void
+    {
+        mkdir($this->root . '/src/Other');
+        file_put_contents($this->root . '/src/Other/Beta.php', "<?php\nnamespace Demo\\Other;\nfinal class Beta\n{\n    public function other(): void\n    {\n    }\n}\n");
+        (new IndexWriter())->write(CachedAgentMapBuilder::build($this->root, ['src/Beta.php']), $this->index);
+
+        $map = (new EditMapPreparer())->prepare($this->request(target: 'Beta::other'));
+
+        self::assertSame('src/Other/Beta.php', $map->resolveMethod('Beta::other')->file->path);
+    }
+
+    public function testTheRefusalRepeatsTheOptionsThatTheMapWasBuiltWith(): void
+    {
+        $this->seedCurrentIndex();
+        $map = json_decode((string) file_get_contents($this->index), true, 512, JSON_THROW_ON_ERROR);
+        $map['fingerprint']['semantic_scope']['excludes'] = ['~^src/legacy/~'];
+        file_put_contents($this->index, json_encode($map, JSON_THROW_ON_ERROR));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage("--rebuild-map --map-paths=src,<directory> --map-exclude='~^src/legacy/~'.");
+
+        (new EditMapPreparer())->prepare($this->request(target: 'Demo\Gamma::fire'));
+    }
+
+    public function testAMapOfDirectoriesIsKeptAndTheRefusalNamesItsScope(): void
+    {
+        mkdir($this->root . '/lib');
+        $this->write('lib/Gamma.php', 'Gamma', 'fire');
+        $this->seedCurrentIndex();
+        $before = $this->snapshot($this->index);
+
+        try {
+            (new EditMapPreparer())->prepare($this->request(target: 'Demo\Gamma::fire'));
+            self::fail('The target is outside the map.');
+        } catch (RuntimeException $exception) {
+            self::assertStringContainsString('Method target not found: Demo\Gamma::fire', $exception->getMessage());
+            self::assertStringContainsString('The map covers only src. For a class elsewhere, name its directory as well: --rebuild-map --map-paths=src,<directory>.', $exception->getMessage());
+        }
+        self::assertSame($before, $this->snapshot($this->index));
     }
 
     /**
