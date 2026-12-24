@@ -8,6 +8,8 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
+use voku\AgentLoop\GitHooks\GitHookConfig;
+use voku\AgentLoop\GitHooks\HookConfigTrustStore;
 use voku\AgentLoop\Init\InitPathsCommand;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
@@ -15,6 +17,7 @@ use voku\AgentLoop\Run\RunManifestStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Workflow\AcceptedRiskWriter;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowHookRunner;
 
 /**
  * ProjectLayout is the only thing allowed to spell a state location.
@@ -23,6 +26,9 @@ use voku\AgentLoop\Workflow\TaskContractStore;
  * it. Anything that keeps a private literal stays behind in the default tree,
  * which is how a read-only projection once kept reading a pre-consolidation
  * session root while the rest of the system had moved on.
+ *
+ * Repository configuration is no state: init.json and githooks.json stay in
+ * `.agent-loop/`.
  */
 final class ProjectLayoutOwnershipTest extends TestCase
 {
@@ -68,7 +74,7 @@ final class ProjectLayoutOwnershipTest extends TestCase
         $layout = new ProjectLayout($this->root);
 
         foreach ($layout->describe() as $name => $path) {
-            if ($name === 'project_root' || $name === 'config') {
+            if (in_array($name, ['project_root', 'config', 'githooks_config'], true)) {
                 continue;
             }
 
@@ -78,6 +84,66 @@ final class ProjectLayoutOwnershipTest extends TestCase
                 $name . ' ignored the configured state root and stayed in the default tree.',
             );
         }
+    }
+
+    public function testGitHooksConfigStaysInAgentLoopWhenTheStateRootMoves(): void
+    {
+        $default = new ProjectLayout($this->root);
+        self::assertSame($this->root . '/.agent-loop/githooks.json', $default->gitHooksConfig());
+
+        $this->writeConfig(['state_root' => 'var/agent-state']);
+        $layout = new ProjectLayout($this->root);
+
+        self::assertSame('var/agent-state', $layout->describe()['state_root'] ?? null);
+        self::assertSame($this->root . '/.agent-loop/githooks.json', $layout->gitHooksConfig());
+        self::assertSame(GitHookConfig::DEFAULT_PATH, $layout->describe()['githooks_config'] ?? null);
+    }
+
+    public function testGitAndWorkflowHooksReadTheSameFileWhenTheStateRootMoves(): void
+    {
+        $this->writeConfig(['state_root' => 'var/agent-state']);
+        $config = $this->root . '/.agent-loop/githooks.json';
+        $marker = $this->root . '/workflow-hook.marker';
+        file_put_contents($config, json_encode([
+            'pre_commit' => ['checks' => [['name' => 'syntax', 'type' => 'php-lint']]],
+            'workflow_hooks' => [
+                'enter' => [['name' => 'mark', 'command' => 'touch ' . escapeshellarg($marker)]],
+            ],
+        ], JSON_THROW_ON_ERROR));
+        $trustRoot = $this->root . '-trust';
+        $trustStore = new HookConfigTrustStore($trustRoot . '/hook-trust.json');
+
+        try {
+            self::assertCount(1, GitHookConfig::load($this->root)->checks);
+
+            try {
+                (new WorkflowHookRunner($this->root, $trustStore))->run('enter', 'TASK-MOVED-STATE');
+                self::fail('Untrusted workflow hooks must be refused.');
+            } catch (RuntimeException $exception) {
+                self::assertStringContainsString('not trusted', $exception->getMessage());
+            }
+            self::assertFileDoesNotExist($marker);
+
+            $trustStore->trust($this->root, $config);
+            self::assertCount(1, (new WorkflowHookRunner($this->root, $trustStore))->run('enter', 'TASK-MOVED-STATE'));
+            self::assertFileExists($marker);
+        } finally {
+            $this->rm($trustRoot);
+        }
+    }
+
+    public function testGitHooksConfigRefusesASymlinkWhenTheStateRootMoves(): void
+    {
+        $this->writeConfig(['state_root' => 'var/agent-state']);
+        file_put_contents($this->root . '/.agent-loop/other.json', '{}');
+        if (!@symlink('other.json', $this->root . '/.agent-loop/githooks.json')) {
+            self::markTestSkipped('symlink() is not available.');
+        }
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('must not contain a symbolic link: githooks.json');
+
+        self::assertSame('', (new ProjectLayout($this->root))->gitHooksConfig());
     }
 
     public function testOwnedStoresWriteBelowTheConfiguredStateRoot(): void
