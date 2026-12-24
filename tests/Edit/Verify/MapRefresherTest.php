@@ -39,6 +39,10 @@ final class MapRefresherTest extends TestCase
         $this->write('src/Beta.php', 'Beta', 'go');
 
         $index = CachedAgentMapBuilder::build($this->root, ['src']);
+        // A build that the test cache does not serve leaves its own caches in the project; they are no part of the fixture.
+        if (is_dir($this->root . '/.agent-map')) {
+            rename($this->root . '/.agent-map', $this->root . '/fixture-build-cache');
+        }
         (new IndexWriter())->write($index, $this->sharedIndex());
         file_put_contents($this->bundle . '/request.json', json_encode(['map_index' => $this->sharedIndex()], JSON_THROW_ON_ERROR));
     }
@@ -101,6 +105,7 @@ final class MapRefresherTest extends TestCase
         self::assertTrue($result['available']);
         self::assertSame([], $result['stale']);
         self::assertSame($before, $this->sharedSnapshot(), 'verification must not rewrite the shared index');
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-map', 'Caches belong to the state folder.');
         self::assertSame('src/Alpha.php', $this->readIndex($this->bundleIndex())->resolveMethod('Demo\Alpha::runRenamed')->file->path);
     }
 

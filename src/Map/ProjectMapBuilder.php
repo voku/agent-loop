@@ -77,6 +77,27 @@ final readonly class ProjectMapBuilder
             : '<original-phpstan-config>';
     }
 
+    /**
+     * The files of a map that was built from single files alone, which is what preparing a task does when the project
+     * has no map; empty for a map that covers a directory or does not record its scope. A recorded file that was
+     * renamed or deleted since then is not in the map any more and makes no directory of it.
+     *
+     * @return list<string>
+     */
+    public static function scopeOfSingleFiles(AgentMapIndex $map): array
+    {
+        $files = [];
+        foreach ($map->fingerprint->semanticScope->paths ?? [] as $path) {
+            if ($map->file($path) !== null) {
+                $files[] = $path;
+            } elseif (SourceLanguage::ofPath($path) === null) {
+                return [];
+            }
+        }
+
+        return $files;
+    }
+
     /** @return list<string> */
     public function languages(): array
     {

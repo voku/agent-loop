@@ -190,7 +190,9 @@ final readonly class HostFrontDoorCommand
                 'next_action_kind' => RunPolicyEvaluation::KIND_HOST_WORK,
                 'next_action_invocation' => null,
             ];
-            if ($taskId !== null) {
+            // A refused quick that created no Contract says itself what to do; the manifest of a task without a Contract
+            // only knows the way to a governed one.
+            if ($taskId !== null && ($command !== 'quick' || (new TaskContractStore($this->rootPath))->find($taskId) !== null)) {
                 try {
                     $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
                     $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
@@ -1613,9 +1615,11 @@ final readonly class HostFrontDoorCommand
 
         $preparer = new WorkflowRunPreparer($this->rootPath, $this->recallCompiler);
         $mapReadiness = $preparer->reconcileDiscovery($contract);
+        // Read before the Run exists: a path that cannot be recorded stops here, and enter tries again once it is gone.
+        $baseline = $this->fastPathScopeBaseline($contract);
         $result = $preparer->prepare($contract, $mapReadiness);
 
-        $this->captureFastPathScopeBaseline($contract, $result->run);
+        $this->captureFastPathScopeBaseline($contract, $result->run, $baseline);
 
         return $result;
     }
@@ -1691,22 +1695,20 @@ final readonly class HostFrontDoorCommand
         return $unexpected;
     }
 
-    private function captureFastPathScopeBaseline(TaskContract $contract, GovernedRun $run): void
+    /**
+     * The changes outside the scope that exist before the task starts; null when there is nothing to record.
+     *
+     * @return array<string, string>|null path => fingerprint
+     */
+    private function fastPathScopeBaseline(TaskContract $contract): ?array
     {
-        if (!in_array('fast_path', $contract->tags, true)) {
-            return;
-        }
-
-        $path = $this->fastPathScopeBaselinePath($contract);
-        if (is_file($path)) {
-            $this->rebindContinuedFastPathScopeBaseline($contract, $run, $path);
-
-            return;
+        if (!in_array('fast_path', $contract->tags, true) || is_file($this->fastPathScopeBaselinePath($contract))) {
+            return null;
         }
 
         $diff = (new HumanReviewDiffCollector($this->rootPath))->collect($contract);
         if (!$diff->available) {
-            return;
+            return null;
         }
 
         $allTouched = array_values(array_unique([...$diff->changedFiles, ...$diff->untrackedFiles]));
@@ -1723,6 +1725,26 @@ final readonly class HostFrontDoorCommand
             $entries[$changedPath] = $fingerprint;
         }
         ksort($entries, SORT_STRING);
+
+        return $entries;
+    }
+
+    /** @param array<string, string>|null $entries */
+    private function captureFastPathScopeBaseline(TaskContract $contract, GovernedRun $run, ?array $entries): void
+    {
+        if (!in_array('fast_path', $contract->tags, true)) {
+            return;
+        }
+
+        $path = $this->fastPathScopeBaselinePath($contract);
+        if (is_file($path)) {
+            $this->rebindContinuedFastPathScopeBaseline($contract, $run, $path);
+
+            return;
+        }
+        if ($entries === null) {
+            return;
+        }
 
         $directory = dirname($path);
         if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
@@ -2391,6 +2413,14 @@ final readonly class HostFrontDoorCommand
                 $taskId->value,
             ));
         }
+        // Also before the Contract exists, because the Contract would keep the base commit that holds the wrong value.
+        (new InitContractSettings($this->rootPath))->committedRemoteAcceptance($baseCommit, $validations);
+        // And a file that agent-map cannot read is fixed first.
+        try {
+            (new WorkflowRunPreparer($this->rootPath))->reconcileDiscoveryForScope($resolvedFiles);
+        } catch (Throwable $exception) {
+            throw new RuntimeException($exception->getMessage() . "\nquick created no Contract. Fix the cause, then run the same command again.", 0, $exception);
+        }
         $contract = $contractStore->create(
             taskId: $taskId->value,
             goal: $goal,
@@ -2410,17 +2440,26 @@ final readonly class HostFrontDoorCommand
             ],
         );
         $contractStore->approve($taskId->value, $actor, $contract->revision, recordedBy: $recordedBy);
-        // Invoking `quick` is the explicit manual-profile choice for this bounded fast path.
-        (new ExecutionProfileSelectionStore($this->rootPath))->select(
-            $taskId->value,
-            ExecutionProfileName::MANUAL,
-            $actor,
-        );
+        try {
+            // Invoking `quick` is the explicit manual-profile choice for this bounded fast path.
+            (new ExecutionProfileSelectionStore($this->rootPath))->select(
+                $taskId->value,
+                ExecutionProfileName::MANUAL,
+                $actor,
+            );
 
-        $preparationResult = $this->prepareApprovedRun($taskId->value);
-        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
-        $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
-        $context = (new WorkflowContextCommand($this->rootPath))->build($taskId->value, $maxLines, $maxBytes);
+            $preparationResult = $this->prepareApprovedRun($taskId->value);
+            $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+            $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+            $context = (new WorkflowContextCommand($this->rootPath))->build($taskId->value, $maxLines, $maxBytes);
+        } catch (Throwable $exception) {
+            // The task id may be generated, so without it the caller could not find the approved Contract again.
+            return $this->refuse('quick', [$taskId->value, ...$args], new RuntimeException(sprintf(
+                "%s\nTask %s has an approved Contract. Fix the cause, then continue it with `agent-loop enter %2\$s`; do not run quick for it again.",
+                $exception->getMessage(),
+                $taskId->value,
+            ), 0, $exception), null, null);
+        }
         $warnings = [];
         if ($preparationResult->searchWarning !== null) {
             $warnings[] = [

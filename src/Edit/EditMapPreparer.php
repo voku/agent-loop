@@ -11,6 +11,7 @@ use voku\AgentLoop\ProjectLayout;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\IndexReader;
+use voku\AgentMap\Index\SemanticScope;
 use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Prepare\MapPreparationException;
@@ -58,9 +59,66 @@ final readonly class EditMapPreparer implements EditMapProvider
 
         // Resolve before publishing recall artifacts so missing, ambiguous, and
         // conflicted targets fail at the deterministic repository boundary.
+        try {
+            $runtimeMap->resolveMethod($request->target);
+
+            return $runtimeMap;
+        } catch (RuntimeException $exception) {
+            $scope = $runtimeMap->fingerprint?->semanticScope;
+            $taskFiles = ProjectMapBuilder::scopeOfSingleFiles($runtimeMap);
+            if ($scope === null || $scope->paths === [] || in_array('.', $scope->paths, true)
+                || $this->indexesClassOf($runtimeMap, $request->target, $taskFiles !== [])) {
+                throw $exception;
+            }
+            // Preparing a task without a map indexes the files of that task only. An edit elsewhere then needs the map
+            // it would have built itself. A map of directories was built on purpose, so it is not widened here.
+            if (!$request->allowMapRebuild || $taskFiles === []) {
+                throw new RuntimeException($exception->getMessage() . "\n" . $this->scopeHint($runtimeMap, $scope), 0, $exception);
+            }
+        }
+
+        $runtimeMap = $this->withRuntimeRoot($this->build($request), $request->mapRoot);
         $runtimeMap->resolveMethod($request->target);
 
         return $runtimeMap;
+    }
+
+    /**
+     * Whether the map holds the class, so that a target that does not resolve is not merely outside the map. In a map
+     * of single files a short name proves nothing: the project may have another class of that name.
+     */
+    private function indexesClassOf(AgentMapIndex $map, string $target, bool $singleFiles): bool
+    {
+        $class = ltrim(explode('::', $target, 2)[0], '\\');
+        $short = !str_contains($class, '\\');
+        if ($short && $singleFiles) {
+            return false;
+        }
+        foreach ($map->files as $file) {
+            foreach ($file->symbols as $symbol) {
+                if (in_array($symbol->kind, ['class', 'interface', 'trait', 'enum'], true)
+                    && (ltrim($symbol->fqn, '\\') === $class || ($short && $symbol->name === $class))) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /** The command replaces the map, so it repeats what the map was built with. */
+    private function scopeHint(AgentMapIndex $map, SemanticScope $scope): string
+    {
+        $hint = 'The map covers only ' . implode(', ', $scope->paths) . '. For a class elsewhere, name its directory as well: ';
+        $paths = implode(',', $scope->paths);
+        if (preg_match('~^[A-Za-z0-9_./,-]+$~', $paths) !== 1 || $scope->scanDirectories !== []) {
+            return $hint . 'rebuild the map with `agent-loop map build`, its present options and that directory.';
+        }
+        $configuration = ProjectMapBuilder::explicitPhpStanConfiguration($map);
+
+        return $hint . '--rebuild-map --map-paths=' . $paths . ',<directory>'
+            . implode('', array_map(static fn (string $exclude): string => ' --map-exclude=' . escapeshellarg($exclude), $scope->excludes))
+            . ($configuration === null ? '' : ' --phpstan-config=' . escapeshellarg($configuration)) . '.';
     }
 
     /**
@@ -91,7 +149,7 @@ final readonly class EditMapPreparer implements EditMapProvider
                 backend: 'auto',
                 phpStanConfig: $request->phpStanConfiguration,
                 phpStanMemoryLimit: $request->phpStanMemoryLimit,
-                artifacts: MapArtifactPaths::forProject($request->mapRoot),
+                artifacts: MapArtifactPaths::forProject($request->mapRoot, (new ProjectLayout($request->projectRoot))->mapRoot()),
             ))->index;
         } catch (MapPreparationException $exception) {
             throw new RuntimeException($exception->getMessage() . ' Recovery: ' . $exception->recoveryCommand, 0, $exception);

@@ -71,6 +71,87 @@ final class QuickDefaultValidationTest extends TestCase
         self::assertSame($before, $this->snapshot($contractDir), 'The refused retry writes nothing to the Contract.');
     }
 
+    public function testAFileThatTheMapCannotReadLeavesNoContractAndQuickWorksOnceItIsFixed(): void
+    {
+        file_put_contents($this->root . '/src/Foo.php', "<?php\nclass {\n");
+        $this->commit('{}');
+
+        $refusal = $this->quick('QUICK-BROKEN', 'src/Foo.php');
+
+        self::assertSame('error', $refusal['status']);
+        self::assertStringContainsString('Parsing failed for src/Foo.php', $refusal['error']['message']);
+        self::assertStringEndsWith("\nquick created no Contract. Fix the cause, then run the same command again.", $refusal['error']['message']);
+        self::assertSame([$refusal['error']['message'], 'host_work'], [$refusal['next_action'], $refusal['next_action_kind']]);
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/contracts/QUICK-BROKEN', 'Nothing is created or approved first.');
+
+        file_put_contents($this->root . '/src/Foo.php', "<?php\nclass Foo {}\n");
+        self::assertTrue($this->quick('QUICK-BROKEN', 'src/Foo.php')['mutation_ready']);
+    }
+
+    public function testAFailureAfterTheApprovalNamesTheGeneratedTaskAndHowToContinue(): void
+    {
+        $this->commit('{}');
+        $broken = static fn (): never => throw new RuntimeException('Recall is broken.');
+
+        ob_start();
+        $exit = (new HostFrontDoorCommand($this->root, recallCompiler: $broken))->run('quick', ['Change it', '--file=src/Foo.php', '--format=json']);
+        $refusal = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(1, $exit);
+        $contracts = glob($this->root . '/.agent-loop/contracts/*/contract.json') ?: [];
+        self::assertCount(1, $contracts);
+        $taskId = basename(dirname($contracts[0]));
+        self::assertSame(
+            "Recall is broken.\nTask " . $taskId . ' has an approved Contract. Fix the cause, then continue it with `agent-loop enter ' . $taskId . '`; do not run quick for it again.',
+            $refusal['error']['message'],
+        );
+        self::assertSame($taskId, $refusal['task_id']);
+        self::assertSame('agent-loop enter ' . $taskId, $refusal['next_action']);
+    }
+
+    public function testAWrongRemoteAcceptanceLeavesNoContractAndQuickWorksOnceItIsCommitted(): void
+    {
+        $this->commit('{"contract":{"validation":{"remote_acceptance":"ci"}}}');
+
+        $refusal = $this->quick('QUICK-REMOTE', 'src/Foo.php');
+
+        self::assertStringContainsString('REMOTE_ACCEPTANCE_CONFIG', $refusal['error']['message']);
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/contracts/QUICK-REMOTE', 'A Contract would keep the wrong base commit.');
+    }
+
+    public function testAPathThatCannotBeRecordedStopsBeforeTheRunSoThatEnterRecordsTheOthersLater(): void
+    {
+        $this->commit('{}');
+        file_put_contents($this->root . '/notes.txt', 'mine');
+        symlink($this->root . '/src', $this->root . '/linked');
+
+        self::assertStringContainsString('Unable to capture fast-path scope baseline for: linked', $this->quick('QUICK-LINK', 'src/Foo.php')['error']['message']);
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/runs/QUICK-LINK');
+
+        unlink($this->root . '/linked');
+        ob_start();
+        $exit = (new HostFrontDoorCommand($this->root))->run('enter', ['QUICK-LINK']);
+        $output = (string) ob_get_clean();
+
+        self::assertSame(0, $exit, $output);
+        $baseline = json_decode((string) file_get_contents($this->root . '/.agent-loop/runs/QUICK-LINK/fast-path-scope-baseline.json'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(['notes.txt'], array_keys($baseline['entries']));
+    }
+
+    public function testTheSearchWarningSaysThatTheMapHoldsOnlyTheFilesOfTheTask(): void
+    {
+        file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
+        file_put_contents($this->root . '/src/Bar.php', "<?php\nfinal class Bar {}\n");
+        $this->commit('{}');
+
+        self::assertSame(
+            'agent-map Search is missing at .agent-loop/map/search.sqlite; Recall compiles without ranked map evidence.'
+            . ' The map holds only src/Foo.php. If the project has other source files, queries and callers miss them:'
+            . ' run `agent-loop map build --paths=<source directories>`, then `agent-loop map search-index build`.',
+            $this->quick('QUICK-NARROW', 'src/Foo.php')['warnings'][0]['message'],
+        );
+    }
+
     public function testANonPhpFileGetsADiffCheckThatFailsOnAConflictMarker(): void
     {
         $base = $this->commit('{}');

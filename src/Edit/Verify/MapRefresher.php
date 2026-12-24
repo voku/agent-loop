@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Edit\Verify;
 
 use Throwable;
 use voku\AgentLoop\PathResolver;
+use voku\AgentLoop\ProjectLayout;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Prepare\MapPreparationRequest;
 use voku\AgentMap\Prepare\MapPreparationService;
@@ -64,7 +65,7 @@ final readonly class MapRefresher
                 backend: 'auto',
                 phpStanConfig: $this->stringField($recorded, 'phpstan_configuration'),
                 phpStanMemoryLimit: $this->stringField($recorded, 'phpstan_memory_limit'),
-                artifacts: MapArtifactPaths::forProject($projectRoot),
+                artifacts: MapArtifactPaths::forProject($projectRoot, (new ProjectLayout($projectRoot))->mapRoot()),
             ));
 
             $stale = [];
