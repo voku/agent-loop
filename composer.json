@@ -21,8 +21,8 @@
     "voku/agent-kanban": "^0.5.8",
     "voku/agent-learning": "^0.27.1",
     "voku/agent-map": "^0.26.15",
-    "voku/agent-recall-compiler": "^0.31.2",
-    "voku/agent-session": "^0.7.5",
+    "voku/agent-recall-compiler": "^0.31.3",
+    "voku/agent-session": "^0.7.7",
     "voku/agent-skills": "^0.3.3",
     "voku/portable-utf8": "^6.1 || ^7.0"
   },
@@ -34,7 +34,7 @@
     "phpunit/phpunit": "^12.0.1",
     "symfony/yaml": "^7.4",
     "voku/itp-context": "^0.4.0",
-    "voku/phpstan-agent-format": "^0.3.1 || ^0.4.0"
+    "voku/phpstan-agent-format": "^0.3.1 || ^0.4.0 || ^0.6.0 || ^0.7.0"
   },
   "autoload": {
     "psr-4": {
@@ -106,7 +106,7 @@
   },
   "extra": {
     "branch-alias": {
-      "dev-main": "0.22.x-dev"
+      "dev-main": "0.23.x-dev"
     }
   },
   "keywords": [

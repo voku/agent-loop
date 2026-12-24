@@ -1,5 +1,25 @@
 ## [Unreleased]
 
+## [0.23.2] - 2026-12-23
+
+### Fixed
+
+- agent-loop requires agent-session 0.7.7. With older versions, two agents that ran `agent-loop session claim` on the same unclaimed session at the same moment could both be told that they own it (#1868).
+
+### Documentation
+
+- [SECURITY.md](SECURITY.md) says what agent-loop stops and what an agent with the same rights can get past, each case tested (#1868).
+
+## [0.23.1] - 2026-12-22
+
+### Fixed
+
+- The Recall briefing in a stage prompt stands inside a Markdown fence that is longer than any run of backticks in it, and the sentence before it says so. The briefing is untrusted project data. Without the fence, a line in it could pass for a heading of the prompt, for the end of the briefing or for the completion marker.
+
+## [0.23.0] - 2026-12-22
+
+This release has breaking changes: old command names fail and name the new one, and saved state from old versions is refused instead of repaired. [UPGRADING.md](UPGRADING.md) names what to change.
+
 ### Removed
 
 - Every command has one name (#1868). `init` is `setup`, `board:verify` is `board verify`, and `prompt` is `recall prompt`. `setup install-assets` replaces `setup sync-skills`, `setup sync-subagents`, `setup sync-instructions` and, with `--dry-run`, `setup install-plan`. `workflow transparency` is gone, because the task page of agent-ui shows the same facts, and so is `workflow retention`, which nothing used. An old name fails and says what to run instead. The file `.agent-loop/init.json` keeps its name. [UPGRADING.md](UPGRADING.md) has the table, also for the Make targets.
@@ -12,6 +32,7 @@
 - The 1.0 promise leaves out `board`, `learn`, `recall`, `session`, `map`, `review` and `edit` (#1868). They may change in any 1.x release, with a release note. The first six show the output of packages that are still 0.x, and `edit` is not frozen yet. [docs/compatibility.md](docs/compatibility.md) has the exact text.
 - `setup install-assets` works for a project that switches the package skills or roles off and has none of its own (#1868). It stopped with "No subagents roots configured or found". Now it warns, installs the other kind and removes package copies that are no longer wanted.
 - The Make include has one target for skills, roles and instructions, `install_client_assets` (#1868). `AGENT=codex` limits it to one client. It replaces 16 targets.
+- Require `voku/agent-recall-compiler` `^0.31.3` (#1868). Its `agent-recall-consumer` skill calls `setup paths`; the version before still told agents to run the removed `init paths`.
 
 ### Fixed
 
