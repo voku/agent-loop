@@ -359,11 +359,12 @@ final readonly class WorkflowPrePlanContextProjector
         );
 
         foreach ($candidates as $candidate) {
-            if ($expandedMethods >= self::MAX_EXPANDED_METHODS || count($structural) >= self::MAX_STRUCTURAL_SLICES) {
+            if ($expandedMethods >= self::MAX_EXPANDED_METHODS) {
                 break;
             }
             $this->appendMethodContext($map, $planner, $policy, $candidate, $structural, $blindSpots, $omitted, $expandedMethods);
         }
+        $structural = $this->withinSliceLimit($structural, $omitted);
 
         return ['structural_context' => $structural, 'blind_spots' => $blindSpots, 'omitted' => $omitted];
     }
@@ -431,9 +432,6 @@ final readonly class WorkflowPrePlanContextProjector
     private function appendSlices(EditContextPlan $plan, int $candidateRank, array &$structural): void
     {
         foreach ($plan->slices as $slice) {
-            if (count($structural) >= self::MAX_STRUCTURAL_SLICES) {
-                return;
-            }
             $structural[] = [
                 'candidate_rank' => $candidateRank,
                 'path' => $slice->path,
@@ -445,6 +443,29 @@ final readonly class WorkflowPrePlanContextProjector
                 'source_sha256' => $slice->sourceSha256,
             ];
         }
+    }
+
+    /**
+     * The found methods themselves come before the context of any of them, and what the limit drops is named.
+     *
+     * @param list<array<string, mixed>> $structural
+     * @param list<array<string, mixed>> $omitted
+     * @return list<array<string, mixed>>
+     */
+    private function withinSliceLimit(array $structural, array &$omitted): array
+    {
+        $isPrimary = static fn (array $slice): bool => is_array($slice['roles'] ?? null) && in_array('primary', $slice['roles'], true);
+        $byPriority = array_filter($structural, $isPrimary) + $structural;
+        $kept = array_slice($byPriority, 0, self::MAX_STRUCTURAL_SLICES, true);
+        foreach (array_diff_key($structural, $kept) as $slice) {
+            if (count($omitted) >= self::MAX_OMITTED_CONTEXT) {
+                break;
+            }
+            $omitted[] = [...array_intersect_key($slice, ['candidate_rank' => 0, 'path' => 0, 'line_start' => 0, 'line_end' => 0, 'roles' => 0]), 'reason' => 'structural slice limit'];
+        }
+        ksort($kept);
+
+        return array_values($kept);
     }
 
     /** @param list<array<string, mixed>> $blindSpots */

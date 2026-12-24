@@ -9,8 +9,11 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\PathResolver;
+use voku\AgentLoop\Tests\Support\CachedAgentMapBuilder;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowPrePlanContextProjector;
+use voku\AgentLoop\Workflow\WorkflowPrePlanDiscoveryProjector;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Prepare\MapPreparationRequest;
 use voku\AgentMap\Prepare\MapPreparationService;
@@ -199,6 +202,36 @@ PHP;
         $decision = $this->enter('PREPLAN-DECISION', ['--request', self::REQUEST])['payload'];
         self::assertSame('decision_required', $decision['next_action_kind']);
         self::assertArrayNotHasKey('references', $decision);
+    }
+
+    public function testTheFoundMethodsComeBeforeTheirContextAndWhatTheLimitDropsIsNamed(): void
+    {
+        mkdir($this->root . '/src');
+        // Four types in one file, because a plan reads at most four files.
+        file_put_contents($this->root . '/src/Types.php', "<?php\nnamespace Demo;\n" . implode("\n\n\n", array_map(
+            static fn (int $type): string => "final class Type{$type}\n{\n    public int \$value = 0;\n}\n",
+            range(1, 4),
+        )));
+        $candidates = [];
+        foreach (range(1, 3) as $rank) {
+            file_put_contents(
+                $this->root . '/src/Handler' . $rank . '.php',
+                "<?php\nnamespace Demo;\nfinal class Handler{$rank}\n{\n    public function handle(Type1 \$a, Type2 \$b, Type3 \$c, Type4 \$d): void\n    {\n    }\n}\n",
+            );
+            $candidates[] = ['symbol_id' => 'method:Demo\Handler' . $rank . '::handle', 'rank' => $rank];
+        }
+        self::assertTrue(class_exists(WorkflowPrePlanDiscoveryProjector::class), 'The file declares both classes.');
+
+        $context = (new WorkflowPrePlanContextProjector())->project(CachedAgentMapBuilder::build($this->root, ['src']), $candidates);
+
+        self::assertCount(12, $context['structural_context']);
+        self::assertSame(
+            [1 => 'src/Handler1.php', 2 => 'src/Handler2.php', 3 => 'src/Handler3.php'],
+            array_column(array_filter($context['structural_context'], static fn (array $slice): bool => in_array('primary', $slice['roles'], true)), 'path', 'candidate_rank'),
+        );
+        self::assertSame([1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3], array_column($context['structural_context'], 'candidate_rank'));
+        self::assertSame([3, 3, 3], array_column($context['omitted'], 'candidate_rank'));
+        self::assertSame(['structural slice limit'], array_values(array_unique(array_column($context['omitted'], 'reason'))));
     }
 
     /**

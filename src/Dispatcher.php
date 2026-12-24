@@ -446,7 +446,7 @@ final class Dispatcher
     {
         $exit = (new RecallCli())->run($this->subArgv($scriptName, $this->resolveRecallArgv($rest)));
 
-        if ($exit === 0 && ($rest[0] ?? null) === 'compile') {
+        if ($exit === 0 && ($rest[0] ?? null) === 'compile' && array_intersect(['--help', '-h'], $rest) === []) {
             echo "\n[NOTE] Recall artifacts were written for review or harness ingestion.\n";
             echo "[ACTION REQUIRED] Pass system.md / validation-plan.md into your agent workflow manually unless your harness consumes them automatically.\n";
         }

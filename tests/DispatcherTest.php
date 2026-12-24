@@ -39,6 +39,18 @@ final class DispatcherTest extends TestCase
         $this->assertRun(['agent-loop', 'help'], 0, ['agent-loop - unified CLI', 'edit', 'board', 'learn', 'map', 'recall', 'memory', 'workflow', 'setup']);
     }
 
+    public function testHelpOfRecallCompileDoesNotReportWrittenArtifacts(): void
+    {
+        ob_start();
+        try {
+            (new Dispatcher('.'))->run(['agent-loop', 'recall', 'compile', '--help']);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+
+        self::assertStringNotContainsString('Recall artifacts were written', $output);
+    }
+
     public function testNoArgumentsShowsHelp(): void
     {
         $this->assertRun(['agent-loop'], 0, ['agent-loop - unified CLI']);

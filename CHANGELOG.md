@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Fixed
+
+- `agent-loop edit` works after `quick` or `enter` prepared a project that had no map. Such a map holds only the files of that task, so an edit of any other class failed with "Method target not found", although the same edit works without a map. `edit` now builds the map it needs. A map of directories is kept: if it does not cover the class, the message names what it covers and the options that add a directory without losing its present ones.
+- `agent-loop edit` and `edit verify` no longer write PHPStan caches to `.agent-map/` in the project root. They belong to the map folder in `.agent-loop/`. A quick task that was open at the same time failed its `finish` with "Fast-path scope violated" because of these files.
+- `agent-loop quick` prepares the map before it creates and approves the Contract. A file with a syntax error, or an invalid `contract.validation.remote_acceptance`, left an approved Contract behind, so `quick` refused to run again after it was fixed. If a later step fails, the message and the JSON answer name the task and `agent-loop enter`, also for a generated task id.
+- A `quick` task whose changes outside the scope cannot be recorded, for example because of an untracked link, stops before its Run exists. `enter` continued it as ready, and `finish` then refused every other change that was there before the task.
+- The warning about a missing search index says when the map holds only the files of the task, and names the map build that has to come first. The index would otherwise cover only these files.
+- The discovery evidence before PLAN keeps the found methods when their context exceeds 12 excerpts, and `omitted` names what was left out. The context of the first method could push the second and third one out without a sign.
+- `agent-loop recall compile --help` does not report written artifacts once the installed Recall has a help for `compile`.
+
 ## [0.23.3] - 2026-12-24
 
 ### Fixed
