@@ -71,6 +71,20 @@ final class QuickDefaultValidationTest extends TestCase
         self::assertSame($before, $this->snapshot($contractDir), 'The refused retry writes nothing to the Contract.');
     }
 
+    public function testAnUnreadableContractIsRefusedWithTheJsonError(): void
+    {
+        $this->commit('{}');
+        $contract = $this->root . '/.agent-loop/contracts/QUICK-DAMAGED/contract.json';
+        mkdir(dirname($contract), 0o775, true);
+        file_put_contents($contract, "<<<<<<< HEAD\n{}\n");
+
+        $refusal = $this->quick('QUICK-DAMAGED', 'src/Foo.php');
+
+        self::assertSame('error', $refusal['status']);
+        self::assertStringStartsWith('Invalid Contract JSON in ' . $contract, $refusal['error']['message']);
+        self::assertSame($refusal['error']['message'], $refusal['next_action']);
+    }
+
     public function testAFileThatTheMapCannotReadLeavesNoContractAndQuickWorksOnceItIsFixed(): void
     {
         file_put_contents($this->root . '/src/Foo.php', "<?php\nclass {\n");

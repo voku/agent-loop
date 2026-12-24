@@ -190,16 +190,18 @@ final readonly class HostFrontDoorCommand
                 'next_action_kind' => RunPolicyEvaluation::KIND_HOST_WORK,
                 'next_action_invocation' => null,
             ];
-            // A refused quick that created no Contract says itself what to do; the manifest of a task without a Contract
-            // only knows the way to a governed one.
-            if ($taskId !== null && ($command !== 'quick' || (new TaskContractStore($this->rootPath))->find($taskId) !== null)) {
+            if ($taskId !== null) {
                 try {
-                    $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
-                    $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
-                    $payload['next_action'] = $policy->nextAction;
-                    $payload['next_action_kind'] = $policy->nextActionKind;
-                    $payload['next_action_invocation'] = $policy->nextActionInvocation?->toArray();
-                    $payload['manifest'] = $manifest->toArray();
+                    // A refused quick that created no Contract says itself what to do; the manifest of a task without a
+                    // Contract only knows the way to a governed one. An unreadable Contract throws here.
+                    if ($command !== 'quick' || (new TaskContractStore($this->rootPath))->find($taskId) !== null) {
+                        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
+                        $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+                        $payload['next_action'] = $policy->nextAction;
+                        $payload['next_action_kind'] = $policy->nextActionKind;
+                        $payload['next_action_invocation'] = $policy->nextActionInvocation?->toArray();
+                        $payload['manifest'] = $manifest->toArray();
+                    }
                 } catch (Throwable) {
                     // Projecting manifest failed, keep minimal payload
                 }
