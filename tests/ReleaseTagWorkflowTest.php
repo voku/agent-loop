@@ -40,9 +40,11 @@ final class ReleaseTagWorkflowTest extends TestCase
 
     public function testNewTagAcceptsLargeTargetChangelogBeforeCreatingTheTag(): void
     {
+        // Far more than a pipe buffer plus one read of grep: a check that stops at
+        // its first match always leaves `git show` writing, so pipefail fails it.
         $result = $this->runReleaseScript(
             'absent',
-            '## ' . self::VERSION . ' - 2026-09-19' . "\n" . str_repeat("- historical entry\n", 5000),
+            '## ' . self::VERSION . ' - 2026-09-19' . "\n" . str_repeat("- historical entry\n", 50000),
         );
 
         self::assertSame(0, $result['exit'], $result['stderr']);
@@ -127,6 +129,7 @@ final class ReleaseTagWorkflowTest extends TestCase
         $markerDirectory = $root . '/.release';
         $gitLog = $root . '/git.log';
         $ghLog = $root . '/gh.log';
+        $targetChangelogPath = $root . '/target-changelog.md';
         $scriptPath = $root . '/release-tag.sh';
 
         self::assertTrue(mkdir($root));
@@ -139,6 +142,8 @@ final class ReleaseTagWorkflowTest extends TestCase
                 'target_sha' => self::TARGET_SHA,
             ], JSON_THROW_ON_ERROR)));
             self::assertNotFalse(file_put_contents($root . '/CHANGELOG.md', '# Changelog'));
+            // A file, not an environment variable: the system limits the length of one.
+            self::assertNotFalse(file_put_contents($targetChangelogPath, $targetChangelog . "\n"));
             self::assertNotFalse(file_put_contents($scriptPath, $this->releaseScript()));
             self::assertTrue(chmod($scriptPath, 0700));
             self::assertNotFalse(file_put_contents($bin . '/git', $this->fakeGitScript()));
@@ -156,7 +161,7 @@ final class ReleaseTagWorkflowTest extends TestCase
                 'TAG_PUSH_STARTS_WORKFLOWS' => $tagPushStartsWorkflows,
                 'FAKE_TAG_STATE' => $tagState,
                 'FAKE_PUSH_STATE' => $pushState,
-                'FAKE_TARGET_CHANGELOG' => $targetChangelog,
+                'FAKE_TARGET_CHANGELOG_FILE' => $targetChangelogPath,
                 'FAKE_TARGET_SHA' => self::TARGET_SHA,
                 'FAKE_VERSION' => self::VERSION,
                 'PATH' => $bin . ':' . getenv('PATH'),
@@ -169,7 +174,7 @@ final class ReleaseTagWorkflowTest extends TestCase
                 'gh_log' => file_exists($ghLog) ? (string) file_get_contents($ghLog) : '',
             ];
         } finally {
-            foreach ([$markerDirectory . '/' . self::VERSION . '.json', $root . '/CHANGELOG.md', $scriptPath, $bin . '/git', $bin . '/jq', $bin . '/gh', $gitLog, $ghLog] as $path) {
+            foreach ([$markerDirectory . '/' . self::VERSION . '.json', $root . '/CHANGELOG.md', $scriptPath, $bin . '/git', $bin . '/jq', $bin . '/gh', $gitLog, $ghLog, $targetChangelogPath] as $path) {
                 if (is_file($path)) {
                     unlink($path);
                 }
@@ -232,7 +237,7 @@ case "$1" in
     exit 0
     ;;
   show)
-    printf '%s\n' "$FAKE_TARGET_CHANGELOG"
+    cat "$FAKE_TARGET_CHANGELOG_FILE"
     exit 0
     ;;
 esac
