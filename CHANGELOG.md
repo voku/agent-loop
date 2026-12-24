@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `githooks.json` stays in `.agent-loop/` when `paths.state_root` moves the state folder. The Git hooks always read it there, but agent-loop took `workflow_hooks` from a `githooks.json` in the moved folder. Those `workflow_hooks` no longer run, and there is no message about it. If your project has such a file, move it to `.agent-loop/githooks.json`, or move only its `workflow_hooks` if a file is already there, and run `vendor/bin/agent-loop githooks trust`. `workflow_hooks` that were already in `.agent-loop/githooks.json` were ignored in such a project. They run now, once the file is trusted; until then agent-loop stops with an error that names the trust command. Projects without `paths.state_root` need no change.
+
 ## [0.23.2] - 2026-12-23
 
 ### Fixed

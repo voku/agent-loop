@@ -341,7 +341,7 @@ start a fresh agent session after the migration.
 
 | Key | Default | Moves |
 | --- | --- | --- |
-| `state_root` | `.agent-loop` | the whole tree at once |
+| `state_root` | `.agent-loop` | the whole state tree at once; the configuration files `init.json`, `init.local.json`, `githooks.json` and `workflow-hooks.json` stay in `.agent-loop/` |
 | `sessions_root` | `<state_root>/sessions` | pruneable working memory |
 | `learning_root` | `<state_root>/learning` | durable Learning close-out |
 | `recall_root` | `<state_root>/recall` | compiled briefings |

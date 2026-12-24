@@ -525,9 +525,15 @@ final readonly class ProjectLayout
         return $this->stateFile('tool-inventory.json');
     }
 
+    /** Repository configuration, not state: like init.json it stays in `.agent-loop/` when the state root moves. */
     public function gitHooksConfig(): string
     {
-        return $this->stateFile('githooks.json');
+        $root = $this->assertWorkflowPathBoundary(
+            $this->projectRoot() . '/' . self::DEFAULT_STATE_ROOT,
+            self::DEFAULT_STATE_ROOT,
+        );
+
+        return $this->pathBelow($root, 'githooks.json', false);
     }
 
     public function dreamAutoRunPath(): string
@@ -698,7 +704,11 @@ final readonly class ProjectLayout
 
     private function statePath(string $relativePath, bool $directory): string
     {
-        $root = $this->stateRoot();
+        return $this->pathBelow($this->stateRoot(), $relativePath, $directory);
+    }
+
+    private function pathBelow(string $root, string $relativePath, bool $directory): string
+    {
         if ($this->hasSymlinkComponent($root, $relativePath)) {
             throw new RuntimeException('Workflow state path must not contain a symbolic link: ' . $relativePath);
         }
