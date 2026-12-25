@@ -1844,7 +1844,7 @@ final readonly class HostFrontDoorCommand
     {
         $absolute = PathResolver::join($this->rootPath, $path);
         if (is_link($absolute)) {
-            return 'link:' . readlink($absolute);
+            return null;
         }
         if (is_file($absolute)) {
             $hash = hash_file('sha256', $absolute);

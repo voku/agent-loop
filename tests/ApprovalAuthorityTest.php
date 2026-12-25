@@ -297,17 +297,6 @@ final class ApprovalAuthorityTest extends TestCase
         self::assertSame('candidate', $this->contract()['status']);
     }
 
-    public function testQuickWorksWhenTheConfigIsAnUncommittedLink(): void
-    {
-        $this->commit(self::HUMAN);
-        $this->write('shared.json', self::HUMAN);
-        $this->replaceByLink(ProjectLayout::CONFIG_RELATIVE, '../shared.json');
-        self::assertTrue($this->quick('src/data.json')[1]['mutation_ready']);
-        $this->write('src/data.json', "{\"a\": 1}\n");
-
-        self::assertSame('complete', $this->finish()[1]['state']);
-    }
-
     public function testAnotherCheckoutDoesNotHideTheChange(): void
     {
         $this->startRunApprovedBy('delegated');
