@@ -2324,12 +2324,11 @@ final readonly class HostFrontDoorCommand
                 Only if all this holds, else use agent-loop workflow plan:
                   - at most 2 existing files, 60 lines added plus removed
                   - nothing left to decide
-                  - no change to a public signature, dependency, persisted data or what a safeguard enforces,
-                    even if requested
-                  - behavior changes only as requested: documented behavior, security and all other results,
-                    exceptions and side effects stay
+                  - no change, even if requested, to a public interface (names, parameters, types), dependency,
+                    persisted data or what a safeguard enforces
+                  - guarantees unrelated to the request stay: results, exceptions, side effects, security, compatibility
 
-                1. Run quick as soon as you know the file, before you read the code. It prints the project rules and, for
+                1. Run quick as soon as you know the file, before you read the code. It prints project rules and, for
                    Class::method in the goal, location and tests. You need no agent-loop skill.
                 2. Read the code. If a point above does not hold or is unclear, do not edit:
                    use agent-loop workflow plan <task-id> --supersede.

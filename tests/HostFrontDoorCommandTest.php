@@ -489,7 +489,7 @@ final class HostFrontDoorCommandTest extends TestCase
             'that the developer asked for in this conversation. Nobody approves or reviews it.',
             'at most 2 existing files, 60 lines added plus removed',
             'nothing left to decide',
-            'no change to a public signature, dependency, persisted data or what a safeguard enforces,',
+            'no change, even if requested, to a public interface (names, parameters, types), dependency,',
             'If a point above does not hold or is unclear, do not edit:',
             'before you read the code',
             'agent-loop workflow plan <task-id> --supersede',
@@ -504,10 +504,10 @@ final class HostFrontDoorCommandTest extends TestCase
     }
 
     /**
-     * An unchanged signature alone does not keep a public interface, so both places that state the rule say what else
-     * stays. "all other" leaves room for the requested exception or result. A request opens behavior only, never a
-     * signature: with "beyond the requested correction: signatures, ..." an agent read a requested signature change
-     * as allowed.
+     * An unchanged signature alone does not keep a public contract, so both places that state the rule say what else
+     * stays. Two wordings failed with real agents: "beyond the requested correction: signatures, ..." let one change a
+     * signature because the change was requested, and "documented behavior ... stay" without "unrelated" stopped
+     * requested corrections.
      */
     public function testTheHelpAndTheSkillStateTheSameBoundaryForACorrectionInAPublicInterface(): void
     {
@@ -516,9 +516,9 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertIsString($skill);
 
         foreach ([
-            'no change to a public signature, dependency, persisted data or what a safeguard enforces, even if requested',
-            'behavior changes only as requested: documented behavior, security and all other results, exceptions and '
-                . 'side effects stay',
+            'no change, even if requested, to a public interface (names, parameters, types), dependency, persisted data '
+                . 'or what a safeguard enforces',
+            'guarantees unrelated to the request stay: results, exceptions, side effects, security, compatibility',
         ] as $rule) {
             self::assertStringContainsString($rule, (string) preg_replace('/\s+/', ' ', $help));
             self::assertStringContainsString($rule, $skill);
