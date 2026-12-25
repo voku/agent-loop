@@ -34,7 +34,7 @@ The kernel owns exact ordering and close readiness. This document intentionally 
 
 `quick`, `repair`, and `pipeline` are host conveniences, not permission to bypass the current task authority.
 
-- Use `quick` only for a genuinely surgical micro-task that fits the command's bounded file/scope constraints. If the fast-path refuses because the change grew beyond those bounds, move to an ordinary governed task instead of weakening the bounds.
+- Use `quick` only for a genuinely surgical micro-task that fits the rules in `quick --help`. Run it as soon as you know the file, before you read the code. If the code then shows that a rule does not hold, do not edit: `workflow plan <task-id> --supersede` turns the task into an ordinary governed one. If the fast-path refuses because the change grew beyond those bounds, move to an ordinary governed task instead of weakening the bounds.
 - Use `repair` only after validation has recorded a concrete failure. Apply the projected repair instruction, return through `finish`, and escalate when the bounded repair budget is exhausted rather than looping privately.
 - Use `pipeline` only when the task has a governed execution profile. Follow its projected stage, mutation flag, accepted outcomes, handoff, and attention state; when it reports complete, return through `finish`.
 

@@ -478,6 +478,30 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertStringContainsString('requires at least one --file', $resultNoFile['stderr']);
     }
 
+    /** An agent reads this instead of a skill, so it holds the rules, the way out and nothing else. */
+    public function testQuickHelpStatesWhenItFitsAndTheWayOut(): void
+    {
+        $result = $this->runBinary(['quick', '--help']);
+
+        self::assertSame(0, $result['exit'], $result['stderr']);
+        self::assertLessThan(1200, strlen($result['stdout']));
+        foreach ([
+            'that the developer asked for in this conversation. Nobody approves or reviews it.',
+            'at most 2 existing files, 60 lines added plus removed',
+            'nothing left to decide',
+            'no change to a public interface, a dependency, persisted data or what a safeguard enforces',
+            'before you read the code',
+            'agent-loop workflow plan <task-id> --supersede',
+            'agent-loop finish <task-id>',
+            '--verify',
+            '--details',
+            'leave it out: nobody approved anything',
+        ] as $rule) {
+            self::assertStringContainsString($rule, $result['stdout']);
+        }
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/contracts');
+    }
+
     public function testQuickCreatesApprovedContractPreparesRunAndEnters(): void
     {
         $sourceDirectory = $this->root . '/src';

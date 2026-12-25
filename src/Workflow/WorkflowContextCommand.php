@@ -36,6 +36,16 @@ use voku\AgentSession\SessionStore;
  * Read-only, budgeted task context assembled from existing owner artifacts.
  * It never compiles Recall, refreshes a map, or changes Session state: stale
  * and missing inputs are reported instead of silently repaired.
+ *
+ * @phpstan-type RepositoryPolicy array{
+ *     interaction: HumanExplanationPolicy,
+ *     futureWorkMode: FutureWorkMode,
+ *     maxFollowUpSlices: int,
+ *     prompting: array{language: string, blindspots: array{tone: 'measured'|'direct'|'unflinching'}},
+ *     gitActions: GitActionPolicy,
+ *     publicationProjected: bool,
+ *     warnings: list<string>
+ * }
  */
 final readonly class WorkflowContextCommand
 {
@@ -205,39 +215,10 @@ final readonly class WorkflowContextCommand
         $budget->add('header', 'Run: ' . ($report['run_id'] ?? 'missing'));
         $budget->add('header', 'Session: ' . ($report['session']['id'] ?? 'missing'));
         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
-        // Protected (authority) and ahead of every omittable line, so a bounded context never drops it (#1656).
-        $budget->add('authority', $repositoryPolicy['gitActions']->line($repositoryPolicy['publicationProjected'], $this->commitAuthority($taskId, $manifest)));
-        foreach ($repositoryPolicy['warnings'] as $warning) {
-            $budget->add('policy', $warning);
-        }
-        $budget->add(
-            'policy',
-            'Human explanations: ' . $policy->value
-            . ' (interactive: ' . $policy->interactiveBehavior()
-            . '; unattended: ' . $policy->unattendedBehavior()
-            . '). Optional model-generated explanation work only; deterministic projections stay available; human authority remains required.',
-        );
-        $budget->add('policy', $this->futureWorkLine($futureWorkMode, $maxFollowUpSlices));
-        $presentationLanguage = WorkflowPresentationLanguage::resolve($this->rootPath);
-        $budget->add('policy', 'Response language: ' . $presentationLanguage->language
-            . match ($presentationLanguage->source) {
-                WorkflowPresentationLanguage::SOURCE_HOST_SESSION => ' (host session; project: ' . $prompting['language'] . ')',
-                WorkflowPresentationLanguage::SOURCE_LOCAL => ' (' . ProjectLayout::LOCAL_CONFIG_RELATIVE . '; project: ' . $prompting['language'] . ')',
-                WorkflowPresentationLanguage::SOURCE_USER_DEFAULT => ' (user default; project: ' . $prompting['language'] . ')',
-                default => '',
-            }
-            . '; preserve source text, technical identifiers, evidence citations, and required machine-readable status tokens.');
-        $budget->add('policy', GitActionPolicy::legend());
-        $budget->add('policy', 'Blind-spot presentation: ' . (new InitConfigLoader($this->rootPath))->localOverrides($prompting)['prompting']['blindspots']['tone'] . ' tone. Focus on the task or concern supplied by the user; do not invent personal motives or evidence.');
-
         $hostSession = $this->hostSession($taskId);
-        if ($hostSession['mode'] !== null) {
-            $guidance = $hostSession['mode'] === 'autonomous'
-                ? 'Continue authorized implementation, verification, independent review and in-scope repair without redundant permission requests.'
-                : 'Discuss meaningful implementation choices and invite feedback; handle routine work without ceremonial confirmations.';
-            $budget->add('policy', 'Interaction mode: ' . $hostSession['mode'] . '. ' . $guidance . ' Behavioral guidance only; no authorization or gate changes.');
-        } elseif ($hostSession['preference'] === 'unavailable') {
-            $budget->add('policy', 'Interaction preference unavailable or invalid; no authority is inferred.');
+        foreach ($this->policyLines($taskId, $manifest, $repositoryPolicy, $hostSession) as $index => ['line' => $line]) {
+            // Protected (authority) and ahead of every omittable line, so a bounded context never drops it (#1656).
+            $budget->add($index === 0 ? 'authority' : 'policy', $line);
         }
         $question = $hostSession['preference'] === 'unknown' ? $this->interactionQuestion((string) $hostSession['session_id']) : null;
 
@@ -333,6 +314,85 @@ final readonly class WorkflowContextCommand
     }
 
     /**
+     * The policy a short context cannot leave out: the git actions, configuration warnings, a chosen interaction
+     * mode, and every value that is not the product default.
+     *
+     * @return list<string>
+     */
+    public function notablePolicyLines(string $taskId, RunManifest $manifest): array
+    {
+        $lines = $this->policyLines($taskId, $manifest, $this->repositoryPolicy(), $this->hostSession($taskId));
+
+        return array_column(array_filter($lines, static fn (array $line): bool => $line['notable']), 'line');
+    }
+
+    /**
+     * The git actions come first.
+     *
+     * @param RepositoryPolicy $repositoryPolicy
+     * @param array{preference: string, mode: string|null, ...} $hostSession
+     * @return non-empty-list<array{line: string, notable: bool}>
+     */
+    private function policyLines(string $taskId, RunManifest $manifest, array $repositoryPolicy, array $hostSession): array
+    {
+        $loader = new InitConfigLoader($this->rootPath);
+        $default = $loader->load(null);
+        $lines = [[
+            'line' => $repositoryPolicy['gitActions']->line($repositoryPolicy['publicationProjected'], $this->commitAuthority($taskId, $manifest)),
+            'notable' => true,
+        ]];
+        foreach ($repositoryPolicy['warnings'] as $warning) {
+            $lines[] = ['line' => $warning, 'notable' => true];
+        }
+        $policy = $repositoryPolicy['interaction'];
+        $lines[] = [
+            'line' => 'Human explanations: ' . $policy->value
+                . ' (interactive: ' . $policy->interactiveBehavior()
+                . '; unattended: ' . $policy->unattendedBehavior()
+                . '). Optional model-generated explanation work only; deterministic projections stay available; human authority remains required.',
+            'notable' => $policy->value !== $default['interaction']['human_explanations'],
+        ];
+        $lines[] = [
+            'line' => $this->futureWorkLine($repositoryPolicy['futureWorkMode'], $repositoryPolicy['maxFollowUpSlices']),
+            'notable' => $repositoryPolicy['futureWorkMode']->value !== $default['workflow']['future_work']['mode'],
+        ];
+        $prompting = $repositoryPolicy['prompting'];
+        $presentationLanguage = WorkflowPresentationLanguage::resolve($this->rootPath);
+        $lines[] = [
+            'line' => 'Response language: ' . $presentationLanguage->language
+                . self::languageSource($presentationLanguage->source, $prompting['language'])
+                . '; preserve source text, technical identifiers, evidence citations, and required machine-readable status tokens.',
+            'notable' => $presentationLanguage->source !== WorkflowPresentationLanguage::SOURCE_PROJECT || $prompting['language'] !== $default['prompting']['language'],
+        ];
+        $lines[] = ['line' => GitActionPolicy::legend(), 'notable' => false];
+        $tone = $loader->localOverrides($prompting)['prompting']['blindspots']['tone'];
+        $lines[] = [
+            'line' => 'Blind-spot presentation: ' . $tone . ' tone. Focus on the task or concern supplied by the user; do not invent personal motives or evidence.',
+            'notable' => $tone !== $default['prompting']['blindspots']['tone'],
+        ];
+        if ($hostSession['mode'] !== null) {
+            $guidance = $hostSession['mode'] === 'autonomous'
+                ? 'Continue authorized implementation, verification, independent review and in-scope repair without redundant permission requests.'
+                : 'Discuss meaningful implementation choices and invite feedback; handle routine work without ceremonial confirmations.';
+            $lines[] = ['line' => 'Interaction mode: ' . $hostSession['mode'] . '. ' . $guidance . ' Behavioral guidance only; no authorization or gate changes.', 'notable' => true];
+        } elseif ($hostSession['preference'] === 'unavailable') {
+            $lines[] = ['line' => 'Interaction preference unavailable or invalid; no authority is inferred.', 'notable' => true];
+        }
+
+        return $lines;
+    }
+
+    private static function languageSource(string $source, string $projectLanguage): string
+    {
+        return match ($source) {
+            WorkflowPresentationLanguage::SOURCE_HOST_SESSION => ' (host session; project: ' . $projectLanguage . ')',
+            WorkflowPresentationLanguage::SOURCE_LOCAL => ' (' . ProjectLayout::LOCAL_CONFIG_RELATIVE . '; project: ' . $projectLanguage . ')',
+            WorkflowPresentationLanguage::SOURCE_USER_DEFAULT => ' (user default; project: ' . $projectLanguage . ')',
+            default => '',
+        };
+    }
+
+    /**
      * Binding and preference are separate facts: an unbound or invalid session
      * has no preference to ask for, an unreadable store is not "no preference".
      *
@@ -406,17 +466,7 @@ final readonly class WorkflowContextCommand
             . '. Grants no authority and blocks nothing.';
     }
 
-    /**
-     * @return array{
-     *     interaction: HumanExplanationPolicy,
-     *     futureWorkMode: FutureWorkMode,
-     *     maxFollowUpSlices: int,
-     *     prompting: array{language: string, blindspots: array{tone: 'measured'|'direct'|'unflinching'}},
-     *     gitActions: GitActionPolicy,
-     *     publicationProjected: bool,
-     *     warnings: list<string>
-     * }
-     */
+    /** @return RepositoryPolicy */
     private function repositoryPolicy(): array
     {
         $layout = new ProjectLayout($this->rootPath);

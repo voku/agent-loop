@@ -23,6 +23,25 @@ Do not hardcode `.agent-loop/` anywhere. It is the default, not the contract.
 
 ---
 
+## Short context from `quick`
+
+`agent-loop quick` prints a shorter `Context:` block, and `context.lines` in its JSON answer holds the same
+lines. A script that reads the former lines, for example the list of symbols, adds `--details`:
+
+```bash
+vendor/bin/agent-loop quick "<goal>" --file=<path> --details --format=json
+```
+
+| Before | Without `--details` |
+| --- | --- |
+| symbols of the files, contract, acceptance criteria, validation, policy defaults in `context.lines` | only with `--details`, after the new lines |
+| `context.omitted` counts all left out lines | counts `project rule` and `learning note` |
+| `--max-lines` and `--max-bytes` default to 120 and 12,000 | 40 and 4,000 |
+
+`enter`, `finish` and `workflow context` do not change.
+
+---
+
 ## One name per command (#1868)
 
 An old name fails and says what to run instead. Search your scripts, Makefiles,

@@ -521,6 +521,19 @@ whitespace rules switched off, which fails on left-over conflict markers. An
 untracked file is scanned for an opening or closing conflict-marker line. These are minimal checks; declare the project's
 real checks, or pass `--verify`, for anything stronger.
 
+`quick` prints only what the fix needs to start. The `Context:` block holds:
+
+- the location, callers and tests of up to three methods that the goal names as `Class::method`, or as `name()`
+  when only one method of the files has that name;
+- the text of the project rules that match the files, also of a rule that `MEMORY.md` already holds;
+- up to three learning notes, as earlier cases and not as instructions;
+- the Git actions, configuration warnings and every policy setting that you changed.
+
+What the map or Recall cannot answer is `unknown`. Name the method in the goal to get its location. The block is
+limited to 40 lines and 4,000 bytes; only rules and notes are left out, and the output then counts them and names
+the file with their full text. `--max-lines` and `--max-bytes` change the limit, `--details` adds the complete
+context. Once the task exists, `workflow context <task-id>` prints the complete context.
+
 After PLAN, call `enter --format=json` again. Do **not** manually insert a map
 build or approval because an older quick-start used to list one. Existing PHP
 scope may require discovery; when it does, the lifecycle kernel returns the
