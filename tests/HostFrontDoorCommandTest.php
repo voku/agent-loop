@@ -488,6 +488,7 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertLessThan(1200, strlen($result['stdout']));
         foreach ([
             'that the developer asked for in this conversation. Nobody approves or reviews it.',
+            'Only if all this holds, else use agent-loop workflow plan:',
             'at most 2 existing files, 60 lines added plus removed',
             'nothing left to decide',
             'no change, even if requested, to a public interface (names, parameters, types), dependency,',
@@ -706,6 +707,26 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertFalse($finishPayload['complete']);
         self::assertArrayNotHasKey('human_finding_capture', $finishPayload);
         self::assertStringContainsString('Fast-path scope violated: modified undeclared file(s): src/Undeclared.php', $finishResult['stdout']);
+    }
+
+    public function testQuickFinishSeesACommittedChangeThatTheWorkingTreeNoLongerShows(): void
+    {
+        mkdir($this->root . '/src', 0o775, true);
+        mkdir($this->root . '/.agent-loop/learning', 0o775, true);
+        foreach (['Target', 'Other'] as $class) {
+            file_put_contents($this->root . "/src/{$class}.php", "<?php\nfinal class {$class} {}\n");
+        }
+        exec('cd ' . escapeshellarg($this->root) . ' && git init -q -b main && git config user.name Test && git config user.email test@example.com && git add src && git commit -qm base', result_code: $exit);
+        self::assertSame(0, $exit);
+        $quick = $this->runBinary(['quick', 'QUICK-HIDDEN', 'Change Target', '--file=src/Target.php', '--verify=php -r "exit(0);"', '--format=json']);
+        self::assertSame(0, $quick['exit'], $quick['stdout'] . $quick['stderr']);
+
+        exec('cd ' . escapeshellarg($this->root) . ' && echo "// more" >> src/Other.php && git commit -qam change && git show HEAD~1:src/Other.php > src/Other.php', result_code: $exit);
+        self::assertSame(0, $exit);
+        $finish = $this->runBinary(['finish', 'QUICK-HIDDEN', '--format=json']);
+
+        self::assertSame(1, $finish['exit']);
+        self::assertStringContainsString('Fast-path scope violated: modified undeclared file(s): src/Other.php.', $finish['stdout']);
     }
 
     public function testQuickTaskEscalatedThroughSupersedeNoLongerAppliesTheFastPathLineLimit(): void

@@ -61,6 +61,28 @@ final class TransparencyRepositoryObservationTest extends TestCase
         self::assertNotSame($base, $observation->headCommit);
     }
 
+    public function testAMovedFileIsListedUnderItsOldAndItsNewName(): void
+    {
+        $this->requireGit();
+        $root = $this->repository();
+        foreach (['a', 'b'] as $name) {
+            file_put_contents($root . '/' . $name . '.txt', str_repeat("line of {$name}\n", 5));
+        }
+        $this->git($root, ['add', '.']);
+        $this->git($root, ['commit', '-m', 'base']);
+        $base = trim($this->git($root, ['rev-parse', 'HEAD']));
+
+        $this->git($root, ['mv', 'a.txt', 'a-new.txt']);
+        $this->git($root, ['commit', '-m', 'move']);
+        $this->git($root, ['mv', 'b.txt', 'b-new.txt']);
+
+        $observation = (new RepositoryObservationCollector($root))->collect($this->contract($base, ['.']));
+
+        self::assertSame(['a-new.txt', 'a.txt'], $observation->committed);
+        self::assertSame(['b-new.txt', 'b.txt'], $observation->staged);
+        self::assertSame([], $observation->unstaged);
+    }
+
     /**
      * Git's default output would quote and escape these names into strings that
      * no longer address the files. `-z` is the only reader that survives them.

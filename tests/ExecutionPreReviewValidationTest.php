@@ -19,6 +19,7 @@ use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Execution\ExecutionEvidenceKind;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Tests\Support\PhpUnitProjectFixture;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
@@ -477,6 +478,24 @@ final class ExecutionPreReviewValidationTest extends TestCase
             self::assertSame('verify', $gateway->projection('VER-1')->currentStageId);
             self::assertNull($gateway->prepareStage('VER-1', 'verify')->attentionResolution);
         } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testATestCommandThatExecutesNoTestReturnsToBuild(): void
+    {
+        $fixture = new VerifyStageRunFixture();
+        $tests = sys_get_temp_dir() . '/agent-loop-stage-phpunit-' . bin2hex(random_bytes(6));
+        PhpUnitProjectFixture::create($tests);
+        try {
+            $validation = PhpUnitProjectFixture::command(escapeshellarg($tests . '/tests/SkipTest.php'));
+            $fixture->reachPreReviewWith("<?php\nfinal class Foo {}\n", [$validation]);
+            $gateway = new ExecutionGateway($fixture->root);
+
+            self::assertSame('build', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->workspace)->currentStageId);
+            self::assertStringContainsString('(exit 0, but no test was executed)', $gateway->prepareStage('VER-1', 'build')->prompt);
+        } finally {
+            exec('rm -rf ' . escapeshellarg($tests));
             $fixture->remove();
         }
     }

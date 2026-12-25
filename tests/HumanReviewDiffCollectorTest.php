@@ -85,6 +85,62 @@ final class HumanReviewDiffCollectorTest extends TestCase
         self::assertStringNotContainsString('generated', $diff->patch);
     }
 
+    public function testEveryFileThatTheTaskTouchedIsListed(): void
+    {
+        $root = $this->tempDir();
+        $this->git($root, ['init']);
+        $this->git($root, ['config', 'user.email', 'review@example.test']);
+        $this->git($root, ['config', 'user.name', 'Review Test']);
+        mkdir($root . '/src');
+        foreach (['Moved', 'MovedLater', 'PutBack', 'Staged', 'Before'] as $class) {
+            file_put_contents($root . '/src/' . $class . '.php', "<?php\n// one\n// two\nfinal class {$class}\n{\n}\n");
+        }
+        $this->git($root, ['add', '.']);
+        $this->git($root, ['commit', '-m', 'before the base']);
+        file_put_contents($root . '/src/Before.php', "<?php\n// changed before the task\n");
+        $this->git($root, ['add', '.']);
+        $this->git($root, ['commit', '-m', 'base']);
+        $base = trim($this->git($root, ['rev-parse', 'HEAD']));
+        $contract = new TaskContract(
+            taskId: 'REVIEW-MOVE',
+            goal: 'Move files.',
+            scope: ['src/New.php', 'src/NewLater.php'],
+            nonGoals: [],
+            validation: ['composer test'],
+            status: TaskContract::APPROVED,
+            revision: 1,
+            createdAt: '2026-08-20T20:00:00+00:00',
+            updatedAt: '2026-08-20T20:00:00+00:00',
+            path: $root . '/contract.json',
+            plannedBy: 'planner',
+            baseCommit: $base,
+            approvedBy: 'reviewer',
+            approvedAt: '2026-08-20T20:00:00+00:00',
+        );
+
+        $this->git($root, ['mv', 'src/Moved.php', 'src/New.php']);
+        file_put_contents($root . '/src/PutBack.php', "<?php\n// committed\n");
+        $this->git($root, ['add', '.']);
+        $this->git($root, ['commit', '-m', 'move, and change another file']);
+        $this->git($root, ['mv', 'src/MovedLater.php', 'src/NewLater.php']);
+        // The commit and the index still hold these changes, although the working tree shows none.
+        file_put_contents($root . '/src/Staged.php', "<?php\n// staged\n");
+        $this->git($root, ['add', 'src/Staged.php']);
+        foreach (['PutBack', 'Staged'] as $class) {
+            file_put_contents($root . "/src/{$class}.php", $this->git($root, ['show', $base . ":src/{$class}.php"]));
+        }
+        $expected = ['src/Moved.php', 'src/MovedLater.php', 'src/New.php', 'src/NewLater.php', 'src/PutBack.php', 'src/Staged.php'];
+
+        $diff = (new HumanReviewDiffCollector($root))->collect($contract);
+
+        self::assertSame($expected, $diff->changedFiles);
+        self::assertSame([], $diff->untrackedFiles);
+
+        // HEAD before the base: what the base commit changed is no change of the task.
+        $this->git($root, ['reset', '-q', '--soft', $base . '~1']);
+        self::assertSame($expected, (new HumanReviewDiffCollector($root))->collect($contract)->changedFiles);
+    }
+
     public function testAnInheritedGitLocationCannotRedirectTheDiffToAnotherRepository(): void
     {
         if (!$this->gitAvailable()) {

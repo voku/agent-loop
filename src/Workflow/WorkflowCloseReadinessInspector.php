@@ -22,10 +22,12 @@ use voku\AgentLearning\RecallSelectionEventRepository;
 use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\AgentLoopVerifier;
+use voku\AgentLoop\Edit\Verify\MapRefresher;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\RecallOutputRoot;
 use voku\AgentLoop\Run\GovernedRun;
+use voku\AgentMap\Index\IndexReader;
 use voku\AgentRecallCompiler\Output\CompiledRecallOutputReader;
 use voku\AgentSession\Session;
 use voku\AgentSession\ValidationStatus;
@@ -530,7 +532,8 @@ final readonly class WorkflowCloseReadinessInspector
         foreach ($contract->validation as $index => $command) {
             $latest = $boundary->validationEvidence[$index] ?? null;
             if ($latest?->status !== ValidationStatus::PASSED) {
-                $missing[] = $command . ' (' . ($latest === null ? 'no current evidence' : $latest->status->value) . ')';
+                $note = $latest?->note === null ? '' : ': ' . $latest->note;
+                $missing[] = $command . ' (' . ($latest === null ? 'no current evidence' : $latest->status->value) . $note . ')';
             } else {
                 $passedMessages[] = sprintf(
                     '[OK] validation: %s (%sexit %d, Contract revision %d, implementation %s)',
@@ -803,6 +806,15 @@ final readonly class WorkflowCloseReadinessInspector
 
                 return ['detail' => 'edit verification status ' . $result['status'] . ' for edit bundle ' . $bundleName, 'message' => null];
             }
+            $changed = $this->changedSinceEditVerification($bundle);
+            if ($changed !== null) {
+                return ['detail' => sprintf(
+                    '%s changed after the edit verification of bundle %s; run `agent-loop edit verify --bundle=.agent-loop/edit/%s --run-commands` again',
+                    $changed,
+                    $bundleName,
+                    $bundleName,
+                ), 'message' => null];
+            }
             $passedNames[] = $bundleName;
         }
 
@@ -811,6 +823,21 @@ final readonly class WorkflowCloseReadinessInspector
             : count($passedNames) . ' bundle(s) (' . implode(', ', $passedNames) . ')';
 
         return ['detail' => null, 'message' => '[OK] edit verification: passed for ' . $label];
+    }
+
+    /** `edit verify` keeps the map of the sources that it checked. `edit refactor verify` keeps none. */
+    private function changedSinceEditVerification(string $bundle): ?string
+    {
+        $map = $bundle . '/' . MapRefresher::FILE_NAME;
+        if (!is_file($map)) {
+            return null;
+        }
+
+        try {
+            return (new IndexReader())->read($map, false)->withRoot($this->rootPath)->staleEntries()[0]['path'] ?? null;
+        } catch (RuntimeException) {
+            return MapRefresher::FILE_NAME;
+        }
     }
 
     /** @return array{detail: string|null, message: string|null} */
