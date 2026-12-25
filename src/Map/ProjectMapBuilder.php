@@ -14,6 +14,7 @@ use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
+use voku\AgentMap\Index\SemanticScope;
 use voku\AgentMap\IO\PhpFileFinder;
 use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\MapArtifactPaths;
@@ -96,6 +97,14 @@ final readonly class ProjectMapBuilder
         }
 
         return $files;
+    }
+
+    /** The paths and excludes a map of directories covers; null for a map of single files or without a recorded scope. */
+    public static function scopeOfDirectories(AgentMapIndex $map): ?SemanticScope
+    {
+        return ($map->fingerprint->semanticScope->paths ?? []) === [] || self::scopeOfSingleFiles($map) !== []
+            ? null
+            : SemanticScope::ofMap($map);
     }
 
     /** @return list<string> */

@@ -109,6 +109,171 @@ final class ValidationDiagnosticTest extends TestCase
         }
     }
 
+    public function testAPhpUnitFailureKeepsItsDiffAndItsLocation(): void
+    {
+        $errors = $this->phpUnitErrors(<<<'TXT'
+        There were 4 failures:
+
+        1) Demo\NthTest::testNth
+        Failed asserting that two arrays are identical.
+        --- Expected
+        +++ Actual
+        @@ @@
+         Array &0 [
+        -    0 => 'b',
+        +    0 => 'x',
+         ]
+
+        /app/tests/NthTest.php:268
+
+        2) Demo\NthTest::testMessage
+        The second key.
+        Failed asserting that false is true.
+
+        /app/tests/NthTest.php:12
+
+        3) Demo\NthTest::testMock
+        Expectation failed for method name is "count" when invoked 1 time.
+        Method was expected to be called 1 time, actually called 0 times.
+
+        4) Demo\NthTest::testData with data set "at 10:30"
+        Failed asserting that false is true.
+
+        /app/tests/NthTest.php:20
+
+        FAILURES!
+        Tests: 4, Assertions: 4, Failures: 4.
+        TXT);
+
+        self::assertSame([
+            [
+                'message' => "Demo\\NthTest::testNth: Failed asserting that two arrays are identical.\n--- Expected\n+++ Actual\n@@ @@\n Array &0 [\n-    0 => 'b',\n+    0 => 'x',\n ]",
+                'file' => '/app/tests/NthTest.php',
+                'line' => 268,
+            ],
+            [
+                'message' => "Demo\\NthTest::testMessage: The second key.\nFailed asserting that false is true.",
+                'file' => '/app/tests/NthTest.php',
+                'line' => 12,
+            ],
+            ['message' => "Demo\\NthTest::testMock: Expectation failed for method name is \"count\" when invoked 1 time.\nMethod was expected to be called 1 time, actually called 0 times."],
+            [
+                'message' => 'Demo\NthTest::testData with data set "at 10:30": Failed asserting that false is true.',
+                'file' => '/app/tests/NthTest.php',
+                'line' => 20,
+            ],
+        ], $errors);
+    }
+
+    public function testTheDiffsOfPhpUnitFailuresAreBounded(): void
+    {
+        $output = '';
+        for ($failure = 1; $failure <= 6; ++$failure) {
+            $output .= $failure . ") Demo\\LongTest::test" . $failure . "\nFailed asserting that two arrays are identical.\n--- Expected\n+++ Actual\n@@ @@\n"
+                . str_repeat('-' . str_repeat('ü', 300) . "\n", 5000) . str_repeat("+    'actual',\n", 5000)
+                . "\n/app/tests/LongTest.php:" . $failure . "\n\n";
+        }
+
+        $errors = $this->phpUnitErrors($output);
+
+        self::assertSame([1, 2, 3, 4, 5, 6], array_column($errors, 'line'));
+        $lines = explode("\n", $errors[0]['message']);
+        self::assertSame(array_fill(0, 5, '-' . str_repeat('ü', 198) . '…'), array_slice($lines, 4, 5));
+        self::assertSame(
+            ['(more lines: 4995)', ...array_fill(0, 5, "+    'actual',"), '(more lines: 4995)'],
+            array_slice($lines, 9),
+            'A long expected value leaves room for the actual one.',
+        );
+        self::assertSame("Demo\\LongTest::test6: Failed asserting that two arrays are identical.\n(more lines: 10003)", $errors[5]['message']);
+    }
+
+    public function testAGapInTheDiffOfAPhpUnitFailureStaysVisible(): void
+    {
+        $errors = $this->phpUnitErrors(<<<'TXT'
+        1) Demo\LongTest::testLong
+        Failed asserting that two arrays are identical.
+        --- Expected
+        +++ Actual
+        @@ @@
+         Array &0 [
+             0 => 1,
+             1 => 2,
+        -    2 => 3,
+        +    2 => 0,
+             3 => 4,
+             4 => 5,
+             5 => 6,
+        @@ @@
+             27 => 28,
+             28 => 29,
+             29 => 30,
+        -    30 => 31,
+        +    30 => 0,
+             31 => 32,
+         ]
+
+        /app/tests/LongTest.php:7
+        TXT);
+
+        self::assertSame(<<<'TXT'
+        Demo\LongTest::testLong: Failed asserting that two arrays are identical.
+        --- Expected
+        +++ Actual
+        @@ @@
+         Array &0 [
+             0 => 1,
+             1 => 2,
+        -    2 => 3,
+        +    2 => 0,
+             3 => 4,
+             4 => 5,
+        (more lines: 5)
+        -    30 => 31,
+        +    30 => 0,
+        (more lines: 2)
+        TXT, $errors[0]['message']);
+    }
+
+    /** "✅" and the Cyrillic "х" contain the byte 0x85, which is a line break in Latin-1. */
+    public function testCharactersInTheDiffOfAPhpUnitFailureStayWhole(): void
+    {
+        $diff = "--- Expected\n+++ Actual\n@@ @@\n-'✅ хлеб'\n+'❌ хлеб и ✅'";
+
+        $errors = $this->phpUnitErrors("1) NthTest::testNth\nFailed asserting that two strings are identical.\n" . $diff . "\n\n/app/tests/NthTest.php:7\n");
+
+        self::assertSame("NthTest::testNth: Failed asserting that two strings are identical.\n" . $diff, $errors[0]['message']);
+    }
+
+    public function testOnlyThePathAndLineOfAPhpFileAreTheLocationOfAPhpUnitFailure(): void
+    {
+        foreach ([
+            'Open http://localhost:8080 to see it.',
+            'at 10:30',
+            'http://localhost/index.php:8080',
+            'See /app/tests/NthTest.php:7',
+            '/app/tests/NthTest.php:7 is the cause.',
+        ] as $text) {
+            self::assertSame(
+                [['message' => "NthTest::testServe: Server started.\nWorkers: 2"]],
+                $this->phpUnitErrors("1) NthTest::testServe\nServer started.\nWorkers: 2\n\n" . $text . "\nError: worker 2 died\n\n/app/tests/NthTest.php:7\n"),
+                $text,
+            );
+        }
+
+        foreach (['/app/my tests/NthTest.php', '/app/tests/nth.phpt', 'C:\app\tests\NthTest.php'] as $file) {
+            self::assertSame(
+                [['message' => 'NthTest::testNth: Failed asserting that false is true.', 'file' => $file, 'line' => 7]],
+                $this->phpUnitErrors("1) NthTest::testNth\r\nFailed asserting that false is true.\r\n\r\n" . $file . ":7\r\n"),
+            );
+        }
+    }
+
+    /** @return list<array{file?: string, line?: int, message: string}> */
+    private function phpUnitErrors(string $output): array
+    {
+        return ValidationDiagnostic::fromExecution('K-10', 1, 'vendor/bin/phpunit tests', 1, $output)->errors;
+    }
+
     private function diagnostic(string $output): ValidationDiagnostic
     {
         return ValidationDiagnostic::fromExecution('GH-1172', 1, 'php -l src/Late.php', 2, $output);

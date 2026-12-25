@@ -69,9 +69,9 @@ final readonly class RepositoryObservationCollector
                 );
             }
 
-            $committed = $this->names($runner, $root, ['git', 'diff', '--name-only', '-z', '--no-ext-diff', '--find-renames', $base, 'HEAD', '--']);
-            $staged = $this->names($runner, $root, ['git', 'diff', '--name-only', '-z', '--no-ext-diff', '--find-renames', '--cached', '--']);
-            $unstaged = $this->names($runner, $root, ['git', 'diff', '--name-only', '-z', '--no-ext-diff', '--find-renames', '--']);
+            $committed = $this->names($runner, $root, ['git', 'diff', '--name-only', '-z', '--no-ext-diff', '--no-renames', $base, 'HEAD', '--']);
+            $staged = $this->names($runner, $root, ['git', 'diff', '--name-only', '-z', '--no-ext-diff', '--no-renames', '--cached', '--']);
+            $unstaged = $this->names($runner, $root, ['git', 'diff', '--name-only', '-z', '--no-ext-diff', '--no-renames', '--']);
             $untracked = $this->names($runner, $root, ['git', 'ls-files', '--others', '--exclude-standard', '-z', '--']);
         } catch (RuntimeException) {
             return RepositoryObservation::unavailable(

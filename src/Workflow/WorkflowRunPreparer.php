@@ -452,10 +452,12 @@ final readonly class WorkflowRunPreparer
     {
         $map = $readiness->currentMap();
         $files = $map === null ? [] : ProjectMapBuilder::scopeOfSingleFiles($map);
+        $more = count($files) - 3;
 
         return $files === []
             ? ' Run `agent-loop map search-index build` or refresh it first.'
-            : ' The map holds only ' . implode(', ', $files) . '. If the project has other source files, queries and callers miss them:'
+            : ' The map holds only ' . implode(', ', array_slice($files, 0, 3)) . ($more > 0 ? ' and ' . $more . ' more' : '')
+                . '. If the project has other source files, queries and callers miss them:'
                 . ' run `agent-loop map build --paths=<source directories>`, then `agent-loop map search-index build`.';
     }
 

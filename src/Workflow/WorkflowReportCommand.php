@@ -581,8 +581,8 @@ final readonly class WorkflowReportCommand
                 // A reused pass was executed earlier in the pipeline, not by finish; its time is when finish recorded it.
                 echo $validation['reused']
                     ? sprintf($catalog->text(' (exit %s, reused, not executed; recorded %s)'), $validation['exit_code'], $validation['executed_at'])
-                        . ($validation['note'] === null ? '' : "\n    " . $validation['note'])
                     : sprintf($catalog->text(' (exit %s, executed %s)'), $validation['exit_code'], $validation['executed_at']);
+                echo $validation['note'] === null ? '' : "\n    " . $validation['note'];
             }
             echo "\n";
         }

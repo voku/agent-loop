@@ -13,6 +13,7 @@ final readonly class EditRequest
      * @param list<string> $mapExcludes
      * @param list<non-empty-string> $focusTerms
      * @param list<string> $runnerArguments
+     * @param bool $mapScopeProvided false when nobody named map paths or excludes; a stale map then keeps its own
      */
     public function __construct(
         public string $taskId,
@@ -39,6 +40,7 @@ final readonly class EditRequest
         public ?string $replacementOld = null,
         public ?string $replacementNew = null,
         public ?string $replacementMethod = null,
+        public bool $mapScopeProvided = true,
     ) {
         foreach ([
             'task ID' => $taskId,

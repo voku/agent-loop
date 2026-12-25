@@ -168,6 +168,20 @@ final class QuickDefaultValidationTest extends TestCase
         );
     }
 
+    /** The map keeps the files of every earlier task, so a full list would grow with each one. */
+    public function testTheSearchWarningNamesAtMostThreeFilesAndTheCountOfTheOthers(): void
+    {
+        foreach (['A', 'B', 'C', 'D', 'E'] as $name) {
+            file_put_contents($this->root . '/src/' . $name . '.php', "<?php\nfinal class " . $name . " {}\n");
+        }
+        $this->commit('{}');
+        $message = fn (string $taskId, string $files): string => $this->quick($taskId, $files)['warnings'][0]['message'];
+
+        $message('QUICK-ONE', 'src/A.php');
+        self::assertStringContainsString(' The map holds only src/A.php, src/B.php, src/C.php. If ', $message('QUICK-TWO', 'src/B.php,src/C.php'));
+        self::assertStringContainsString(' The map holds only src/A.php, src/B.php, src/C.php and 2 more. If ', $message('QUICK-THREE', 'src/D.php,src/E.php'));
+    }
+
     public function testANonPhpFileGetsADiffCheckThatFailsOnAConflictMarker(): void
     {
         $base = $this->commit('{}');
