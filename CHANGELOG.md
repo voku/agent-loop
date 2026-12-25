@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `agent-loop repair` shows the diff and the `file:line` of a failed PHPUnit test. It read only the first line of the message, so a failed `assertSame()` on an array said no more than "Failed asserting that two arrays are identical". Each of the first five failures now shows up to 18 further lines of its message; where lines are missing, `(more lines: N)` says how many. For a script: `errors[].message` in the JSON answer can have several lines, and `repair_instruction` keeps the first one only. A message with a blank line of its own is cut there.
+
 ## [0.24.1] - 2026-12-25
 
 ### Changed
