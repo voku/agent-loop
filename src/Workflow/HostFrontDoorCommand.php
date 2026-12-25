@@ -1162,6 +1162,19 @@ final readonly class HostFrontDoorCommand
                 $decisions = new WorkflowHumanDecisionService($this->rootPath);
                 if (!TaskValidity::blocks($manifest->disagreements) && $this->hasCurrentFinishBoundary($manifest)) {
                     [$contract, $run, $session] = $this->currentRunContext($taskId->value);
+                    // The stored report can be older than the passed pipeline review. It stays when this call confirms
+                    // it, when a Learning decision names it, and while a human decision or an Attention is pending.
+                    if (
+                        $options['reviewedReportSha256'] === null
+                        && ($manifest->references['review']['state'] ?? null) === 'unacknowledged'
+                        && ($manifest->references['learning']['state'] ?? null) !== 'decided'
+                        && $policy->nextActionKind !== RunPolicyEvaluation::KIND_DECISION_REQUIRED
+                        && (new RunPolicyEvaluator())->pendingAttention($manifest) === null
+                        && (new WorkflowReviewPreparer($this->rootPath))->prepareAfterPassedReview($contract)
+                    ) {
+                        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+                        $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+                    }
                     $boundary = PostExecutionEvidenceBoundary::inspect($this->rootPath, $contract, $session);
                     $reviewSha256 = $boundary->reviewEvidenceSha256();
                     $review = (new WorkflowReviewReportReader($this->rootPath))->read($taskId->value);

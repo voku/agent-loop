@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
+use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentRecallCompiler\Review\ReviewAuditPreparer;
@@ -46,6 +47,40 @@ final readonly class WorkflowReviewPreparer
             return $current;
         }
 
+        return $this->write($contract, $snapshot->digest);
+    }
+
+    /**
+     * Write the stored report again when it was written without a review checkpoint and the pipeline review has passed
+     * on this same candidate since, so the report names that review. The digest changes, so only a current report that
+     * nobody acknowledged qualifies.
+     *
+     * @return bool whether the report was written again
+     */
+    public function prepareAfterPassedReview(TaskContract $contract): bool
+    {
+        $stored = (new WorkflowReviewReportReader($this->rootPath))->detail($contract->taskId);
+        $state = (new ExecutionStateStore($this->rootPath))->find($contract->taskId);
+        if (
+            $stored->lifecycleStatus !== 'unacknowledged'
+            || $stored->implementationSnapshot === null
+            || in_array('review_checkpoint_supplied', array_column($stored->findings, 'id'), true)
+            || (new PipelineReviewCheckpoint($this->rootPath))->forTask($contract->taskId) === null
+            || $state === null
+            || (new WorkflowCloseReadinessInspector($this->rootPath))->candidateDriftFailure($contract->taskId, $state->candidateRevision) !== null
+        ) {
+            return false;
+        }
+        $this->write($contract, $stored->implementationSnapshot);
+
+        return true;
+    }
+
+    /**
+     * @return array{exists: bool,status: string|null,invalid: bool,contract_revision: int|null,implementation_snapshot: string|null,sha256: string|null}
+     */
+    private function write(TaskContract $contract, string $implementationSnapshot): array
+    {
         $layout = new ProjectLayout($this->rootPath);
         $outputDirectory = $layout->recallTaskDirectory($contract->taskId);
         $prompting = (new InitConfigLoader($this->rootPath))->effectivePrompting();
@@ -53,7 +88,7 @@ final readonly class WorkflowReviewPreparer
             taskId: $contract->taskId,
             outputDirectory: $outputDirectory,
             contractRevision: $contract->revision,
-            implementationSnapshot: $snapshot->digest,
+            implementationSnapshot: $implementationSnapshot,
             promptOptions: new ReviewPromptOptions($prompting['language'], $prompting['blindspots']['tone']),
             // Unverified implementing-agent claims for the review prompt; Recall keeps them out of the report.
             coverageClaims: FocusedTestCoverageClaims::forContract($contract),
@@ -61,7 +96,7 @@ final readonly class WorkflowReviewPreparer
             reviewCheckpoint: (new PipelineReviewCheckpoint($this->rootPath))->forTask($contract->taskId),
         );
 
-        $prepared = $reader->read($contract->taskId);
+        $prepared = (new WorkflowReviewReportReader($this->rootPath))->read($contract->taskId);
         if (!$prepared['exists'] || $prepared['invalid'] || $prepared['sha256'] === null) {
             throw new RuntimeException('Blind-spot review preparation completed without a readable exact report identity.');
         }
