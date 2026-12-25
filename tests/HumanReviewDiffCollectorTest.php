@@ -23,6 +23,13 @@ final class HumanReviewDiffCollectorTest extends TestCase
         $this->tempDirs = [];
     }
 
+    public function testTheCommittedConfigurationIsShownAndGeneratedStateIsNot(): void
+    {
+        $config = ['.agent-loop/githooks.json', '.agent-loop/init.json'];
+
+        self::assertSame($config, HumanReviewDiffCollector::visibleChangedPaths([...$config, '.agent-loop/runs/T-1/run.json'], ['src'], '.agent-loop'));
+    }
+
     public function testCollectsAllApplicationChangeNamesButRendersOnlyApprovedScope(): void
     {
         if (!$this->gitAvailable()) {
