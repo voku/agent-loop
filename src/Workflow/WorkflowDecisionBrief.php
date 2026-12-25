@@ -8,6 +8,7 @@ use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\Presentation\MessageCatalog;
+use voku\AgentLoop\ProjectLayout;
 
 /**
  * The short form of a decision card: the lines a host relays unchanged before it asks a human.
@@ -455,6 +456,9 @@ final readonly class WorkflowDecisionBrief
         if (is_string($subject['delegated_approval_reason'] ?? null)) {
             // The project delegates first approvals, so the human sees why this one is still theirs.
             $this->text($section, sprintf($this->t('Delegated approval does not apply here (%s): a named human approves.'), self::clean($subject['delegated_approval_reason'])));
+        }
+        if (($subject['project_config_changed'] ?? false) === true) {
+            $this->text($section, sprintf($this->t('%s changed after the previous revision was approved. It decides who approves a Contract. Your approval accepts the file as it is now.'), ProjectLayout::CONFIG_RELATIVE));
         }
 
         $review = $part('review_budget');
