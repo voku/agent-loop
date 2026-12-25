@@ -518,7 +518,7 @@ final readonly class WorkflowHumanDecisionProjector
             'task_id' => $taskId,
             'action' => $nextAction,
             'subject' => $subject,
-            // Show this card verbatim before asking; it is presentation, never authority.
+            // The complete card: presentation, never authority.
             'card' => $card?->toArray(),
         ];
         if ($card === null) {

@@ -469,10 +469,10 @@ final class ContractApprovalPolicyTest extends TestCase
             'approval_reference' => (string) json_encode((new RunManifestProjector($this->root))->project(self::TASK)->references['approval'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
         ];
 
-        // The text for the person is the one addition to the JSON since then.
+        // The text for the person and the request to explain it are the additions to the JSON since then.
         foreach (['plan', 'enter'] as $answer) {
             $decoded = json_decode($artifacts[$answer], true, 512, JSON_THROW_ON_ERROR);
-            unset($decoded['human_decision']['brief']['human']);
+            unset($decoded['human_decision']['brief']['human'], $decoded['human_decision']['brief']['rewrite']);
             $artifacts[$answer] = json_encode($decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
         }
 

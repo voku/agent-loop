@@ -1220,8 +1220,8 @@ group, from the same policy that `workflow status <task-id>` reports:
 
 - `human_decision`: `next_action_kind` is `decision_required`; the entry carries
   the owner's whole `human_decision`: subject, card and brief. Before asking a
-  human, relay that task's `human_decision.brief` (of a Contract approval its
-  `human` part). The text view prints only the
+  human, explain that task's `human_decision.brief` (of a Contract approval its
+  `human` part) as `brief.rewrite` says. The text view prints only the
   decision's question, which is not enough to ask from, and points to
   `workflow status <task-id>` for the brief.
 - `runnable_or_repairable`: state `incomplete`, `experiment` or `ready_to_close`.

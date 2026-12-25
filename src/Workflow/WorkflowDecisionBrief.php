@@ -14,7 +14,8 @@ use voku\AgentLoop\Workflow\Explanation\DecisionExplanation;
 use voku\AgentLoop\Workflow\Explanation\ExplanationBlock;
 
 /**
- * The short form of a decision card: the lines a host relays unchanged before it asks a human.
+ * The short form of a decision card. A terminal prints it as it is. An agent gets it as context, together with
+ * REWRITE: it writes its own version for the person who decides, and shows the brief itself only on request.
  *
  * Nothing an answer authorizes is left out. Only identifiers (digests, commits, record paths), default policy,
  * exact repeats and what every Contract approval states alike (that it blocks all work, the standing Unknown entries,
@@ -27,7 +28,7 @@ use voku\AgentLoop\Workflow\Explanation\ExplanationBlock;
  */
 final readonly class WorkflowDecisionBrief
 {
-    /** Rows are wrapped here, counted in terminal columns, so a host relays them without wrapping them again. */
+    /** Rows are wrapped here, counted in terminal columns, so a terminal shows them without wrapping them again. */
     public const int WIDTH = WorkflowTextRows::WIDTH;
 
     private const int GOAL_ROWS = 2;
@@ -43,6 +44,9 @@ final readonly class WorkflowDecisionBrief
      */
     private const string TEST_RUN = '~^(?:php )?(?:\S*/)?(?:phpunit|paratest|pest)(?: --(?:no-(?:progress|coverage|output)|testdox|compact|parallel|functional|random-order|ci|coverage|coverage-text|stop-on-(?:failure|error)|(?:fail|do-not-fail)-on-[a-z-]+|display-[a-z-]+|colors(?:=[a-z]+)?|(?:processes|order-by|min)(?:[ =][\w.,-]+)?))*$|^composer (?:run |run-script )?(?:tests?|ci)$~D';
 
+    /** What a person who got the brief would answer: the agent explains the decision before it asks. */
+    private const string REWRITE = 'What? Explain this decision once more to the person who makes it, in your own words and with the developer-communication skill. The brief is your context, not your message. Start with what it is about, what happens today and why it needs an answer. Then say only what matters for the answer: what changes, what a yes allows, and every limit, warning, risk and open question that could change the answer. Leave out tests, experiments, checks, file lists and identifiers unless the answer depends on them. Add only facts you checked, and do not argue for a yes. Say in one sentence that these are your words and that the answer applies to the full card. End with the exact question, what each choice does, also a no, and the command of the full card. Where the skill says otherwise, this text wins.';
+
     private function __construct(private MessageCatalog $catalog)
     {
     }
@@ -56,16 +60,19 @@ final readonly class WorkflowDecisionBrief
      * @return array{language: string, translate_to: string|null, width: int, lines: list<string>, markdown: string,
      *     blocks: list<list<array{kind: string, label: string|null, values: list<string>, literal: bool}>>,
      *     human?: array{lines: list<string>, markdown: string, blocks: list<list<array{kind: string, label: string|null, values: list<string>, literal: bool}>>, render: array{format: string, allowed: list<string>}},
-     *     render: array{format: string, allowed: list<string>}, choices: list<array{id: string, label: string, effect: string, command: string|null}>}
+     *     rewrite: string, render: array{format: string, allowed: list<string>}, choices: list<array{id: string, label: string, effect: string, command: string|null}>}
      */
     public static function forCard(WorkflowDecisionCard $card, array $subject, ?DecisionExplanation $explanation = null, bool $explanationMissing = false, bool $settingsChanged = false): array
     {
+        $catalog = MessageCatalog::forLanguage($card->language);
+
         return [
             'language' => $card->language,
             // The card states the two languages differently exactly when no catalog serves the requested one.
             'translate_to' => $card->requestedLanguage === $card->language ? null : $card->requestedLanguage,
             'width' => self::WIDTH,
-            ...(new self(MessageCatalog::forLanguage($card->language)))->lines($card, $subject, $explanation, $explanationMissing, $settingsChanged),
+            ...(new self($catalog))->lines($card, $subject, $explanation, $explanationMissing, $settingsChanged),
+            'rewrite' => $catalog->text(self::REWRITE),
             // Exactly what markdown() writes: bold labels, lists, code spans, the proof table and its escapes.
             'render' => self::RENDER,
             'choices' => array_map(static fn (array $choice): array => [

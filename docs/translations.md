@@ -34,8 +34,8 @@ it, else English. A decision card states both as `language` and
 catalog serves it (`de` for `de-DE`); the two differ exactly when the text is
 not in the requested language. The brief states the same gap as
 `brief.translate_to`: the requested tag, or `null` when the text already is in
-the requested language. A host relays the brief as written and translates its
-prose only when `translate_to` is set.
+the requested language. An agent explains the decision in the language of
+`translate_to` when it is set, else in the language of the brief.
 
 ## Catalogs
 
