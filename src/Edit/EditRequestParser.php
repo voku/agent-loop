@@ -159,6 +159,7 @@ final readonly class EditRequestParser
             replacementOld: $values['replace-old'] ?? null,
             replacementNew: $values['replace-new'] ?? null,
             replacementMethod: $values['rename-method'] ?? null,
+            mapScopeProvided: isset($values['map-paths']) || $repeated['map-exclude'] !== [],
         );
     }
 

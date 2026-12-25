@@ -7,6 +7,8 @@ namespace voku\AgentLoop\Edit;
 use JsonException;
 use RuntimeException;
 use voku\AgentEdit\Apply\WorkingTreeSnapshotter;
+use voku\AgentLoop\Edit\Verify\EditVerifyCommand;
+use voku\AgentMap\Index\SemanticScope;
 
 final readonly class EditOrchestrator
 {
@@ -34,7 +36,22 @@ final readonly class EditOrchestrator
         $promptPath = $request->outputDirectory . '/prompt.md';
         $executionPath = $request->outputDirectory . '/execution.json';
 
-        $this->write($requestPath, $this->json($request->toArray()));
+        // The records and the verdict of an earlier edit are not about this one, also when its runner fails.
+        foreach (['execution.json', AgentResultWriter::FILE_NAME, EditVerifyCommand::FILE_NAME] as $file) {
+            $earlier = $request->outputDirectory . '/' . $file;
+            if (is_file($earlier) && !unlink($earlier)) {
+                throw new RuntimeException('Unable to remove a record of an earlier edit: ' . $earlier);
+            }
+        }
+
+        // `edit verify` refreshes the map within this scope, so it has to be the one of the map that this edit uses,
+        // also when that map holds only the files of a task.
+        $scope = ($map->fingerprint->semanticScope->paths ?? []) === [] ? null : SemanticScope::ofMap($map);
+        $this->write($requestPath, $this->json([
+            ...$request->toArray(),
+            'map_paths' => $scope->paths ?? $request->mapPaths,
+            'map_excludes' => $scope->excludes ?? $request->mapExcludes,
+        ]));
         $this->write($promptPath, $prompt);
 
         $resolvedTarget = $map->resolveMethod($request->target);

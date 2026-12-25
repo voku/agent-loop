@@ -59,6 +59,15 @@ final class EditRequestParserTest extends TestCase
         self::assertStringStartsWith($this->root . '/.agent-loop/edit/', $first->outputDirectory);
     }
 
+    public function testKnowsWhetherTheEditNamesTheScopeOfTheMap(): void
+    {
+        foreach ([[], ['--rebuild-map'], ['--map-paths=.'], ['--map-exclude=~^src/legacy/~']] as $options) {
+            $request = (new EditRequestParser())->parse($this->root, ['Demo\\Service::run', ...$options, '--', 'Change it.']);
+
+            self::assertSame(str_starts_with($options[0] ?? '', '--map-'), $request->mapScopeProvided, implode(' ', $options));
+        }
+    }
+
     public function testParsesMechanicalReplacementRunner(): void
     {
         $request = (new EditRequestParser())->parse($this->root, [
