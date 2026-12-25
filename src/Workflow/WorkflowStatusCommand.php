@@ -286,7 +286,7 @@ final readonly class WorkflowStatusCommand
     private function briefLines(array $decision): array
     {
         $brief = $decision['brief'] ?? null;
-        $lines = is_array($brief) ? $brief['lines'] ?? null : null;
+        $lines = is_array($brief) ? $brief['human']['lines'] ?? $brief['lines'] ?? null : null;
 
         return is_array($lines) ? array_values(array_filter($lines, is_string(...))) : [];
     }

@@ -36,10 +36,11 @@ final class ContractApprovalPolicyTest extends TestCase
      * commit permission (#1868). `plan`, `plan_text`, `enter`, `approve` and `approval_reference` changed when the
      * approval command gained `--contract-sha256` and the approval its `content_binding`; `contract` did not change.
      * `plan` and `plan_text` changed when the decision brief gained sections, real Markdown and `blocks` (#1868).
+     * `plan_text` changed when the text output began to ask for the agent's explanation of the change (#1868).
      */
     private const array GOLDEN = [
         'plan' => 'f3c245e424b8179ec8a522ddc171ada783db973d9c16a7ad4e447e122c028c5e',
-        'plan_text' => '5fce833b9aeb4e65c1f821b00b3b0eff9f7ab61f6579ec1ef40c5a299ad4385f',
+        'plan_text' => '9ca34beb1ca6be4321c9d1d3ffdf44564c0d9476c3beaa04231489d95d597d13',
         'enter' => 'c5ba67d43cceac1865338fe408fdda65e27c644f6930b984389b3943b3c6dcdc',
         'approve' => 'afbb4e7dfa63929aa9d635afb699085729298a907f1fc7041cd47ca5f360abd1',
         'contract' => 'd513355927a626b384811eda698d78bf0f67f5f838141cb5e39e371358923d3d',
@@ -467,6 +468,13 @@ final class ContractApprovalPolicyTest extends TestCase
             'contract' => (string) file_get_contents($this->contractPath()),
             'approval_reference' => (string) json_encode((new RunManifestProjector($this->root))->project(self::TASK)->references['approval'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
         ];
+
+        // The text for the person is the one addition to the JSON since then.
+        foreach (['plan', 'enter'] as $answer) {
+            $decoded = json_decode($artifacts[$answer], true, 512, JSON_THROW_ON_ERROR);
+            unset($decoded['human_decision']['brief']['human']);
+            $artifacts[$answer] = json_encode($decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+        }
 
         return array_map(fn (string $artifact): string => (string) preg_replace(
             ['/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d/', '/\b[0-9a-f]{8,64}\b/'],

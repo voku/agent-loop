@@ -326,7 +326,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         // Default text: the German brief under the short header, then each choice's command once.
         $short = $this->runBinary(['enter', 'DECISION-DE']);
         self::assertSame(2, $short['exit'], $short['stderr']);
-        self::assertStringStartsWith("agent-loop enter DECISION-DE\nRun: task:DECISION-DE:planned\nZustand: incomplete\n\nEntscheidung: Contract DECISION-DE Revision 1 freigeben?\nZiel: ", $short['stdout']);
+        self::assertStringStartsWith("agent-loop enter DECISION-DE\nRun: task:DECISION-DE:planned\nZustand: incomplete\n\nEntscheidung: Contract DECISION-DE Revision 1 freigeben?\n\nWorum es geht: für den aktuellen Stand noch nicht geschrieben.", $short['stdout']);
         self::assertStringContainsString("\nGanze Karte: agent-loop enter DECISION-DE --details\n\nBefehle:\n  Freigeben: agent-loop workflow approve DECISION-DE --revision 1 --by <named-actor>" . ApprovalCommandDigest::suffix($this->root, 'DECISION-DE') . "\n", $short['stdout']);
         self::assertSame(1, substr_count($short['stdout'], 'agent-loop workflow approve DECISION-DE --revision 1 --by <named-actor>'));
         foreach (['Entscheidung erforderlich:', "\nDetails:\n", 'Freigabeaktion:', "\nModus: ", "\nSchreibzugriff: ", "\nKontext:\n"] as $detail) {

@@ -121,13 +121,13 @@ final class WorkflowStatusShowsTheDecisionSubjectTest extends TestCase
         self::assertSame('incomplete', $status['state']);
         $decision = $status['human_decision'];
         self::assertSame(['contract_approval', 'ABC-404', $status['policy']['next_action']], [$decision['type'], $decision['task_id'], $decision['action']]);
-        $lines = $decision['brief']['lines'];
+        $lines = json_decode($this->render('json', true), true, 512, JSON_THROW_ON_ERROR)['human_decision']['brief']['human']['lines'];
         self::assertSame('Decision: Approve Contract ABC-404 revision 1?', $lines[0]);
         self::assertContains('  The goal is visible without a second command.', $lines);
         self::assertStringContainsString(
             "  Manifest:           missing                .agent-loop/runs/ABC-404/manifest.json\n\n" . implode("\n", $lines) . "\n\nPolicy:\n",
             $text,
-            'The text view prints the brief unchanged, in place of the Contract section it would repeat.',
+            'The text view prints what a person reads unchanged, in place of the Contract section it would repeat.',
         );
         self::assertSame(1, substr_count($text, 'Render the decision subject in status output.'), 'The goal is stated once.');
         self::assertStringContainsString("\nhuman_decision:\n", $toon);
@@ -204,10 +204,10 @@ final class WorkflowStatusShowsTheDecisionSubjectTest extends TestCase
         );
     }
 
-    private function render(string $format = 'text'): string
+    private function render(string $format = 'text', bool $details = false): string
     {
         ob_start();
-        (new WorkflowStatusCommand($this->root))->run(['ABC-404', '--format=' . $format]);
+        (new WorkflowStatusCommand($this->root))->run(['ABC-404', '--format=' . $format, ...($details ? ['--details'] : [])]);
 
         return (string) ob_get_clean();
     }

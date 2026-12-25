@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use voku\AgentLoop\Init\InitReviewPolicySettings;
+use voku\AgentLoop\Workflow\Explanation\DecisionBinding;
+use voku\AgentLoop\Workflow\Explanation\HostDecisionVisual;
 use voku\AgentLoop\Workflow\Explanation\WorkflowExplainCommand;
 use Closure;
 use InvalidArgumentException;
@@ -551,7 +553,13 @@ final readonly class HostFrontDoorCommand
             echo $decisionLast ? '' : $decision ?? '';
             if ($policy->nextActionKind === RunPolicyEvaluation::KIND_DECISION_REQUIRED && OptionTokens::hasFlag($tokens, 'visual')) {
                 // Optional presentation failure must never replace the policy exit code or canonical action.
-                (new WorkflowExplainCommand($this->rootPath))->run([$taskId->value, '--card']);
+                // The page of the saved explanation when there is one, as in the JSON answer, else the card.
+                $visual = (new HostDecisionVisual($this->rootPath))->project($taskId->value, DecisionBinding::pendingDecision($this->rootPath, $taskId->value) ?? [], true)['decision_visual'];
+                if (($visual['source'] ?? null) === 'saved' && is_string($visual['path'] ?? null)) {
+                    echo WorkflowExplainCommand::written($this->rootPath, PathResolver::join($this->rootPath, $visual['path']));
+                } else {
+                    (new WorkflowExplainCommand($this->rootPath))->run([$taskId->value, '--card']);
+                }
             }
             if ($learningPrecedents !== null) {
                 echo (new WorkflowLearningPrecedentProjector($this->rootPath))->renderText($learningPrecedents);

@@ -191,6 +191,28 @@ The approval of a revision after the first reads without the earlier revision. B
 
 `brief.markdown` and `brief.blocks` carry the same entries in the same order. The full card (`--details`) lists the differences once, in its last block `Changes since revision 1 (new revision 2):` below `Contract details:`, where each of those added entries except a scope path takes one row as well. The decision page of `agent-loop workflow explain <task-id> --card` shows `Why now`, the goal, the scope, what is excluded, the acceptance criteria and the planned checks before its `Changes since revision 1` block. In the card's JSON, `why_now.changes` keeps every difference whole; `why_now.previous_revision` names the earlier revision and `why_now.restated` the indexes of the entries a rendering may cut.
 
+#### What a person reads before a Contract approval
+
+`brief.human` is the same brief for the person who decides. The text output of agent-loop prints it, and an agent relays `brief.human.markdown`. `brief.lines`, `brief.markdown` and `brief.blocks` keep every entry, for agents and for hosts that read them today. In the JSON of `enter`, `finish`, `workflow plan` and `workflow status <task-id>`, `human.lines` and `human.blocks` come only with `--details`.
+
+It differs from the full list in three ways:
+
+1. Between the question and the Contract stands the agent's saved [decision explanation](decision-explanations.md): why the change is needed, what is built, why this way, what stays open. agent-loop checks none of it, so every label names the agent, and in Markdown the whole part is a quote. One sentence then says that you approve only the Contract. When the project asks for an explanation and none is saved, a row says so.
+2. These entries are left out, and only these:
+   - test files, as `contract.focused_test_paths` names them at the Contract base commit, and those patterns. Both are shown when a pattern does not look like one for test files or agent-loop warns about one. When the change is only about tests, the files under `May change` are shown;
+   - validation commands that the project declares itself (`contract.validation`). When the project's own checks run all its tests before each review (`phpunit`, `paratest` or `pest` without a path and only with options that agent-loop knows to leave no test out, so not with `--exclude-group`; or a Composer script called `test` or `ci`), also a command that only runs such test files with one of these tools. Each kind has its own count, so you can tell a Contract that runs a test of its own from one that does not;
+   - the checks before each review, when they are the project's own;
+   - the project's review policy and workspace;
+   - added entries of these kinds among the differences from the earlier revision, unless there is no other difference;
+   - who planned and approved a revision, when each is one word such as `agent`, with the note to compare that text with the criteria.
+
+   When `.agent-loop/init.json` is not the one of the earlier revision, or cannot be compared with it, none of its settings is left out, and a sentence says so. Not every setting of that file is on a card: look at the file then.
+3. The row `Not shown here` counts what is left out, by kind. Your approval covers it too.
+
+Everything else is shown, also an entry that a later version adds: goal, files, what is out of scope, acceptance criteria, every other validation command, operating prompts, warnings, unknowns, every interview question with its answer or why it was waived, why a delegated approval does not apply, the checks left to external CI, the CI jobs that stand for a command, the differences from the earlier revision and what the approval authorizes.
+
+What you give up: where the project names its test files in `contract.focused_test_paths`, this text usually lists none of them, and it does not tell you that somebody changed a project setting between two tasks, or between earlier drafts of a plan that was never approved: it then compares only with the draft directly before. It also does not know what `phpunit.xml` or a Composer script leaves out of the project's own test run. The full card shows the settings as they are now.
+
 You never need to type a card's command. Answer the agent in chat, with a choice's label or in your own words: an agent shows you the choices without commands, runs the choice you made from the result it showed you and records you with `--by` and itself with `--recorded-by` where the command supports it. That also works from a phone or a remote session, where a command cannot run. Ask the agent when you want to see the exact command. When several decisions are open, name the task in your answer.
 
 When the decision needs more than the card, an agent can write a decision explanation: verified facts, assumptions, unknowns, alternatives, diagrams and an optional advisory preference. `agent-loop workflow explain <task-id> --from <file>` shows it next to the authoritative card as offline HTML, terminal text or JSON, and marks it stale or unlinked when it no longer matches the pending decision. With `--save` it is kept for the task, so a host such as agent-ui can show it next to the decision card. See [decision-explanations.md](decision-explanations.md).

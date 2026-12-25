@@ -12,6 +12,7 @@ use voku\AgentLoop\Init\InitWizardCommand;
 use voku\AgentLoop\PackageResources;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Workflow\Explanation\ExplanationWording;
+use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
 use voku\AgentLoop\Workflow\WorkflowPresentationLanguage;
 
 /**
@@ -104,8 +105,8 @@ final class MessageCatalogTest extends TestCase
         if (preg_match('/\$source = match \(true\) \{(.*?)\};/s', $factory, $policy) !== 1) {
             self::fail('The validation policy source match moved; update this test.');
         }
-        self::assertSame(5, preg_match_all("/=> '([^']+)',/", $policy[1], $sources));
-        array_push($english, ...$sources[1]);
+        self::assertSame(4, preg_match_all("/=> '([^']+)',/", $policy[1], $sources));
+        array_push($english, WorkflowDecisionCardFactory::MATCHES_PROJECT, ...$sources[1]);
         // Contract-delta labels reach the catalog as a variable: the keys of the approval presentation's list comparison.
         $presentation = (string) file_get_contents(dirname(__DIR__) . '/src/Workflow/WorkflowContractApprovalPresentation.php');
         if (preg_match('/\$comparisons = \[(.*?)\n        \];/s', $presentation, $comparisons) !== 1) {

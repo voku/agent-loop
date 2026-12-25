@@ -15,12 +15,17 @@ use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionStageKind;
 use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\GitWorkTree;
+use voku\AgentLoop\HumanExplanationPolicy;
+use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\PathResolver;
+use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
+use voku\AgentLoop\Workflow\Explanation\DecisionExplanationStore;
 
 /**
  * Non-authoritative host projection of the exact subject behind a human gate.
@@ -506,7 +511,7 @@ final readonly class WorkflowHumanDecisionProjector
             $card = null;
         }
 
-        return [
+        $decision = [
             'schema_version' => '1.0',
             'type' => $type,
             'authority' => 'human_required',
@@ -515,8 +520,43 @@ final readonly class WorkflowHumanDecisionProjector
             'subject' => $subject,
             // Show this card verbatim before asking; it is presentation, never authority.
             'card' => $card?->toArray(),
-            // The owner's short form of the card, built once here so that every command carries the same lines.
-            'brief' => $card === null ? WorkflowDecisionBrief::withoutCard($taskId, $nextAction) : WorkflowDecisionBrief::forCard($card, $subject),
         ];
+        if ($card === null) {
+            return $decision + ['brief' => WorkflowDecisionBrief::withoutCard($taskId, $nextAction)];
+        }
+        // The owner's short form of the card, built once here so that every command carries the same lines. What a
+        // person reads before a Contract approval opens with the agent's saved explanation of exactly this decision.
+        $approval = $type === 'contract_approval';
+        $explanation = $approval ? (new DecisionExplanationStore($this->rootPath))->findCurrent($taskId, $decision) : null;
+
+        return $decision + ['brief' => WorkflowDecisionBrief::forCard($card, $subject, $explanation, $approval && $this->asksForExplanation(), $this->settingsChanged($subject))];
+    }
+
+    /**
+     * Whether the committed project configuration is not the one of the revision that a Contract approval compares with.
+     *
+     * @param array<string, mixed> $subject
+     */
+    private function settingsChanged(array $subject): bool
+    {
+        $delta = is_array($subject['revision_delta'] ?? null) ? $subject['revision_delta'] : [];
+        $commits = is_array($delta['base_commit_change'] ?? null) ? $delta['base_commit_change'] : [];
+        [$from, $to] = array_map(fn (mixed $commit): ?string => is_string($commit) ? GitWorkTree::fileAt($this->rootPath, $commit, ProjectLayout::CONFIG_RELATIVE) : null, [$commits['from'] ?? null, $commits['to'] ?? null]);
+
+        return $from !== $to;
+    }
+
+    /** Whether the project wants the agent to explain a Contract approval; an unreadable configuration asks for nothing. */
+    private function asksForExplanation(): bool
+    {
+        try {
+            $config = (new InitConfigLoader($this->rootPath))->load((new ProjectLayout($this->rootPath))->configPath());
+            $asks = HumanExplanationPolicy::from($config['interaction']['human_explanations']) !== HumanExplanationPolicy::NEVER;
+        } catch (Throwable) {
+            // The card reports an unusable configuration.
+            $asks = false;
+        }
+
+        return $asks;
     }
 }

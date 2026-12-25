@@ -202,7 +202,7 @@ final class WorkflowDecisionBriefTest extends TestCase
         self::assertSame('1.0', $decision['card']['schema_version']);
         self::assertArrayNotHasKey('standing_unknown', $decision['card'], 'the marking the brief reads is no card field');
         self::assertCount(3, $decision['card']['unknown']);
-        self::assertSame(['language' => 'en', 'translate_to' => null, 'width' => 92], array_diff_key($decision['brief'], array_flip(['lines', 'markdown', 'blocks', 'render', 'choices'])));
+        self::assertSame(['language' => 'en', 'translate_to' => null, 'width' => 92], array_diff_key($decision['brief'], array_flip(['lines', 'markdown', 'blocks', 'human', 'render', 'choices'])));
         // Every approval blocks all work and offers the same choices with the same effects: the full card states them.
         self::assertSame(self::rows(<<<'TEXT'
             Decision: Approve Contract DEMO-1 revision 1?
@@ -974,13 +974,13 @@ final class WorkflowDecisionBriefTest extends TestCase
         $german = $this->enter('DEMO-1')['human_decision'];
         self::assertSame(['de', 'de'], [$german['card']['language'], $german['card']['requested_language']], 'the German catalog serves de-DE');
         self::assertCount(3, $german['card']['unknown'], 'so the card states no translation gap');
-        self::assertSame(['language' => 'de', 'translate_to' => null, 'width' => 92], array_diff_key($german['brief'], array_flip(['lines', 'markdown', 'blocks', 'render', 'choices'])));
+        self::assertSame(['language' => 'de', 'translate_to' => null, 'width' => 92], array_diff_key($german['brief'], array_flip(['lines', 'markdown', 'blocks', 'human', 'render', 'choices'])));
         self::assertSame('Entscheidung: Contract DEMO-1 Revision 1 freigeben?', $german['brief']['lines'][0]);
 
         $this->sessionLanguage('fr-FR');
         $french = $this->enter('DEMO-1')['human_decision'];
         self::assertSame(['en', 'fr-fr'], [$french['card']['language'], $french['card']['requested_language']]);
-        self::assertSame(['language' => 'en', 'translate_to' => 'fr-fr', 'width' => 92], array_diff_key($french['brief'], array_flip(['lines', 'markdown', 'blocks', 'render', 'choices'])));
+        self::assertSame(['language' => 'en', 'translate_to' => 'fr-fr', 'width' => 92], array_diff_key($french['brief'], array_flip(['lines', 'markdown', 'blocks', 'human', 'render', 'choices'])));
         self::assertStringContainsString('fr-fr was requested', $french['card']['unknown'][3]);
         // translate_to carries the gap, so the lines are those of the English brief.
         $this->sessionLanguage('en');

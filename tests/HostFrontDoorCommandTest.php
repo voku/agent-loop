@@ -218,7 +218,8 @@ final class HostFrontDoorCommandTest extends TestCase
         $short = $this->runBinary(['enter', 'TEXT-1']);
         self::assertSame(2, $short['exit'], $short['stderr']);
         $approve = 'agent-loop workflow approve TEXT-1 --revision 1 --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, 'TEXT-1');
-        self::assertStringStartsWith("agent-loop enter TEXT-1\nRun: task:TEXT-1:planned\nState: incomplete\n\nDecision: Approve Contract TEXT-1 revision 1?\nGoal: " . $goal . "\n\nMay change: src/Foo.php\n", $short['stdout']);
+        self::assertStringStartsWith("agent-loop enter TEXT-1\nRun: task:TEXT-1:planned\nState: incomplete\n\nDecision: Approve Contract TEXT-1 revision 1?\n\nAbout this change: not written for the current state yet.", $short['stdout']);
+        self::assertStringContainsString("\n\nGoal: " . $goal . "\nMay change: src/Foo.php\n", $short['stdout']);
         $shortAuthority = strpos($short['stdout'], "What approval authorizes: work only within the Contract scope. It does not approve the\n  implementation, validation results, or Learning.");
         $shortNext = strpos($short['stdout'], "\nFull card: agent-loop enter TEXT-1 --details\n\nCommands:\n  Approve: " . $approve . "\n");
         self::assertNotFalse($shortAuthority, $short['stdout']);
