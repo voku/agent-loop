@@ -10,6 +10,8 @@ use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\Edit\EditCommand;
 use voku\AgentLoop\Edit\Verify\VerificationBundle;
+use voku\AgentLoop\Tests\Support\CachedAgentMapBuilder;
+use voku\AgentMap\Index\IndexWriter;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -118,6 +120,120 @@ final class EditVerifyCommandTest extends TestCase
         self::assertSame('failed', $result['status']);
         self::assertSame(0, $result['knowledge_probes']['failed']);
         self::assertGreaterThan(0, $result['knowledge_probes']['missing']);
+    }
+
+    public function testTheTargetOfARealEditIsResolvedInThePostEditMap(): void
+    {
+        $this->runEdit('--runner=mechanical', '--replace-old=!$active', '--replace-new=$active === false');
+        $source = (string) file_get_contents($this->root . '/src/UserService.php');
+        self::assertStringContainsString('if ($active === false) {', $source);
+
+        $gates = $this->resultAfterVerify()['gates'];
+        self::assertSame('passed', $gates['post_edit_map_fresh']);
+        self::assertSame('passed', $gates['target_resolvable']);
+
+        file_put_contents($this->root . '/src/UserService.php', str_replace('function save(', 'function store(', $source));
+        self::assertSame('failed', $this->resultAfterVerify()['gates']['target_resolvable'], 'A target that is gone still fails.');
+    }
+
+    public function testATargetWithoutANamespaceIsNotTheClassOfThisNameInANamespace(): void
+    {
+        $file = $this->root . '/src/UserService.php';
+        file_put_contents($file, str_replace("namespace Demo;\n", '', (string) file_get_contents($file)));
+        ob_start();
+        $exit = (new EditCommand($this->root))->run(['UserService::save', '--task=EDIT-VERIFY', '--map-paths=src', '--dry-run', '--', 'Reject inactive users.']);
+        ob_end_clean();
+        self::assertSame(0, $exit);
+        self::assertSame('passed', $this->resultAfterVerify()['gates']['target_resolvable']);
+
+        file_put_contents($file, str_replace('final class', "namespace Demo;\n\nfinal class", (string) file_get_contents($file)));
+        self::assertSame('failed', $this->resultAfterVerify()['gates']['target_resolvable']);
+    }
+
+    /** The second UserService is a conflict in every map that holds both. */
+    public function testAnEditAndItsVerificationKeepTheScopeOfAStaleMap(): void
+    {
+        mkdir($this->root . '/src/legacy');
+        copy($this->root . '/src/UserService.php', $this->root . '/src/legacy/UserService.php');
+        $this->runEdit('--map-exclude=~^src/legacy/~', '--dry-run');
+        file_put_contents($this->root . '/src/UserController.php', "\n// one more line\n", FILE_APPEND);
+
+        $request = $this->requestOfAnEditWithoutMapOptions();
+
+        self::assertSame(['src'], $request['map_paths']);
+        self::assertSame(['~^src/legacy/~'], $request['map_excludes']);
+        self::assertSame('passed', $this->resultAfterVerify()['gates']['target_resolvable']);
+    }
+
+    /** `quick` builds such a map in a project without one. */
+    public function testTheVerificationKeepsTheScopeOfAMapOfTaskFiles(): void
+    {
+        mkdir($this->root . '/src/legacy');
+        copy($this->root . '/src/UserService.php', $this->root . '/src/legacy/UserService.php');
+        (new IndexWriter())->write(
+            CachedAgentMapBuilder::build($this->root, ['src/UserService.php']),
+            $this->root . '/.agent-loop/map/php-symbols.json',
+        );
+
+        $request = $this->requestOfAnEditWithoutMapOptions();
+
+        self::assertSame(['src/UserService.php'], $request['map_paths']);
+        self::assertSame([], $request['map_excludes']);
+        $gates = $this->resultAfterVerify()['gates'];
+        self::assertSame('passed', $gates['post_edit_map_fresh']);
+        self::assertSame('passed', $gates['target_resolvable']);
+    }
+
+    /** Such as another worktree: the project does not hold the edited files, so its state proves nothing about them. */
+    public function testAnEditInAnotherDirectoryIsNotVerifiedAgainstTheProject(): void
+    {
+        mkdir($this->root . '/copy/src', 0o775, true);
+        copy($this->root . '/src/UserService.php', $this->root . '/copy/src/UserService.php');
+        $this->runEdit('--map-root=copy', '--runner=mechanical', '--replace-old=!$active', '--replace-new=$active === false');
+        self::assertStringContainsString('$active === false', (string) file_get_contents($this->root . '/copy/src/UserService.php'));
+        self::assertStringNotContainsString('$active === false', (string) file_get_contents($this->root . '/src/UserService.php'));
+
+        self::assertStringContainsString('The edit changed files in ' . $this->root . '/copy, but this check reads ' . $this->root . '.', $this->verify());
+        $gates = $this->verificationResult()['gates'];
+        self::assertSame('not_run', $gates['post_edit_map_fresh']);
+        self::assertSame('not_run', $gates['target_resolvable']);
+    }
+
+    /** Closing a task reads the verdict of its bundle, without asking which edit it is about. */
+    public function testAnEditRemovesTheVerdictOfTheEditBeforeIt(): void
+    {
+        $this->runEdit('--runner=mechanical', '--replace-old=!$active', '--replace-new=$active === false');
+        $this->verify();
+        self::assertFileExists($this->bundle . '/verification-result.json');
+
+        $this->runEdit('--runner=mechanical', '--replace-old=$active === false', '--replace-new=!$active');
+        self::assertFileDoesNotExist($this->bundle . '/verification-result.json');
+    }
+
+    /** Its plan is the one of the first edit again once that edit was taken back, so the records of both would fit together. */
+    public function testAnEditWhoseRunnerFailsLeavesNoRecordOfTheEditBeforeIt(): void
+    {
+        $source = (string) file_get_contents($this->root . '/src/UserService.php');
+        $this->runEdit('--runner=mechanical', '--replace-old=!$active', '--replace-new=$active === false');
+        file_put_contents($this->root . '/src/UserService.php', $source);
+
+        ob_start();
+        $exit = (new EditCommand($this->root))->run(['Demo\\UserService::save', '--task=EDIT-VERIFY', '--map-paths=src', '--runner=mechanical', '--replace-old=!$typo', '--replace-new=$active === false', '--', 'Compare with false.']);
+        ob_end_clean();
+
+        self::assertSame(1, $exit);
+        self::assertSame(2, $this->verifyExitCode());
+        self::assertFileDoesNotExist($this->bundle . '/verification-result.json');
+    }
+
+    public function testARunnerThatChangesNoFileIsNotVerified(): void
+    {
+        exec('git init -q ' . escapeshellarg($this->root));
+        $this->runEdit('--runner=command', '--runner-command=true');
+
+        $gates = $this->resultAfterVerify()['gates'];
+        self::assertSame('passed', $gates['runner_exit']);
+        self::assertSame('not_run', $gates['php_lint_changed_files']);
     }
 
     public function testDeclaredCommandsAreNotExecutedWithoutOptInAndDoNotCountAsPassed(): void
@@ -233,14 +349,14 @@ final class EditVerifyCommandTest extends TestCase
         self::assertSame($before, (string) file_get_contents($shared), 'grading must not mutate state the next task reads');
     }
 
-    private function runEdit(): void
+    private function runEdit(string ...$runner): void
     {
         ob_start();
         $exit = (new EditCommand($this->root))->run([
             'Demo\\UserService::save',
             '--task=EDIT-VERIFY',
             '--map-paths=src',
-            '--dry-run',
+            ...($runner === [] ? ['--dry-run'] : array_values($runner)),
             '--',
             'Reject inactive users before persistence.',
         ]);
@@ -248,6 +364,29 @@ final class EditVerifyCommandTest extends TestCase
 
         self::assertSame(0, $exit);
         self::assertFileExists($this->bundle . '/agent-result.json');
+    }
+
+    /** @return array<string, mixed> */
+    private function requestOfAnEditWithoutMapOptions(): array
+    {
+        ob_start();
+        $exit = (new EditCommand($this->root))->run([
+            'Demo\\UserService::save',
+            '--task=EDIT-VERIFY',
+            '--runner=mechanical',
+            '--replace-old=!$active',
+            '--replace-new=$active === false',
+            '--',
+            'Compare with false.',
+        ]);
+        ob_end_clean();
+
+        self::assertSame(0, $exit);
+        $request = json_decode((string) file_get_contents($this->bundle . '/request.json'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($request);
+
+        /** @var array<string, mixed> $request */
+        return $request;
     }
 
     /** @param callable(string): list<string> $answerFor */
