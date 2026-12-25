@@ -287,15 +287,20 @@ final class QuickTaskContextTest extends TestCase
         }
     }
 
-    public function testADamagedLearningFolderKeepsTheRuleVisible(): void
+    public function testDamagedLearningOrRecallRecordsAreUnknownAndNotAbsent(): void
     {
         $this->writeRule('proposal.2026-08-01.001', self::RULE);
         $this->commit();
         $this->quick('SHOP-1', self::NAMED);
         $this->write('.agent-loop/learning/proposals/applied/proposal.2026-08-01.001.json', '{');
 
-        $lines = (new QuickTaskContext($this->root))->build((new TaskContractStore($this->root))->load('SHOP-1'), [], [], 40, 4000)['lines'];
-        self::assertContains('  - text unknown (proposal.2026-08-01.001)', $lines);
+        $contract = (new TaskContractStore($this->root))->load('SHOP-1');
+        self::assertContains('  - text unknown (proposal.2026-08-01.001)', (new QuickTaskContext($this->root))->build($contract, [], [], 40, 4000)['lines']);
+
+        $this->write('.agent-loop/recall/SHOP-1/meta.json', '{');
+        $lines = (new QuickTaskContext($this->root))->build($contract, [], [], 40, 4000)['lines'];
+        self::assertContains('Project rules for these files: unknown, the Recall report cannot be read', $lines);
+        self::assertCount(1, preg_grep('/^Learning notes: unknown\. ./', $lines) ?: [], implode("\n", $lines));
     }
 
     public function testCallersAndTestCallsComeFromTheMapAndAreCapped(): void
@@ -354,6 +359,11 @@ final class QuickTaskContextTest extends TestCase
         [, $context] = $this->context($this->quick('SHOP-2', self::NAMED, ['--max-lines=12', '--max-bytes=512']));
         self::assertContains('Omitted: 3 learning notes. Full text: .agent-loop/recall/SHOP-2/system.md', $context);
         self::assertStringContainsString('Check the key.', (string) file_get_contents($this->root . '/.agent-loop/recall/SHOP-2/system.md'));
+
+        $details = fn (string $taskId, string $lines): array => json_decode($this->quick($taskId, self::NAMED, ['--details', '--format=json', '--max-lines=' . $lines, '--max-bytes=9000']), true, 512, JSON_THROW_ON_ERROR)['context'];
+        $small = $details('SHOP-3', '30');
+        $large = $details('SHOP-4', '200');
+        self::assertLessThan(count($large['lines']), count($small['lines']), 'The limits also apply to the complete context.');
     }
 
     /** @param list<string> $validation */
