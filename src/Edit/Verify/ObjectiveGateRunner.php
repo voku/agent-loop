@@ -113,7 +113,11 @@ final readonly class ObjectiveGateRunner
             return ['status' => 'failed', 'detail' => 'PHP lint failed for: ' . implode(', ', $failures) . '.'];
         }
 
-        return ['status' => 'passed', 'detail' => $linted === 0 ? 'No changed PHP files to lint.' : $linted . ' changed PHP file(s) linted.'];
+        if ($linted === 0) {
+            return ['status' => 'not_run', 'detail' => 'The runner left no uncommitted change of a PHP file, so nothing was linted.'];
+        }
+
+        return ['status' => 'passed', 'detail' => $linted . ' changed PHP file(s) linted.'];
     }
 
     /**

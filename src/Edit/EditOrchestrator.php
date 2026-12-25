@@ -36,10 +36,12 @@ final readonly class EditOrchestrator
         $promptPath = $request->outputDirectory . '/prompt.md';
         $executionPath = $request->outputDirectory . '/execution.json';
 
-        // Closing a task reads this verdict, and an earlier one is not about this edit.
-        $verdictPath = $request->outputDirectory . '/' . EditVerifyCommand::FILE_NAME;
-        if (is_file($verdictPath) && !unlink($verdictPath)) {
-            throw new RuntimeException('Unable to remove the verdict of an earlier edit: ' . $verdictPath);
+        // The records and the verdict of an earlier edit are not about this one, also when its runner fails.
+        foreach (['execution.json', AgentResultWriter::FILE_NAME, EditVerifyCommand::FILE_NAME] as $file) {
+            $earlier = $request->outputDirectory . '/' . $file;
+            if (is_file($earlier) && !unlink($earlier)) {
+                throw new RuntimeException('Unable to remove a record of an earlier edit: ' . $earlier);
+            }
         }
 
         // `edit verify` refreshes the map within this scope, so it has to be the one of the map that this edit uses,

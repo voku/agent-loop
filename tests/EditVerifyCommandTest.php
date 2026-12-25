@@ -210,6 +210,32 @@ final class EditVerifyCommandTest extends TestCase
         self::assertFileDoesNotExist($this->bundle . '/verification-result.json');
     }
 
+    /** Its plan is the one of the first edit again once that edit was taken back, so the records of both would fit together. */
+    public function testAnEditWhoseRunnerFailsLeavesNoRecordOfTheEditBeforeIt(): void
+    {
+        $source = (string) file_get_contents($this->root . '/src/UserService.php');
+        $this->runEdit('--runner=mechanical', '--replace-old=!$active', '--replace-new=$active === false');
+        file_put_contents($this->root . '/src/UserService.php', $source);
+
+        ob_start();
+        $exit = (new EditCommand($this->root))->run(['Demo\\UserService::save', '--task=EDIT-VERIFY', '--map-paths=src', '--runner=mechanical', '--replace-old=!$typo', '--replace-new=$active === false', '--', 'Compare with false.']);
+        ob_end_clean();
+
+        self::assertSame(1, $exit);
+        self::assertSame(2, $this->verifyExitCode());
+        self::assertFileDoesNotExist($this->bundle . '/verification-result.json');
+    }
+
+    public function testARunnerThatChangesNoFileIsNotVerified(): void
+    {
+        exec('git init -q ' . escapeshellarg($this->root));
+        $this->runEdit('--runner=command', '--runner-command=true');
+
+        $gates = $this->resultAfterVerify()['gates'];
+        self::assertSame('passed', $gates['runner_exit']);
+        self::assertSame('not_run', $gates['php_lint_changed_files']);
+    }
+
     public function testDeclaredCommandsAreNotExecutedWithoutOptInAndDoNotCountAsPassed(): void
     {
         $this->runEdit();
