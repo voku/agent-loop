@@ -68,6 +68,13 @@ jobs:
           ini-values: phar.readonly=0
           coverage: none
           tools: none
+      # Composer's downloads, saved by ci.yml. Release tags and dispatches never use this cache, like the runtime below.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
       - name: Production install
         run: composer install --no-dev --classmap-authoritative --no-progress --no-interaction
       - name: Build
@@ -248,6 +255,12 @@ jobs:
           php-version: '8.4'
           coverage: none
           tools: none
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
       - name: Install agent-loop (no dev) and the analysed project
         run: |
           set -euo pipefail
@@ -296,6 +309,12 @@ jobs:
         with:
           name: runtime-linux-x86_64
           path: ${{ runner.temp }}/runtime
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
       - name: Write THIRD_PARTY_NOTICES.md
         run: |
           set -euo pipefail

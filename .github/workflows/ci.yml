@@ -34,6 +34,12 @@ jobs:
           node-version: '26'
           package-manager-cache: false
       - run: npm ci --ignore-scripts
+      # GitHub refuses many downloads of the same package (HTTP 429). Composer takes what is in this cache from there.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
       - run: composer install --no-interaction --prefer-dist
       - run: composer ci
         env:
@@ -58,6 +64,11 @@ jobs:
           php-version: '8.3'
           coverage: none
           tools: composer:v2
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
       - run: composer install --no-interaction --prefer-dist --no-progress
       - name: Prove existing #926 source-linked rule is readable before any edit
         shell: bash
@@ -130,6 +141,11 @@ jobs:
           coverage: none
           extensions: pdo_sqlite, sqlite3
           tools: composer:v2
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
       - run: composer install --no-interaction --prefer-dist
       - name: Lint execution-contract dogfood
         run: php -l tools/execution-contract-dogfood.php
@@ -215,6 +231,12 @@ jobs:
           coverage: none
           extensions: pdo_sqlite, sqlite3
           tools: composer:v2
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.self-shape-scope.outputs.applicable == 'true'
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
       - run: composer install --no-interaction --prefer-dist
         if: steps.self-shape-scope.outputs.applicable == 'true'
       - name: Lint self-shape tools
@@ -263,6 +285,11 @@ jobs:
           coverage: none
           extensions: pdo_sqlite, sqlite3
           tools: composer:v2
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
       - run: composer install --no-interaction --prefer-dist
       - name: Lint dogfood runner
         run: |
