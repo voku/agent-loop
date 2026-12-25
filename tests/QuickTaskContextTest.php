@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use Closure;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\AgentGuidance\InteractionPreferenceStore;
+use voku\AgentLoop\AgentLoopVerifier;
+use voku\AgentLoop\Dispatcher;
+use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
@@ -14,12 +19,16 @@ use voku\AgentLoop\Workflow\QuickTaskContext;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowContextCommand;
+use voku\AgentLoop\Workflow\WorkflowHandoffCommand;
 use voku\AgentLoop\Workflow\WorkflowStatusCommand;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\Index\RelationEntry;
+use voku\AgentRecallCompiler\CompileRequest;
+use voku\AgentRecallCompiler\CompileResult;
+use voku\AgentRecallCompiler\RecallCompiler;
 
 /** `quick` prints what an agent needs to start one fix: location, rule text, tests, and what is unknown. */
 final class QuickTaskContextTest extends TestCase
@@ -389,6 +398,171 @@ final class QuickTaskContextTest extends TestCase
         self::assertLessThan(count($large['lines']), count($small['lines']), 'The limits also apply to the complete context.');
     }
 
+    /** A rule in MEMORY.md records the hash of the whole file, so each later edit of MEMORY.md makes that proof out of date. */
+    public function testAnOutOfDateProofOfALearnedRuleOnlyWarnsAndTheTaskCanFinish(): void
+    {
+        $this->writeLearningWithAnOutOfDateProof();
+        $warning = 'Learning was not read, so this task runs without learned notes and rules: MEMORY.md changed after learned rules were applied. '
+            . 'If that change is right, run: vendor/bin/agent-loop learn proposal-reanchor --auto';
+
+        [$text, $context] = $this->context($this->quick('SHOP-1', self::NAMED));
+        self::assertSame(['[WARN] ' . $warning], array_values(preg_grep('/^\[WARN\] Learning/', explode("\n", $text)) ?: []), $text);
+        self::assertStringContainsString("\nMutation: ready\n", $text);
+        self::assertContains('Project rules for these files: unknown, learning was not read. General rules: MEMORY.md', $context, $text);
+        self::assertContains('Learning notes: unknown. Learning was not read for this task.', $context, $text);
+        self::assertStringNotContainsString('Check the key.', $text);
+
+        self::assertContains('  unknown, learning was not read for this task', (new WorkflowContextCommand($this->root))->build('SHOP-1', 200, 16000)['lines']);
+        // What Recall keeps about its inputs says the same, in the briefing and in the facts behind it.
+        foreach (['system.md', 'system.reviewer.md', 'facts.json'] as $artifact) {
+            $record = (string) file_get_contents($this->root . '/.agent-loop/recall/SHOP-1/' . $artifact);
+            self::assertStringContainsString('Learning was not read for this task', $record, $artifact);
+            self::assertStringNotContainsString('Check the key.', $record, $artifact);
+        }
+
+        $json = json_decode($this->quick('SHOP-2', self::NAMED, ['--format=json']), true, 512, JSON_THROW_ON_ERROR);
+        self::assertContains(['code' => 'quick.learning_not_read', 'owner' => 'agent-learning', 'message' => $warning], $json['warnings']);
+
+        [$exit, $output] = $this->verify(['--task-id=SHOP-1']);
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString("\n[WARN] learning root: " . $warning . "\n", $output);
+        [$exit, $output] = $this->verify([]);
+        self::assertSame(1, $exit, 'Only the task that said so goes on.');
+        self::assertStringContainsString("\n[FAIL] learning root: ", $output);
+
+        $source = (string) file_get_contents($this->root . '/src/Cart.php');
+        $this->write('src/Cart.php', str_replace('unset($this->items[$item]);', 'unset($this->items[$item], $this->prices[$item]);', $source));
+        [$exit, $output] = $this->frontDoor('finish', ['SHOP-1', '--format=json']);
+        self::assertSame(0, $exit, $output);
+        self::assertTrue(json_decode($output, true, 512, JSON_THROW_ON_ERROR)['complete'], $output);
+    }
+
+    public function testTheCommandInTheWarningRepairsTheProof(): void
+    {
+        $this->writeLearningWithAnOutOfDateProof();
+        $command = strstr($this->quick('SHOP-1', self::NAMED), 'run: vendor/bin/agent-loop learn ');
+        self::assertIsString($command);
+
+        $current = (string) getcwd();
+        chdir($this->root);
+        ob_start();
+        try {
+            $exit = (new Dispatcher($this->root))->run(array_slice(explode(' ', strtok($command, "\n") ?: ''), 1));
+        } finally {
+            $output = (string) ob_get_clean();
+            chdir($current);
+        }
+        self::assertSame(0, $exit, $output);
+
+        [$text, $context] = $this->context($this->quick('SHOP-2', self::NAMED));
+        self::assertStringNotContainsString('Learning was not read', $text);
+        self::assertContains('  - ' . self::RULE . ' (proposal.2026-12-20.001)', $context, $text);
+        self::assertStringContainsString('Check the key.', $text);
+    }
+
+    /** @param Closure(self): void $damage */
+    #[DataProvider('otherLearningErrors')]
+    public function testAnotherLearningErrorStillStopsQuick(Closure $damage, string $reason): void
+    {
+        $this->writeLearningWithAnOutOfDateProof();
+        $damage($this);
+        $this->commit();
+
+        [$exit, $output] = $this->frontDoor('quick', ['SHOP-1', self::NAMED, '--file=src/Cart.php', '--format=json']);
+        self::assertSame(1, $exit, $output);
+        $message = json_decode($output, true, 512, JSON_THROW_ON_ERROR)['error']['message'];
+        self::assertStringContainsString($reason, $message);
+        self::assertStringContainsString('Task SHOP-1 has an approved Contract.', $message);
+    }
+
+    /** @return iterable<string, array{Closure(self): void, string}> the reason is what quick prints */
+    public static function otherLearningErrors(): iterable
+    {
+        yield 'broken JSON' => [static fn (self $test) => $test->write('.agent-loop/learning/proposals/applied/proposal.2026-12-21.001.json', '{'), 'proposal.2026-12-21.001.json'];
+        yield 'the rule text is gone' => [static fn (self $test) => $test->write('MEMORY.md', "# Project memory\n"), 'added guidance wording is not present in target: MEMORY.md'];
+        yield 'an invalid rule' => [static function (self $test): void {
+            $test->write('.agent-loop/learning/proposals/approved/proposal.2026-12-21.001.json', (string) file_get_contents($test->root . '/.agent-loop/learning/proposals/applied/proposal.2026-12-20.001.json'));
+        }, 'must be stored under proposals/applied'];
+        yield 'the same rule twice' => [static function (self $test): void {
+            $test->write('.agent-loop/learning/proposals/applied/copy.json', (string) file_get_contents($test->root . '/.agent-loop/learning/proposals/applied/proposal.2026-12-20.001.json'));
+        }, 'duplicate proposal ID'];
+        yield 'a broken note' => [static fn (self $test) => $test->write('.agent-loop/learning/notes/active/learning-note.2026-09-17.000009.json', '{'), 'invalid LearningNote JSON'];
+    }
+
+    public function testALargerTaskStillStopsAtAnOutOfDateProof(): void
+    {
+        $this->writeLearningWithAnOutOfDateProof();
+        $contracts = new TaskContractStore($this->root);
+        $contract = $contracts->create('SHOP-1', self::NAMED, ['src/Cart.php'], [], ['php -l src/Cart.php'], 'tester', baseCommit: GitWorkTree::headCommit($this->root));
+        $contracts->approve('SHOP-1', 'reviewer', $contract->revision);
+
+        [$exit, $output] = $this->frontDoor('enter', ['SHOP-1', '--format=json']);
+        $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertNotSame(0, $exit, $output);
+        self::assertSame('enter.preparation_failed', $payload['blockers'][0]['code']);
+        self::assertStringContainsString('target_content_hash does not match target file: MEMORY.md', $payload['blockers'][0]['message']);
+        self::assertFalse($payload['mutation_ready']);
+
+        $refusal = null;
+        $handoff = new WorkflowHandoffCommand($this->root, static function (CompileRequest $request) use (&$refusal): CompileResult {
+            try {
+                return (new RecallCompiler())->compile($request);
+            } catch (RuntimeException $exception) {
+                $refusal = $exception->getMessage();
+
+                throw $exception;
+            }
+        });
+        ob_start();
+        $exit = $handoff->run(['SHOP-1', '--context', 'Go on with the cart.']);
+        ob_end_clean();
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('target_content_hash does not match target file: MEMORY.md', (string) $refusal);
+
+        [$exit, $output] = $this->verify(['--task-id=SHOP-1']);
+        self::assertSame(1, $exit, $output);
+        self::assertStringContainsString("\n[FAIL] learning root: ", $output);
+    }
+
+    /** `quick` names `enter` after a failure, so `enter` goes on with the same task in the same way. */
+    public function testEnterOfAQuickTaskWarnsToo(): void
+    {
+        $this->writeLearningWithAnOutOfDateProof();
+        $this->write('.agent-loop/learning/notes/active/broken.json', '{');
+        self::assertSame(1, $this->frontDoor('quick', ['SHOP-1', self::NAMED, '--file=src/Cart.php', '--format=json'])[0]);
+        unlink($this->root . '/.agent-loop/learning/notes/active/broken.json');
+
+        [$exit, $output] = $this->frontDoor('enter', ['SHOP-1', '--format=json']);
+        self::assertSame(0, $exit, $output);
+        $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertContains('enter.learning_not_read', array_column($payload['warnings'], 'code'));
+        self::assertSame(['unavailable', 'Learning was not read for this task.'], [$payload['learning_precedents']['status'], $payload['learning_precedents']['message']]);
+    }
+
+    /**
+     * @param list<string> $args
+     * @return array{int, string}
+     */
+    private function verify(array $args): array
+    {
+        ob_start();
+        $exit = (new AgentLoopVerifier($this->root))->run($args);
+
+        return [$exit, (string) ob_get_clean()];
+    }
+
+    /** One rule in MEMORY.md and one note for the cart; then MEMORY.md gets a line, and its rule keeps its text. */
+    private function writeLearningWithAnOutOfDateProof(): void
+    {
+        $this->writeRule('proposal.2026-12-20.001', self::RULE, inMemory: true);
+        $this->writeFinding('finding.2026-09-16.5c4992');
+        $this->writeFinding('finding.2026-08-01.001');
+        $this->writeFinding('finding.2026-08-01.002');
+        $this->writeNote('learning-note.2026-09-17.000001', 'Case 1', 'Check the key.');
+        $this->write('MEMORY.md', file_get_contents($this->root . '/MEMORY.md') . "- Prices are integers.\n");
+        $this->commit();
+    }
+
     /** @param list<string> $validation */
     private function contract(string $goal, array $validation): TaskContract
     {
@@ -406,15 +580,26 @@ final class QuickTaskContextTest extends TestCase
     /** @param list<string> $extra */
     private function quick(string $taskId, string $goal, array $extra = [], string $file = 'src/Cart.php,tests/CartTest.php'): string
     {
-        ob_start();
-        try {
-            $exit = (new HostFrontDoorApplication($this->root))->run('quick', [$taskId, $goal, '--file=' . $file, ...$extra]);
-        } finally {
-            $output = (string) ob_get_clean();
-        }
+        [$exit, $output] = $this->frontDoor('quick', [$taskId, $goal, '--file=' . $file, ...$extra]);
         self::assertSame(0, $exit, $output);
 
         return $output;
+    }
+
+    /**
+     * @param list<string> $args
+     * @return array{int, string}
+     */
+    private function frontDoor(string $command, array $args): array
+    {
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorApplication($this->root))->run($command, $args);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+
+        return [$exit, $output];
     }
 
     /** @return array{string, list<string>} the whole output, and the lines of its context */

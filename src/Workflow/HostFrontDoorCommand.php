@@ -465,6 +465,13 @@ final readonly class HostFrontDoorCommand
                 'message' => $preparationResult->unindexedScopeWarning,
             ];
         }
+        if ($preparationResult?->learningWarning !== null) {
+            $warnings[] = [
+                'code' => 'enter.learning_not_read',
+                'owner' => 'agent-learning',
+                'message' => $preparationResult->learningWarning,
+            ];
+        }
         array_push($warnings, ...$this->hostSetupDriftWarnings('enter'));
 
         $hookResults = [];
@@ -2608,6 +2615,13 @@ final readonly class HostFrontDoorCommand
                 'code' => 'quick.scope_not_indexed',
                 'owner' => 'agent-map',
                 'message' => $preparationResult->unindexedScopeWarning,
+            ];
+        }
+        if ($preparationResult->learningWarning !== null) {
+            $warnings[] = [
+                'code' => 'quick.learning_not_read',
+                'owner' => 'agent-learning',
+                'message' => $preparationResult->learningWarning,
             ];
         }
         // quick approves its own Contract, so a gap against the project's declared validation guidance is

@@ -30,6 +30,8 @@ final readonly class WorkflowRunPreparationResult
         public string $transition,
         /** Existing PHP scope outside the recorded map scope, which preparation does not index (#1867). */
         public ?string $unindexedScopeWarning = null,
+        /** Why Recall was compiled without learning, for a quick task only. */
+        public ?string $learningWarning = null,
     ) {
     }
 }

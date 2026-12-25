@@ -19,6 +19,7 @@ use voku\AgentMap\Search\QueryPlanner;
 use voku\AgentRecallCompiler\ExclusionReason;
 use voku\AgentRecallCompiler\Output\CompiledContextExplanationReader;
 use voku\AgentRecallCompiler\Output\CompiledRecallOutputPaths;
+use voku\AgentRecallCompiler\Output\CompiledRecallOutputReader;
 
 /**
  * What an agent needs to start one `quick` fix: where the method is that the goal names, the text of the
@@ -225,11 +226,16 @@ final readonly class QuickTaskContext
         $layout = new ProjectLayout($this->rootPath);
         try {
             $explanation = (new CompiledContextExplanationReader())->readForTask($layout->recallRoot(), $taskId);
+            $output = (new CompiledRecallOutputReader())->readForTask($layout->recallRoot(), $taskId);
         } catch (Throwable) {
-            $explanation = null;
+            $explanation = $output = null;
         }
         if ($explanation === null) {
             return ['Project rules for these files: unknown, the Recall report cannot be read', []];
+        }
+        $generalRules = is_file($this->rootPath . '/MEMORY.md') ? '. General rules: MEMORY.md' : '';
+        if ($output !== null && StaleLearningProof::leftLearningOutOf($output)) {
+            return ['Project rules for these files: unknown, learning was not read' . $generalRules, []];
         }
         $ids = [];
         foreach ($explanation->guidance as $guidance) {
@@ -239,7 +245,7 @@ final readonly class QuickTaskContext
             }
         }
         if ($ids === []) {
-            return ['Project rules for these files: none recorded' . (is_file($this->rootPath . '/MEMORY.md') ? '. General rules: MEMORY.md' : ''), []];
+            return ['Project rules for these files: none recorded' . $generalRules, []];
         }
 
         $catalog = null;

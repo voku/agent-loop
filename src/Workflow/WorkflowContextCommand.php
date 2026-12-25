@@ -694,6 +694,9 @@ final readonly class WorkflowContextCommand
         }
 
         $budget->section('Selected guidance');
+        if (StaleLearningProof::leftLearningOutOf($output)) {
+            $budget->add('guidance', '  unknown, learning was not read for this task');
+        }
         foreach ([...$output->selectedGuidance(), ...$output->selectedConstraints()] as $id) {
             // The owner drops empty ids; a whitespace-only one would still
             // reach the context as a blank guidance line.
