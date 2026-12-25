@@ -159,7 +159,7 @@ JSON;
         self::assertFileExists($this->root . '/.codex/skills/agent-recall-consumer/operating-prompts.json');
 
         $recallSkill = (string) file_get_contents($recallSkillPath);
-        self::assertStringContainsString('<cwd>/.agent-loop/learning', $recallSkill);
+        self::assertStringContainsString('<project>/.agent-loop/learning', $recallSkill);
         self::assertStringContainsString('<cwd>/.agent-loop/recall/<task-id>', $recallSkill);
         self::assertStringNotContainsString('infra/doc/agent-learning', $recallSkill);
         self::assertStringNotContainsString('.agent-recall-output', $recallSkill);

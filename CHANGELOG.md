@@ -5,6 +5,7 @@
 - `agent-loop finish` names the reasons below a `Blind-spot audit:` that is not `ok`, at most five. It printed only the status, so agents searched the full report for them. After `agent-loop quick` it says that the Run plans no review stage. The status, the exit code, the acknowledgement and its digest are as before. In the JSON answer only `review_presentation.summary.lines` changes, by these rows.
 - `agent-loop quick --help` and the `agent-loop-task-start` skill say what "no change to a public interface" means: names, parameters and types stay, even if their change is requested. A requested correction of behavior is allowed if it keeps security, compatibility requirements and all unrelated results, exceptions and side effects.
 - The managed `AGENTS.md` block says to read `quick --help` before the code "or any skill". Projects get it with their next `setup install-assets`.
+- Require `voku/agent-recall-compiler` `^0.31.5`. `agent-loop recall compile` and `recall log-outcome` refuse an option that they do not know and name it; the version before ignored it. The `agent-recall-consumer` skill names the learning root that `paths.learning_root` in `.agent-loop/init.json` sets, not only `.agent-loop/learning`.
 
 ### Fixed
 
