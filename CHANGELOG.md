@@ -1,8 +1,10 @@
 ## [Unreleased]
 
+## [0.23.5] - 2026-12-25
+
 ### Fixed
 
-- A skill or role of the project itself was recorded in the asset manifest (`.agent-loop-manifest.json`) with its full local path. A committed manifest named one developer's directory, and installing in another checkout changed it. The path is now relative to the manifest. The next `setup install-assets` rewrites an old entry. A manifest outside the project keeps full paths.
+- A skill or role of the project itself was recorded in the asset manifest (`.agent-loop-manifest.json`) with its full local path. A committed manifest named one developer's directory, and installing in another checkout changed it. The path is now relative to the manifest. The next `setup install-assets` rewrites an old entry. A manifest outside the project keeps full paths. 0.23.4 and older report such a skill as missing until their `install-assets` writes the full path back, so commit `composer.lock` together with the new manifest.
 
 ## [0.23.4] - 2026-12-24
 
