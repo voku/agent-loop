@@ -2,7 +2,7 @@
 
 ### Fixed
 
-- `agent-loop quick` refuses a `--verify` value with an unquoted `|` inside a word, such as `--filter Nth|Split`, before it creates a Contract. The shell read it as a pipe. The check then never passed, and the task could not be finished without a new Contract that a person approves; or, if the text after the `|` was an existing command such as `sort`, `finish` reported a broken change as validated. The message shows how to quote the pattern; a pipe with spaces works as before (#2064).
+- `agent-loop quick` refuses a `--verify` value with an unquoted `|` inside a word, such as `--filter Nth|Split`, before it creates a Contract. The shell read such a pattern as a pipe. The check then never passed, and the task could not be finished without a new Contract that a person approves; or, if the text after the `|` was an existing command such as `sort`, `finish` reported a broken change as validated. The message shows how to quote the pattern. A pipe that you mean needs spaces now: `a | b` works as before, `a|b` is refused (#2064).
 
 ## [0.24.0] - 2026-12-25
 

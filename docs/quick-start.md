@@ -525,7 +525,8 @@ real checks, or pass `--verify`, for anything stronger.
 `--filter A|B`, and creates no Contract. The shell reads it as a pipe, and only
 the exit code of the last command counts, so the check would never pass, or pass
 although the tests fail. Quote the pattern (`--filter 'A|B'`), or write a pipe
-that you mean with spaces. A command with `$(…)` or backticks is not checked for this.
+that you mean with spaces. Not checked for this are a command with `$(…)` or
+backticks, and the quoted command of a nested shell, such as `sh -c "…"`.
 
 `quick` prints only what the fix needs to start. The `Context:` block holds:
 

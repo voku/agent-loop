@@ -197,8 +197,8 @@ final readonly class ContractValidationGuidance
      * takes the exit code of the last command only, so such a check never passes, or passes although the tests fail.
      *
      * A `|` with a space beside it, `||`, `>|`, and a quoted or escaped `|` are not meant. A command with `$(` or a
-     * backtick is not judged, because quotes start anew inside it. This is no shell parser: `a|b` in a `case` pattern
-     * or a comment is reported too, and spaces around the `|` avoid that.
+     * backtick is not judged, because quotes start anew inside it. This is no shell parser: a `|` that is no pipe, as in
+     * a `case` pattern, a comment or `${…}`, is reported too, and the quoted command of `sh -c "…"` is not looked into.
      */
     public static function hasPipeInsideAWord(string $command): bool
     {

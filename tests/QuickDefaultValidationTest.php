@@ -316,6 +316,7 @@ final class QuickDefaultValidationTest extends TestCase
         yield 'first observed run' => ['php vendor/bin/phpunit --no-coverage --filter Nth|Split'];
         yield 'second observed run' => ['php vendor/bin/phpunit --no-coverage --filter=/nth|split/i'];
         yield 'an existing command after it hides every failure' => ['php vendor/bin/phpunit --filter Split|sort'];
+        yield 'between two anchors' => ['php vendor/bin/phpunit --filter ^testNth$|^testSplit$'];
         yield 'in a group' => ['php vendor/bin/phpunit --filter (Nth|Split)'];
         yield 'after a quoted pattern' => ["php vendor/bin/phpunit --filter 'a|b' --group x|y"];
         yield 'between two quoted words' => ['php vendor/bin/phpunit --filter "Nth"|"Split"'];
