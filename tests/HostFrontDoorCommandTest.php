@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -757,6 +758,53 @@ final class HostFrontDoorCommandTest extends TestCase
 
         $escalated = $this->runBinary(['finish', 'QUICK-ESCALATE-1', '--format=json']);
         self::assertStringNotContainsString('Fast-path', $escalated['stdout'] . $escalated['stderr']);
+    }
+
+    /** Finish refuses the same change every time, so neither command may send the agent back to finish. */
+    #[DataProvider('changesThatTheFastPathRefuses')]
+    public function testARefusedFastPathChangeNamesTheWayOutAsTheNextAction(string $file, int $lines, string $reason): void
+    {
+        mkdir($this->root . '/src', 0o775, true);
+        mkdir($this->root . '/.agent-loop/learning', 0o775, true);
+        file_put_contents($this->root . '/src/QuickTarget.php', "<?php\n");
+        exec('git -C ' . escapeshellarg($this->root) . ' init -q -b main 2>&1');
+        exec('git -C ' . escapeshellarg($this->root) . ' add src 2>&1');
+        exec('git -C ' . escapeshellarg($this->root) . ' -c user.name=Test -c user.email=test@example.com commit -qm base 2>&1');
+        $quick = $this->runBinary(['quick', 'QUICK-OUT-1', 'Grow QuickTarget', '--file=src/QuickTarget.php', '--verify=php -r "exit(0);"']);
+        self::assertSame(0, $quick['exit'], $quick['stderr']);
+        file_put_contents($this->root . '/' . $file, "<?php\n" . str_repeat("// line\n", $lines));
+
+        $wayOut = 'agent-loop workflow plan QUICK-OUT-1 --supersede ';
+        $reason .= ' and run finish again, or escalate to standard contract: ' . $wayOut;
+        foreach (['finish', 'enter'] as $command) {
+            $result = $this->runBinary([$command, 'QUICK-OUT-1', '--format=json']);
+            $payload = $this->json($result['stdout']);
+            self::assertSame(1, $result['exit'], $command);
+            self::assertStringStartsWith($wayOut, $payload['next_action'], $command);
+            self::assertSame('command_template', $payload['next_action_kind'], $command);
+            self::assertSame($payload['next_action'], implode(' ', ['agent-loop', ...$payload['next_action_invocation']['arguments']]), $command);
+            self::assertStringContainsString($reason, ($payload['blockers'] ?? $payload['warnings'])[0]['message'], $command);
+        }
+        $text = $this->runBinary(['enter', 'QUICK-OUT-1'])['stdout'];
+        self::assertStringContainsString("\nNext: " . $wayOut, $text);
+        self::assertStringContainsString("\n  Next: " . $wayOut, $text, 'the Context block names the same step');
+        self::assertStringNotContainsString('agent-loop finish QUICK-OUT-1 --', $text);
+        self::assertStringContainsString('[WARN] ' . $reason, (string) strstr($text, 'recipe acceptance-criteria', true), 'the reason stands before the recipe');
+
+        // A change that fits again needs no other task.
+        file_put_contents($this->root . '/src/QuickTarget.php', "<?php\n// line\n");
+        if ($file !== 'src/QuickTarget.php') {
+            unlink($this->root . '/' . $file);
+        }
+        self::assertStringNotContainsString('--supersede', $this->runBinary(['enter', 'QUICK-OUT-1'])['stdout']);
+        self::assertSame(0, $this->runBinary(['finish', 'QUICK-OUT-1'])['exit']);
+    }
+
+    /** @return iterable<string, array{string, int, string}> */
+    public static function changesThatTheFastPathRefuses(): iterable
+    {
+        yield 'more than 60 lines' => ['src/QuickTarget.php', 70, 'Fast-path line limit exceeded: 70 modified lines (limit: 60). Undo the lines that the task does not need'];
+        yield 'an undeclared file' => ['src/Undeclared.php', 1, 'Fast-path scope violated: modified undeclared file(s): src/Undeclared.php. Undo your change there'];
     }
 
     public function testQuickFinishAllowsUntrackedBaselineFilesThatBecomeIgnoredWhenFingerprintUnchanged(): void

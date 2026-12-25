@@ -174,6 +174,37 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
         self::assertStringContainsString('Result: ' . $hostWork . "\n", $text);
     }
 
+    /** finish refuses what a quick task changed in the worktree, so enter looks there too, not in the owner checkout. */
+    public function testEnterNamesTheWayOutThatFinishNamesForAQuickChangeInTheWorktree(): void
+    {
+        $this->commitProject(['workspace' => 'isolated']);
+        $answer = function (string $command, string ...$arguments): array {
+            $payload = json_decode($this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run($command, ['ISO-1', ...array_values($arguments), '--format=json']))[1], true, 512, JSON_THROW_ON_ERROR);
+            self::assertIsArray($payload);
+
+            return $payload;
+        };
+        $answer('quick', 'Grow Foo', '--file=src/Foo.php');
+        $workspace = $answer('enter')['workspace'] ?? null;
+        self::assertIsString($workspace);
+
+        $source = (string) file_get_contents($workspace . '/src/Foo.php');
+        foreach (['src/Foo.php' => 'Fast-path line limit exceeded: 70 ', 'src/Stray.php' => 'Fast-path scope violated: modified undeclared file(s): src/Stray.php.'] as $file => $reason) {
+            file_put_contents($workspace . '/' . $file, $source . str_repeat("// line\n", 70));
+            foreach (['finish', 'enter'] as $command) {
+                $payload = $answer($command);
+                self::assertStringStartsWith('agent-loop workflow plan ISO-1 --supersede ', $payload['next_action'], $command . ' ' . $file);
+                self::assertStringStartsWith($reason, ($payload['blockers'] ?? $payload['warnings'])[0]['message'], $command);
+            }
+            file_put_contents($workspace . '/src/Foo.php', $source);
+        }
+
+        unlink($workspace . '/src/Stray.php');
+        file_put_contents($this->root . '/src/Stray.php', $source);
+        self::assertStringStartsWith('agent-loop finish ISO-1 ', $answer('enter')['next_action'], 'a file in the owner checkout is not part of the Run');
+        self::assertTrue($answer('finish')['complete']);
+    }
+
     public function testResumeFailsClosedWhenTheBoundWorktreeIsGoneAndEnterNeverOverwritesADirectory(): void
     {
         $this->commitProject(['workspace' => 'isolated']);

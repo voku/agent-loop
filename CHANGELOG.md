@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- After `finish` refused a `quick` task because of more than 60 changed lines, a changed file outside the scope or a missing diff, `finish --format=json` and `enter` named `finish` as the next action, and it was refused again. They now name the command that leaves the fast path: `workflow plan <task-id> --supersede`. `enter` also prints the reason as a warning (`enter.fast_path_refused`). As for a new plan, its text then shows the acceptance-criteria recipe, and its JSON has `references` with the key `acceptance_criteria_prompt`, and `project_planning` and `external_ci` if the project configures them. The text of `enter` now shows all warnings before that recipe, not after it. With `contract.workspace: isolated`, both commands check the change in the worktree of the Run; there `enter` returned exit code 0 after such a refusal and now returns 1. For an undeclared file or too many lines, the refusal text now also names the simpler way: undo your change there, or the lines that the task does not need, and run `finish` again. The start of the text, the limits and all other exit codes are as before; a script that reads `next_action` gets the other command.
+
 ## [0.24.1] - 2026-12-25
 
 ### Changed
