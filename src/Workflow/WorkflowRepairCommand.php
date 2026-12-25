@@ -66,7 +66,9 @@ final readonly class WorkflowRepairCommand
 
             $currentAttempts = $store->repairAttemptCount($taskId->value, $diagnostic->contractRevision);
 
-            if ($currentAttempts >= $maxAttempts) {
+            $counted = $store->isCounted($taskId->value, $diagnostic->contractRevision);
+
+            if ($currentAttempts >= $maxAttempts && !$counted) {
                 $payload = [
                     'schema_version' => '1.0',
                     'command' => 'repair',
@@ -97,7 +99,7 @@ final readonly class WorkflowRepairCommand
                 return 1;
             }
 
-            $newAttempt = $store->incrementRepairAttempt($taskId->value, $diagnostic->contractRevision);
+            $newAttempt = $counted ? $currentAttempts : $store->incrementRepairAttempt($taskId->value, $diagnostic->contractRevision);
             $instruction = $this->buildRepairInstruction($diagnostic);
 
             $payload = [

@@ -94,39 +94,43 @@ PHPSTAN;
 
     public function testRepairEnforcesMaxAttemptsAndExhausts(): void
     {
+        // An attempt is a new recorded failure; reading the same failure again costs nothing.
         $store = new ValidationDiagnosticStore($this->root);
-        $diagnostic = ValidationDiagnostic::fromExecution(
+        $command = new WorkflowRepairCommand($this->root);
+        // The same text each time: a repair can leave the failure as it was.
+        $failure = ValidationDiagnostic::fromExecution(
             'TASK-102',
             1,
             'php -l src/Broken.php',
             255,
             "PHP Parse error:  syntax error, unexpected token ';' in src/Broken.php on line 15\n",
         );
-        $store->record($diagnostic);
 
-        $command = new WorkflowRepairCommand($this->root);
+        foreach ([1, 2] as $attempt) {
+            $store->record($failure);
+            foreach (['the first call', 'a second call', 'a third call'] as $call) {
+                $result = $this->captureRun($command, ['TASK-102', '--format=json']);
+                self::assertSame(0, $result['exit'], $call);
+                $payload = json_decode($result['stdout'], true, 512, JSON_THROW_ON_ERROR);
+                self::assertSame($attempt, $payload['attempt'], $call);
+                self::assertSame('ready', $payload['status'], $call);
+                self::assertStringContainsString('src/Broken.php:15', $payload['repair_instruction'], $call);
+            }
+        }
 
-        // Attempt 1
-        $exit1 = $this->captureRun($command, ['TASK-102', '--format=json']);
-        self::assertSame(0, $exit1['exit']);
-        $payload1 = json_decode($exit1['stdout'], true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame(1, $payload1['attempt']);
-        self::assertSame('ready', $payload1['status']);
-
-        // Attempt 2
-        $exit2 = $this->captureRun($command, ['TASK-102', '--format=json']);
-        self::assertSame(0, $exit2['exit']);
-        $payload2 = json_decode($exit2['stdout'], true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame(2, $payload2['attempt']);
-        self::assertSame('ready', $payload2['status']);
-
-        // Attempt 3: Budget exhausted!
+        // The third failure: Budget exhausted!
+        $store->record($failure);
         $exit3 = $this->captureRun($command, ['TASK-102', '--format=json']);
         self::assertSame(1, $exit3['exit']);
         $payload3 = json_decode($exit3['stdout'], true, 512, JSON_THROW_ON_ERROR);
         self::assertSame('exhausted', $payload3['status']);
         self::assertSame('decision_required', $payload3['next_action_kind']);
         self::assertStringContainsString('Bounded repair limit reached', $payload3['message']);
+
+        // A new Contract revision starts at the first attempt again.
+        $store->record(ValidationDiagnostic::fromExecution('TASK-102', 2, 'php -l src/Broken.php', 255, "PHP Parse error: x in src/Broken.php on line 18\n"));
+        $next = json_decode($this->captureRun($command, ['TASK-102', '--format=json'])['stdout'], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(1, $next['attempt']);
     }
 
     public function testRepairClearsWhenValidationPasses(): void

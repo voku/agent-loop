@@ -25,6 +25,10 @@ final readonly class ValidationDiagnosticStore
         // the whole diagnostic to a JSON encoding error.
         $json = json_encode($diagnostic->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
         file_put_contents($path, $json . "\n");
+        $repairs = $this->loadRepairData($diagnostic->taskId);
+        if ($repairs !== []) {
+            $this->storeRepairData($diagnostic->taskId, ['counted' => false] + $repairs);
+        }
     }
 
     public function find(string $taskId): ?ValidationDiagnostic
@@ -84,6 +88,14 @@ final readonly class ValidationDiagnosticStore
         return (int) ($data['attempts'] ?? 0);
     }
 
+    /** Whether the latest failure has its attempt already, so that reading it again is no new one. */
+    public function isCounted(string $taskId, int $contractRevision): bool
+    {
+        $data = $this->loadRepairData($taskId);
+
+        return ($data['revision'] ?? null) === $contractRevision && ($data['counted'] ?? false) === true;
+    }
+
     public function incrementRepairAttempt(string $taskId, int $contractRevision): int
     {
         $data = $this->loadRepairData($taskId);
@@ -91,17 +103,23 @@ final readonly class ValidationDiagnosticStore
         $attempts = ($currentRevision === $contractRevision) ? (int) ($data['attempts'] ?? 0) : 0;
         $newAttempts = $attempts + 1;
 
-        $this->ensureDirectory();
-        $path = (new ProjectLayout($this->rootPath))->diagnosticPath($taskId, repairs: true);
-        $payload = [
+        $this->storeRepairData($taskId, [
             'task_id' => $taskId,
             'revision' => $contractRevision,
             'attempts' => $newAttempts,
+            'counted' => true,
             'updated_at' => gmdate('c'),
-        ];
-        file_put_contents($path, json_encode($payload, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n");
+        ]);
 
         return $newAttempts;
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function storeRepairData(string $taskId, array $payload): void
+    {
+        $this->ensureDirectory();
+        $path = (new ProjectLayout($this->rootPath))->diagnosticPath($taskId, repairs: true);
+        file_put_contents($path, json_encode($payload, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n");
     }
 
     public function clear(string $taskId): void

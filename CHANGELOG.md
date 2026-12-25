@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `agent-loop repair` counts an attempt only when `finish` recorded a new failure. Before, each call counted. An agent that read the same failure three times got `Bounded repair limit reached` and the order to ask a person, without a second repair. The limit of two attempts for each Contract revision is as before.
+
 ## [0.24.1] - 2026-12-25
 
 ### Changed
