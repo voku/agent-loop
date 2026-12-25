@@ -18,7 +18,7 @@ use voku\AgentLoop\Workflow\WorkflowInteractionCommand;
 use voku\AgentLoop\Workflow\WorkflowTextRows;
 
 /**
- * `human_decision.brief` is the owner's short form of a decision card: the lines a host relays unchanged instead of
+ * `human_decision.brief` is the owner's short form of a decision card: the text an agent explains a decision from, instead of
  * retelling the card. It leaves out identifiers, default policy and repeats, never what an answer authorizes.
  *
  * @internal
@@ -202,7 +202,7 @@ final class WorkflowDecisionBriefTest extends TestCase
         self::assertSame('1.0', $decision['card']['schema_version']);
         self::assertArrayNotHasKey('standing_unknown', $decision['card'], 'the marking the brief reads is no card field');
         self::assertCount(3, $decision['card']['unknown']);
-        self::assertSame(['language' => 'en', 'translate_to' => null, 'width' => 92], array_diff_key($decision['brief'], array_flip(['lines', 'markdown', 'blocks', 'human', 'render', 'choices'])));
+        self::assertSame(['language' => 'en', 'translate_to' => null, 'width' => 92], array_diff_key($decision['brief'], array_flip(['lines', 'markdown', 'blocks', 'human', 'rewrite', 'render', 'choices'])));
         // Every approval blocks all work and offers the same choices with the same effects: the full card states them.
         self::assertSame(self::rows(<<<'TEXT'
             Decision: Approve Contract DEMO-1 revision 1?
@@ -974,17 +974,40 @@ final class WorkflowDecisionBriefTest extends TestCase
         $german = $this->enter('DEMO-1')['human_decision'];
         self::assertSame(['de', 'de'], [$german['card']['language'], $german['card']['requested_language']], 'the German catalog serves de-DE');
         self::assertCount(3, $german['card']['unknown'], 'so the card states no translation gap');
-        self::assertSame(['language' => 'de', 'translate_to' => null, 'width' => 92], array_diff_key($german['brief'], array_flip(['lines', 'markdown', 'blocks', 'human', 'render', 'choices'])));
+        self::assertSame(['language' => 'de', 'translate_to' => null, 'width' => 92], array_diff_key($german['brief'], array_flip(['lines', 'markdown', 'blocks', 'human', 'rewrite', 'render', 'choices'])));
         self::assertSame('Entscheidung: Contract DEMO-1 Revision 1 freigeben?', $german['brief']['lines'][0]);
+        self::assertStringStartsWith('Was? ', $german['brief']['rewrite']);
 
         $this->sessionLanguage('fr-FR');
         $french = $this->enter('DEMO-1')['human_decision'];
         self::assertSame(['en', 'fr-fr'], [$french['card']['language'], $french['card']['requested_language']]);
-        self::assertSame(['language' => 'en', 'translate_to' => 'fr-fr', 'width' => 92], array_diff_key($french['brief'], array_flip(['lines', 'markdown', 'blocks', 'human', 'render', 'choices'])));
+        self::assertSame(['language' => 'en', 'translate_to' => 'fr-fr', 'width' => 92], array_diff_key($french['brief'], array_flip(['lines', 'markdown', 'blocks', 'human', 'rewrite', 'render', 'choices'])));
         self::assertStringContainsString('fr-fr was requested', $french['card']['unknown'][3]);
         // translate_to carries the gap, so the lines are those of the English brief.
         $this->sessionLanguage('en');
         self::assertSame($this->enter('DEMO-1')['human_decision']['brief']['lines'], $french['brief']['lines']);
+    }
+
+    /**
+     * The agent gets the brief as context and is asked "What?": every kind of decision carries that reply, also in the
+     * short JSON an agent reads, and it never drops what could change the answer.
+     */
+    public function testTheBriefAsksTheAgentToExplainTheDecisionAgain(): void
+    {
+        $this->cli(['plan', 'DEMO-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Add a bar() method to Foo.', '--validation', 'php -l src/Foo.php']);
+        $short = json_decode($this->cli(['status', 'DEMO-1', '--format=json']), true, 512, JSON_THROW_ON_ERROR);
+        $rewrite = $short['human_decision']['brief']['rewrite'];
+
+        self::assertStringStartsWith('What? ', $rewrite);
+        self::assertStringContainsString('developer-communication skill', $rewrite);
+        self::assertStringContainsString('The brief is your context, not your message.', $rewrite);
+        self::assertStringContainsString('what a yes allows, and every limit, warning, risk and open question that could change the answer', $rewrite);
+        self::assertStringContainsString('Leave out tests, experiments, checks, file lists and identifiers unless the answer depends on them.', $rewrite);
+        self::assertStringContainsString('do not argue for a yes', $rewrite);
+        self::assertStringContainsString('Say in one sentence that these are your words and that the answer applies to the full card.', $rewrite);
+        self::assertStringContainsString('End with the exact question, what each choice does, also a no, and the command of the full card.', $rewrite);
+        self::assertNotContains($rewrite, $short['human_decision']['brief']['lines'], 'the request is for the agent, no row of the card');
+        self::assertStringNotContainsString('What? ', $this->cli(['status', 'DEMO-1']), 'a person at the terminal reads the card alone');
     }
 
     public function testEveryCommandCarriesTheSameBrief(): void

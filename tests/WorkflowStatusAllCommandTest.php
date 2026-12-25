@@ -175,7 +175,7 @@ final class WorkflowStatusAllCommandTest extends TestCase
         self::assertSame('Decision: Approve Contract KAN-1 revision 1?', $decision['brief']['lines'][0], 'A host asks from this view without another call.');
         self::assertContains('Goal: Coordinate KAN-1.', $decision['brief']['lines']);
         self::assertStringContainsString('it grants no authority', $view['note']);
-        self::assertStringContainsString('relay the lines of that task\'s human_decision.brief unchanged (for a Contract approval those of its human part)', $view['note']);
+        self::assertStringContainsString('explain that task\'s decision as its human_decision.brief.rewrite says, with the brief (for a Contract approval its human part) as context', $view['note']);
         self::assertContains('approve', array_column($decision['card']['choices'], 'id'));
         self::assertSame(1, $decision['subject']['contract_revision'], 'The decision subject is shown, not only its commands.');
         self::assertSame(1, $entries['KAN-1']['contract_revision']);

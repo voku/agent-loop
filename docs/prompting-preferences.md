@@ -74,9 +74,9 @@ approval choices or the proof required after implementation.
 
 The CLI decision labels currently support English and German;
 unknown configured languages use English labels while preserving exact
-Contract text, commands, paths, and owner evidence. The host agent writes its own
-lines in the language it relayed the brief in (its own translation when
-`brief.translate_to` is set); the prefix `My advice (not agent-loop's):` stays as
+Contract text, commands, paths, and owner evidence. The host agent explains a
+decision in the language of the brief (in the one `brief.translate_to` names when
+it is set); the prefix `My advice (not agent-loop's):` stays as
 written.
 A developer may set their own default language for every host session with
 `workflow interaction --default-language=<BCP47>`, and a host session may

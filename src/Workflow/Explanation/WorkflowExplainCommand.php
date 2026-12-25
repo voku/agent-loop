@@ -111,7 +111,7 @@ final readonly class WorkflowExplainCommand
 
         return [
             '_guide' => 'Fill in title, summary and blocks, delete what you do not need, then run: agent-loop workflow explain ' . $taskId . ' --from <file> '
-                . ($approval ? '--save, and run agent-loop enter ' . $taskId . ' again: what the developer reads before the approval now opens with the saved text. A commit after saving makes it outdated: put the text into a new template then. ' : '(add --save so a host such as agent-ui can show it next to the decision). ')
+                . ($approval ? '--save, and run agent-loop enter ' . $taskId . ' again: the brief you explain the approval from now opens with the saved text. A commit after saving makes it outdated: put the text into a new template then. ' : '(add --save so a host such as agent-ui can show it next to the decision). ')
                 . 'Keep verified facts, assumptions and unknowns apart; every fact needs evidence a developer can check. '
                 . 'A preference is optional advisory text: add one only when the evidence supports it. See https://github.com/voku/agent-loop/blob/main/docs/workflow/decision-explanations.md.'
                 . ($approval ? ' Write in the language named in `language`, for a developer who has not followed your work: what happens today and to whom, why that needs a change, what you build or change, part by part, and why this way and not another. Name every gap that stays open. '

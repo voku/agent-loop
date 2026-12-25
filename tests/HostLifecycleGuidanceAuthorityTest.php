@@ -177,17 +177,19 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
     }
 
     /**
-     * The owner writes the short form of a decision once (`human_decision.brief`) and the host relays it.
-     * Guidance that tells the host to lay the card out again, field by field, is the retelling this replaced.
+     * The owner writes the facts of a decision once (`human_decision.brief`), and the host explains them as
+     * `brief.rewrite` asks. Guidance to lay the card out again, field by field, stays retired.
      */
-    public function testDecisionGuidanceRelaysTheOwnerBriefInsteadOfRetellingTheCard(): void
+    public function testDecisionGuidanceExplainsTheOwnerBriefInsteadOfPastingIt(): void
     {
         $root = dirname(__DIR__);
         $workflow = file_get_contents($root . '/resources/skills/agent-loop-workflow/SKILL.md');
 
         self::assertIsString($workflow);
-        self::assertStringContainsString('print `human_decision.brief.lines` unchanged in one fenced text block and write no card of your own', $workflow);
-        self::assertStringContainsString('`developer-communication` shapes only your own lines; it never shortens the brief.', $workflow);
+        self::assertStringContainsString('as if the developer had answered it with `brief.rewrite`. Do what that reply says and send your version, not the brief.', $workflow);
+        self::assertStringContainsString('where the two differ, `brief.rewrite` and the rules here win.', $workflow);
+        self::assertStringContainsString('Never cut a limit, warning or open question that could change the answer.', $workflow);
+        self::assertStringContainsString('Original requested: relay its `markdown` unchanged', $workflow);
         self::assertStringContainsString("- Advice: one line starting `My advice (not agent-loop's):` with the choice verified evidence favors and that evidence, or `none` with the unresolved fact or risk.", $workflow);
         self::assertStringContainsString("Run the chosen choice's command from the result you showed, never from a newer one. When the owner refuses, or a newer result shows other brief lines or choice commands, present the current decision instead.", $workflow);
         self::assertStringContainsString('Record under your own actor name; use the developer\'s only for a step they explicitly decided in this conversation,', $workflow);
@@ -197,8 +199,8 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
         // the answer and the review acknowledgement together stay within 450 words.
         $words = 0;
         foreach ([
-            ['**Relay the brief.**', '**Show the decision visual'],
-            ['**Your lines come after the block', '**On the answer.**'],
+            ['**Answer the "What?".**', '**Show the decision visual'],
+            ['**Add after your version', '**On the answer.**'],
             ['**On the answer.**', '**Optional decision explanation.**'],
             ['**Review acknowledgement and Learning disposition', '## Prompt Controls'],
         ] as [$from, $to]) {
