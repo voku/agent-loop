@@ -2411,6 +2411,17 @@ final readonly class HostFrontDoorCommand
         }
 
         // Checked before the Contract exists, so a refusal leaves nothing behind to block a retry.
+        foreach (OptionTokens::values($tokens, 'verify') as $command) {
+            // Nobody reviews this command, and the Contract keeps it.
+            if (ContractValidationGuidance::hasPipeInsideAWord($command)) {
+                throw new InvalidArgumentException(sprintf(
+                    "The shell reads the unquoted | in --verify as a pipe, and only the last command of a pipe decides the result: %s\n"
+                    . "Quote a pattern: --verify=\"phpunit --filter 'A|B'\". Write a pipe that you mean with spaces: a | b.\n"
+                    . 'quick created no Contract. Correct --verify, then run the same command again.',
+                    $command,
+                ));
+            }
+        }
         $this->assertTaskBoardHolds($taskId->value);
         $unlisted = TaskValidity::unlistedCardCode($this->rootPath, $taskId->value);
         if ($unlisted !== null) {
