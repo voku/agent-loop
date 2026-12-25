@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `agent-loop setup host-status` says what `setup sync-policy` changes when it names this command as the next action. It named the bare command, so agents stopped there and asked. `next_action_effects` was `null` there; it now names the commands that the rules block and the files that the step writes, and says that tasks also work without it.
+
 ## [0.24.1] - 2026-12-25
 
 ### Changed
