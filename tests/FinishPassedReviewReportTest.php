@@ -224,6 +224,25 @@ final class FinishPassedReviewReportTest extends TestCase
         self::assertSame($old, $this->sha256());
     }
 
+    public function testAChangedProjectConfigKeepsTheReportUntilAHumanDecided(): void
+    {
+        $this->run->remove();
+        $this->run = new VerifyStageRunFixture(inPlace: true, delegated: true);
+        $old = $this->reportBeforeReview();
+        $this->review(StageOutcome::PASS);
+        $this->verify();
+        $config = $this->run->root . '/.agent-loop/init.json';
+        $approved = (string) file_get_contents($config);
+        file_put_contents($config, "{\"contract\":{\"approval\":\"delegated\",\"interview\":\"required\"}}\n");
+
+        self::assertSame('decision_required', $this->finish()['next_action_kind']);
+        self::assertSame($old, $this->sha256());
+
+        file_put_contents($config, $approved);
+        $this->finish();
+        self::assertStringNotContainsString('missing_review_checkpoint', $this->report());
+    }
+
     public function testARetiredTaskKeepsItsReport(): void
     {
         $old = $this->reportBeforeReview();

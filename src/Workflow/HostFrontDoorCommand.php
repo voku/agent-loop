@@ -1155,11 +1155,12 @@ final readonly class HostFrontDoorCommand
                 if (!TaskValidity::blocks($manifest->disagreements) && $this->hasCurrentFinishBoundary($manifest)) {
                     [$contract, $run, $session] = $this->currentRunContext($taskId->value);
                     // The stored report can be older than the passed pipeline review. It stays when this call confirms
-                    // it, when a Learning decision names it, and while an Attention is pending.
+                    // it, when a Learning decision names it, and while a human decision or an Attention is pending.
                     if (
                         $options['reviewedReportSha256'] === null
                         && ($manifest->references['review']['state'] ?? null) === 'unacknowledged'
                         && ($manifest->references['learning']['state'] ?? null) !== 'decided'
+                        && $policy->nextActionKind !== RunPolicyEvaluation::KIND_DECISION_REQUIRED
                         && (new RunPolicyEvaluator())->pendingAttention($manifest) === null
                         && (new WorkflowReviewPreparer($this->rootPath))->prepareAfterPassedReview($contract)
                     ) {

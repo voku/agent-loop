@@ -32,8 +32,9 @@ final class VerifyStageRunFixture
     /**
      * @param bool $inPlace hold the candidate in the project root itself, the way host-native work does, instead of a
      *                      detached worktree
+     * @param bool $delegated the project allows a delegated approval, and VER-1 is approved that way
      */
-    public function __construct(private bool $inPlace = false)
+    public function __construct(private bool $inPlace = false, private bool $delegated = false)
     {
         $suffix = bin2hex(random_bytes(5));
         $this->root = sys_get_temp_dir() . '/agent-loop-verify-' . $suffix;
@@ -176,6 +177,11 @@ final class VerifyStageRunFixture
         $this->git($this->root, 'config', 'user.email', 'x@y.test');
         $this->git($this->root, 'config', 'user.name', 'X');
         $this->git($this->root, 'add', '.');
+        if ($this->delegated) {
+            // Only a committed config can allow it.
+            file_put_contents($this->root . '/.agent-loop/init.json', "{\"contract\":{\"approval\":\"delegated\"}}\n");
+            $this->git($this->root, 'add', '--force', '.agent-loop/init.json');
+        }
         $this->git($this->root, 'commit', '-qm', 'base');
         $this->base = $this->git($this->root, 'rev-parse', 'HEAD');
         if (!$this->inPlace) {
@@ -192,7 +198,7 @@ final class VerifyStageRunFixture
                     ...array_merge(...array_map(static fn (string $tag): array => ['--tag', $tag], $tags)),
                     '--base-commit', $this->base,
                 ]),
-                (new WorkflowApproveCommand($this->root))->run(['VER-1', '--revision', '1', '--by', 'approver']),
+                (new WorkflowApproveCommand($this->root))->run(['VER-1', '--revision', '1', '--by', 'approver', ...($this->delegated ? ['--delegated'] : [])]),
                 (new WorkflowExecutionProfileCommand($this->root))->run(['VER-1', '--profile', $profile->value, '--by', 'approver']),
                 (new HostFrontDoorCommand($this->root))->run('enter', ['VER-1', '--format=json']),
             ];
