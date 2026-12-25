@@ -60,6 +60,13 @@ final readonly class WorkflowCloseReadinessInspector
             return new WorkflowCloseReadiness(null, $nonWaivable, [], [], []);
         }
 
+        $configChange = (new ContractApprovalPolicy($this->rootPath))->unapprovedConfigChange($contract);
+        if ($configChange !== null) {
+            $nonWaivable[] = ['gate' => 'approval_authority', 'detail' => $configChange];
+
+            return new WorkflowCloseReadiness(null, $nonWaivable, [], [], []);
+        }
+
         $executionContract = (new ExecutionContractStore($this->rootPath))->inspect($contract->taskId);
         $executionContractState = is_string($executionContract['state'] ?? null) ? $executionContract['state'] : 'invalid';
         if (!in_array($executionContractState, ['ready', 'not_required'], true)) {

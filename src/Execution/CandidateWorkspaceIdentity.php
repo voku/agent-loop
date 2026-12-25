@@ -22,7 +22,7 @@ use voku\AgentLoop\ProjectLayout;
 final readonly class CandidateWorkspaceIdentity
 {
     /** @var non-empty-list<non-empty-string> */
-    private const array REPOSITORY_CONFIGURATION = [GitHookConfig::DEFAULT_PATH, ProjectLayout::CONFIG_RELATIVE];
+    public const array REPOSITORY_CONFIGURATION = [GitHookConfig::DEFAULT_PATH, ProjectLayout::CONFIG_RELATIVE];
 
     /**
      * Observes the `git-tree-v1:<base>:<tree>` candidate the workspace holds on top of the governed base.
