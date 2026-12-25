@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Security
+
+- An agent could change who approves its work, in a task that no human approved. `.agent-loop/init.json` decides this (`contract.approval`). `agent-loop quick` approved a Contract for that file by itself, and `workflow approve --delegated` did so when the scope named a link to it. A change of the file during any other task was hidden: `finish` reported `complete`, and after a commit the agent could approve the next task. Now `quick` creates no Contract for the file, and `--delegated` refuses links to it, and also a Contract whose base commit has another version of the file than HEAD. Both approvals record what the file holds, and the Run does not close once that changed: undo the change, or let a named human approve a new revision. `finish` lists a change of the file, and of `.agent-loop/githooks.json`, as outside the scope; a `quick` task is refused then. [Human authority](docs/workflow/humans.md#the-project-config-needs-a-human) has the rules. An agent with commit rights can still commit the setting outside of a task; as before, Loop does not check who made a commit. For a Run that was approved before this version, only the list of changed files shows the change.
+
 ### Fixed
 
 - `agent-loop repair` shows the diff and the `file:line` of a failed PHPUnit test. It read only the first line of the message, so a failed `assertSame()` on an array said no more than "Failed asserting that two arrays are identical". Each of the first five failures now shows up to 18 further lines of its message; where lines are missing, `(more lines: N)` says how many. For a script: `errors[].message` in the JSON answer can have several lines, and `repair_instruction` keeps the first one only. A message with a blank line of its own is cut there.

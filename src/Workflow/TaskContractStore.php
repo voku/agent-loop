@@ -473,7 +473,7 @@ final class TaskContractStore
             $claims = [...$previous->coverageClaims(), ...$coverageClaims];
             FocusedTestCoverageClaims::assertValid($claims, $focusedPaths, $previous->acceptanceCriteria);
             $scope = [...$previous->scope, ...$additions];
-            if ($previous->isDelegatedApproval() && ApprovedScope::fromEntries($scope)->contains(ProjectLayout::CONFIG_RELATIVE)) {
+            if ($previous->isDelegatedApproval() && (new ContractApprovalPolicy($this->rootPath))->coversProjectConfig($scope)) {
                 // A delegated approval never reaches the configured process: the same rule as config_in_scope.
                 $warnings[] = sprintf(
                     'approval was not carried, so this revision needs a human approval: revision %d was approved under the delegated policy, and the added focused-test paths bring %s into the scope',
@@ -540,6 +540,7 @@ final class TaskContractStore
                 surfaces: $candidate->surfaces,
                 approvalPolicy: $previous->approvalPolicy,
                 approvedContractSha256: $previous->approvedContractSha256,
+                approvedProjectConfig: $previous->approvedProjectConfig,
             );
             if (!$this->runContinuationAllowsCarry($previous, $carried, $warnings)) {
                 return null;
@@ -695,6 +696,7 @@ final class TaskContractStore
                 surfaces: $candidate->surfaces,
                 approvalPolicy: $previous->approvalPolicy,
                 approvedContractSha256: $previous->approvedContractSha256,
+                approvedProjectConfig: $previous->approvedProjectConfig,
             );
             if (!$this->runContinuationAllowsCarry($previous, $carried, $warnings)) {
                 return null;
@@ -962,6 +964,10 @@ final class TaskContractStore
                     throw new RuntimeException(ContractApprovalPolicy::refusal($contract, $policy['reason'] ?? ContractApprovalPolicy::NOT_DELEGATED));
                 }
             }
+            $fastPath = in_array('fast_path', $contract->tags, true);
+            if ($fastPath && (new ContractApprovalPolicy($this->rootPath))->coversProjectConfig($contract->scope)) {
+                throw new RuntimeException(ContractApprovalPolicy::fastPathRefusal($taskId));
+            }
             $now = $this->now();
             $approved = new TaskContract(
                 $contract->taskId,
@@ -990,6 +996,7 @@ final class TaskContractStore
                 explanationDigest: $this->verifiedExplanation($taskId, $explanation)->digest,
                 approvalPolicy: $delegated ? TaskContract::APPROVAL_POLICY_DELEGATED : null,
                 approvedContractSha256: $contractSha256,
+                approvedProjectConfig: $delegated || $fastPath ? (new ContractApprovalPolicy($this->rootPath))->projectConfig() : null,
             );
             $this->write($approved);
 
@@ -1351,6 +1358,7 @@ final class TaskContractStore
             explanationDigest: $contract->explanationDigest,
             approvalPolicy: $contract->approvalPolicy,
             approvedContractSha256: $contract->approvedContractSha256,
+            approvedProjectConfig: $contract->approvedProjectConfig,
         );
         $this->atomicWrite($superseded->path, CanonicalJson::pretty($superseded->toArray()));
     }
@@ -1851,6 +1859,7 @@ final class TaskContractStore
             is_string($data['explanation_digest'] ?? null) && preg_match('/\Asha256:[a-f0-9]{64}\z/', $data['explanation_digest']) === 1 ? $data['explanation_digest'] : null,
             $approvalPolicy,
             $this->approvedContractSha256($data, $path, $approvedBy),
+            $this->approvedProjectConfig($data, $path, $approvedBy),
         );
     }
 
@@ -1871,6 +1880,30 @@ final class TaskContractStore
         }
 
         return $digest;
+    }
+
+    /**
+     * The project config an approval was recorded with. Like the content digest it only accompanies an approval, and a
+     * malformed value fails closed.
+     *
+     * @param array<string, mixed> $data
+     *
+     * @return array{working_tree: ?string, committed: ?string}|null
+     */
+    private function approvedProjectConfig(array $data, string $path, ?string $approvedBy): ?array
+    {
+        if (!array_key_exists('approved_project_config', $data)) {
+            return null;
+        }
+        $config = is_array($data['approved_project_config']) ? $data['approved_project_config'] : [];
+        $digest = static fn (string $key): ?string => is_string($config[$key] ?? null) && preg_match('/\Asha256:[a-f0-9]{64}\z/D', $config[$key]) === 1 ? $config[$key] : null;
+        $read = ['working_tree' => $digest('working_tree'), 'committed' => $digest('committed')];
+        ksort($config);
+        if ($approvedBy === null || $config !== ['committed' => $read['committed'], 'working_tree' => $read['working_tree']]) {
+            throw new RuntimeException('Contract has a malformed or orphaned approved_project_config in ' . $path . '.');
+        }
+
+        return $read;
     }
 
     /**
