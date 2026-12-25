@@ -1122,7 +1122,9 @@ it. The summary carries:
   each with its command, its CI file and `verified_by_loop: false`. `validation`
   does not count them.
 - `changed_files`: how many files changed against the Contract base, and which
-  of them lie outside the Contract scope.
+  of them lie outside the Contract scope. A moved file counts under its old and
+  its new name. A staged or committed change counts also when the working tree no
+  longer shows it.
 - `lines`: the same as a text block in `language`, at most `width` terminal
   columns per row; a command, a path or a word longer than a row is continued
   on the next one. Reviewer summaries and observations are model-written. The
