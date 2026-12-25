@@ -137,16 +137,14 @@ final readonly class ReviewResultSummary
      */
     private function auditReasons(TaskContract $contract): array
     {
-        $detail = (new WorkflowReviewReportReader($this->rootPath))->detail($contract->taskId);
         $plan = (new ExecutionPlanStore($this->rootPath))->find($contract->taskId);
-        // The plan and the report of an earlier revision stay on disk until the Run of the next one is entered.
+        // The plan of an earlier revision stays on disk until the Run of the next one is entered.
         $plansNoReview = $plan !== null
             && $plan->contractRevision === $contract->revision
-            && $detail->contractRevision === $contract->revision
             && EffectiveReviewPolicy::reviewStages($plan->roles, $plan->stages) === [];
 
         $reasons = [];
-        foreach ($detail->findings as $finding) {
+        foreach ((new WorkflowReviewReportReader($this->rootPath))->detail($contract->taskId)->findings as $finding) {
             if (in_array(strtolower($finding->severity), ['warn', 'fail'], true)) {
                 $reasons[] = $finding->id . ': ' . ($plansNoReview && $finding->id === 'missing_review_checkpoint'
                     ? $this->t('this Run plans no review stage.')

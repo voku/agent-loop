@@ -489,7 +489,7 @@ final class HostFrontDoorCommandTest extends TestCase
             'that the developer asked for in this conversation. Nobody approves or reviews it.',
             'at most 2 existing files, 60 lines added plus removed',
             'nothing left to decide',
-            'no change to a public interface, a dependency, persisted data or what a safeguard enforces',
+            'no change to a dependency, persisted data or what a safeguard enforces',
             'If a point above does not hold or is unclear, do not edit:',
             'before you read the code',
             'agent-loop workflow plan <task-id> --supersede',
@@ -503,17 +503,25 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/contracts');
     }
 
-    /** An unchanged signature alone does not keep a public interface. Both places that state the rule say what else has to stay. */
+    /**
+     * An unchanged signature alone does not keep a public interface, so both places that state the rule say what else
+     * stays. "all other" leaves room for the requested exception or result, and the requested correction opens the
+     * interface only, never a safeguard, a dependency or persisted data.
+     */
     public function testTheHelpAndTheSkillStateTheSameBoundaryForACorrectionInAPublicInterface(): void
     {
         $help = $this->runBinary(['quick', '--help'])['stdout'];
         $skill = file_get_contents(dirname(__DIR__) . '/resources/skills/agent-loop-task-start/SKILL.md');
         self::assertIsString($skill);
 
-        $rule = 'no change to a public interface, a dependency, persisted data or what a safeguard enforces. '
-            . 'A requested correction is fine if signatures, documented behavior, other results, exceptions and side effects stay.';
-        self::assertStringContainsString($rule, (string) preg_replace('/\s+/', ' ', $help));
-        self::assertStringContainsString($rule, $skill);
+        foreach ([
+            'no change to a dependency, persisted data or what a safeguard enforces',
+            'no change to a public interface beyond the requested correction: signatures, documented behavior, security '
+                . 'and all other results, exceptions and side effects stay',
+        ] as $rule) {
+            self::assertStringContainsString($rule, (string) preg_replace('/\s+/', ' ', $help));
+            self::assertStringContainsString($rule, $skill);
+        }
     }
 
     public function testQuickCreatesApprovedContractPreparesRunAndEnters(): void

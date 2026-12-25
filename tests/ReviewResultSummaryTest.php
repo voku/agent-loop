@@ -252,6 +252,26 @@ final class ReviewResultSummaryTest extends TestCase
         self::assertArrayNotHasKey('audit_reasons', $summary);
     }
 
+    /** Only the missing review is explained by the plan; every other warning of a quick Run keeps its own message. */
+    public function testAnotherWarningOfARunWithoutReviewStagesKeepsItsMessage(): void
+    {
+        file_put_contents($this->root . '/src/Auth.php', "<?php\nfinal class Auth {}\n");
+        $git = 'git -C ' . escapeshellarg($this->root);
+        exec("$git add . && $git commit -qm auth", $output, $exit);
+        self::assertSame(0, $exit);
+        ob_start();
+        try {
+            self::assertSame(0, (new HostFrontDoorCommand($this->root))->run('quick', ['QCK-2', 'Name the class', '--file=src/Auth.php', '--verify=php -l src/Auth.php', '--format=json']));
+            self::assertSame(0, (new HostFrontDoorCommand($this->root))->run('finish', ['QCK-2', '--format=json']));
+        } finally {
+            ob_end_clean();
+        }
+
+        $text = implode("\n", (new ReviewResultSummary($this->root, MessageCatalog::forLanguage('en')))->forFinish('QCK-2', ReviewResultSummary::ROUTED_NOTHING)['lines']);
+        self::assertStringContainsString('  missing_review_checkpoint: this Run plans no review stage.', $text);
+        self::assertMatchesRegularExpression('/^  security_sensitive_context: Task files/m', $text);
+    }
+
     /** After `workflow plan --supersede` the plan and the report of the quick Run stay on disk; they say nothing about the new revision. */
     public function testThePlanOfASupersededQuickRunDoesNotExplainTheNextRevision(): void
     {
