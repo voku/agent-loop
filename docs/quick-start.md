@@ -530,8 +530,9 @@ real checks, or pass `--verify`, for anything stronger.
 - the Git actions, configuration warnings and every policy setting that you changed.
 
 What the map or Recall cannot answer is `unknown`. Name the method in the goal to get its location. The block is
-limited to 40 lines and 4,000 bytes; only rules and notes are left out, and counted. `--max-lines` and
-`--max-bytes` change the limit, `--details` adds the complete context.
+limited to 40 lines and 4,000 bytes; only rules and notes are left out, and the output then counts them and names
+the file with their full text. `--max-lines` and `--max-bytes` change the limit, `--details` adds the complete
+context. Once the task exists, `workflow context <task-id>` prints the complete context.
 
 After PLAN, call `enter --format=json` again. Do **not** manually insert a map
 build or approval because an older quick-start used to list one. Existing PHP

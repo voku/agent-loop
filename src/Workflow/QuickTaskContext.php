@@ -14,9 +14,11 @@ use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\Index\ResolvedMethod;
+use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\Search\QueryPlanner;
 use voku\AgentRecallCompiler\ExclusionReason;
 use voku\AgentRecallCompiler\Output\CompiledContextExplanationReader;
+use voku\AgentRecallCompiler\Output\CompiledRecallOutputPaths;
 
 /**
  * What an agent needs to start one `quick` fix: where the method is that the goal names, the text of the
@@ -51,10 +53,16 @@ final readonly class QuickTaskContext
         [$noteTitle, $notes] = $this->notes($contract->taskId);
         $end = [...$policy, ...array_map(static fn (string $message): string => '[SKIP] ' . $message, $skipped)];
 
+        // The task exists now, so a second `quick` with other options would be refused or start another one.
+        $more = 'More: agent-loop workflow context ' . $contract->taskId;
+        $layout = new ProjectLayout($this->rootPath);
+        $briefing = (new CompiledRecallOutputPaths($layout->recallTaskDirectory($contract->taskId)))->briefing();
+        $fullText = '. Full text: ' . $layout->display($briefing);
+
         // One line stays free for the count of what is left out.
-        $short = [...$methods, $ruleTitle, ...$noteTitle, $tests, ...$end, 'More: --details'];
+        $short = [...$methods, $ruleTitle, ...$noteTitle, $tests, ...$end, $more];
         $lines = $maxLines - count($short) - 1;
-        $bytes = $maxBytes - strlen(implode("\n", $short)) - 120;
+        $bytes = $maxBytes - strlen(implode("\n", $short)) - strlen($fullText) - 60;
         $omitted = [];
         $fitting = static function (array $candidates, string $category) use (&$lines, &$bytes, &$omitted): array {
             $kept = [];
@@ -78,11 +86,11 @@ final readonly class QuickTaskContext
             $counts[] = $count . ' ' . $category . ($count === 1 ? '' : 's');
         }
         if ($counts !== []) {
-            $end[] = 'Omitted: ' . implode(', ', $counts) . '. Raise --max-lines or --max-bytes to see them.';
+            $end[] = 'Omitted: ' . implode(', ', $counts) . $fullText;
         }
 
         return [
-            'lines' => [...$methods, $ruleTitle, ...$rules, $tests, ...$noteTitle, ...$notes, ...$end, 'More: --details'],
+            'lines' => [...$methods, $ruleTitle, ...$rules, $tests, ...$noteTitle, ...$notes, ...$end, $more],
             'omitted' => $omitted,
         ];
     }
@@ -97,7 +105,7 @@ final readonly class QuickTaskContext
         }
 
         $named = $this->namedMethods($map, $files, $contract->goal);
-        $lines = $named === [] ? ['Method to change: unknown, the goal names none in these files as Class::method. Search the source.'] : [];
+        $lines = $named === [] ? ['Method to change: unknown, the goal names no single method of these files in the map as Class::method. Search the source.'] : [];
         // Relations are by far the largest part of a map, so they are read only when there is a method to look up.
         $map = $named === [] ? $map : $this->map(['files', 'relations']) ?? $map;
         $tests = $commands = [];
@@ -174,15 +182,7 @@ final readonly class QuickTaskContext
 
     private static function callers(AgentMapIndex $map, ResolvedMethod $method): string
     {
-        $hasCalls = false;
-        foreach ($map->relations as $relation) {
-            if ($relation->kind === 'calls') {
-                $hasCalls = true;
-
-                break;
-            }
-        }
-        if (!$hasCalls) {
+        if ($method->file->language !== SourceLanguage::PHP || !in_array('calls', array_column($map->relations, 'kind'), true)) {
             return 'unknown, the map has no call data';
         }
         $callers = array_filter(
@@ -190,20 +190,26 @@ final readonly class QuickTaskContext
             static fn (RelationEntry $call): bool => !$map->looksLikeTestPath($call->file),
         );
 
-        return $callers === [] ? 'none in the map' : self::atMost(
+        $direct = $callers === [] ? 'no direct call in the map' : self::atMost(
             array_map(static fn (RelationEntry $call): string => $call->file . ':' . $call->lineStart, $callers),
             self::MAX_PLACES,
         );
+
+        // Which calls reach a method through a parent, an interface or `new` is agent-map's own analysis.
+        return $direct . ". Indirect or unresolved calls: agent-loop map callers '" . $method->owner->fqn . '::' . $method->method->name . "'";
     }
 
     /** @param list<string> $commands */
     private static function validationHint(TaskContract $contract, array $commands): string
     {
         foreach ($contract->validation as $command) {
-            if (!str_starts_with($command, 'php -l ')) {
+            if (preg_match('/^php -l (?:\'[^\']*\'|[^\s;&|]+)$/D', $command) !== 1) {
                 return '';
             }
         }
+
+        // A filter can name a data provider or a helper; PHPUnit then runs no test and still succeeds.
+        $commands = array_filter($commands, static fn (string $command): bool => !str_contains($command, ' --filter '));
 
         return '. finish runs only php -l' . ($commands === [] ? '; run the tests yourself.' : '; run yourself: ' . self::atMost($commands, 2));
     }
@@ -228,14 +234,12 @@ final readonly class QuickTaskContext
         $ids = [];
         foreach ($explanation->guidance as $guidance) {
             if ($guidance->selected || $guidance->exclusionReason === ExclusionReason::CANONICAL_HOME_LOADED) {
-                $ids[] = $guidance->guidanceId;
+                // A constraint is the compiled form of a proposal, and the proposal holds the text.
+                $ids[] = $guidance->sourceProposal ?? $guidance->guidanceId;
             }
         }
-        foreach ($explanation->constraints as $constraint) {
-            $ids[] = $constraint->sourceProposal;
-        }
         if ($ids === []) {
-            return ['Project rules for these files: none', []];
+            return ['Project rules for these files: none recorded' . (is_file($this->rootPath . '/MEMORY.md') ? '. General rules: MEMORY.md' : ''), []];
         }
 
         $catalog = null;
@@ -246,7 +250,7 @@ final readonly class QuickTaskContext
         }
 
         return ['Project rules for these files:', array_map(
-            static fn (string $id): string => '  - ' . TerminalText::line($catalog?->guidance($id)->content ?? 'text unknown') . ' (' . $id . ')',
+            static fn (string $id): string => '  - ' . self::oneLine($catalog?->proposal($id)->proposedChange ?? 'text unknown') . ' (' . $id . ')',
             array_values(array_unique($ids)),
         )];
     }
@@ -259,18 +263,24 @@ final readonly class QuickTaskContext
             return [[], []];
         }
         if ($projection['precedents'] === []) {
-            return [['Learning notes: unknown. ' . TerminalText::line($projection['message'])], []];
+            return [['Learning notes: unknown. ' . self::oneLine($projection['message'])], []];
         }
         $title = 'Learning notes (earlier cases, not instructions)';
         $more = count($projection['precedents']) - self::MAX_NOTES;
 
         return [[$title . ($more > 0 ? ', and ' . $more . ' more:' : ':')], array_map(
             static fn (array $note): string => '  - ' . implode(': ', array_filter([
-                TerminalText::line($note['title'] ?? ''),
-                TerminalText::line($note['guidance'] ?? ''),
-            ], static fn (string $part): bool => $part !== '')) . ' (' . TerminalText::line($note['note_id']) . ')',
+                self::oneLine($note['title'] ?? ''),
+                self::oneLine($note['guidance'] ?? ''),
+            ], static fn (string $part): bool => $part !== '')) . ' (' . self::oneLine($note['note_id']) . ')',
             array_slice($projection['precedents'], 0, self::MAX_NOTES),
         )];
+    }
+
+    /** Also ends a line at U+2028 and U+2029, so text from a rule or a note never looks like a line of `quick`. */
+    private static function oneLine(string $text): string
+    {
+        return TerminalText::line(str_replace(["\u{2028}", "\u{2029}"], "\n", $text));
     }
 
     /** @param array<string> $values */

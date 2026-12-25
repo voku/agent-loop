@@ -51,6 +51,7 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
         self::assertCount(1, $sentence);
         self::assertLessThanOrEqual(300, strlen($sentence[0]));
         self::assertStringContainsString('`{{agent_loop_cli}} quick --help` before you read the code', $sentence[0]);
+        self::assertStringContainsString('If its rules fit, run `quick`', $sentence[0]);
         self::assertStringContainsString('Otherwise use `workflow plan`.', $sentence[0]);
         self::assertStringNotContainsString('60 lines', $router);
     }

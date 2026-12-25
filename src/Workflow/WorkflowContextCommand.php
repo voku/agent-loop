@@ -360,12 +360,7 @@ final readonly class WorkflowContextCommand
         $presentationLanguage = WorkflowPresentationLanguage::resolve($this->rootPath);
         $lines[] = [
             'line' => 'Response language: ' . $presentationLanguage->language
-                . match ($presentationLanguage->source) {
-                    WorkflowPresentationLanguage::SOURCE_HOST_SESSION => ' (host session; project: ' . $prompting['language'] . ')',
-                    WorkflowPresentationLanguage::SOURCE_LOCAL => ' (' . ProjectLayout::LOCAL_CONFIG_RELATIVE . '; project: ' . $prompting['language'] . ')',
-                    WorkflowPresentationLanguage::SOURCE_USER_DEFAULT => ' (user default; project: ' . $prompting['language'] . ')',
-                    default => '',
-                }
+                . self::languageSource($presentationLanguage->source, $prompting['language'])
                 . '; preserve source text, technical identifiers, evidence citations, and required machine-readable status tokens.',
             'notable' => $presentationLanguage->source !== WorkflowPresentationLanguage::SOURCE_PROJECT || $prompting['language'] !== $default['prompting']['language'],
         ];
@@ -385,6 +380,16 @@ final readonly class WorkflowContextCommand
         }
 
         return $lines;
+    }
+
+    private static function languageSource(string $source, string $projectLanguage): string
+    {
+        return match ($source) {
+            WorkflowPresentationLanguage::SOURCE_HOST_SESSION => ' (host session; project: ' . $projectLanguage . ')',
+            WorkflowPresentationLanguage::SOURCE_LOCAL => ' (' . ProjectLayout::LOCAL_CONFIG_RELATIVE . '; project: ' . $projectLanguage . ')',
+            WorkflowPresentationLanguage::SOURCE_USER_DEFAULT => ' (user default; project: ' . $projectLanguage . ')',
+            default => '',
+        };
     }
 
     /**
