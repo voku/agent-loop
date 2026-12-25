@@ -69,7 +69,7 @@ final class ReviewerCatalog
             'skill' => 'code-review-error-handling',
             'available' => true,
             'focus' => 'Review failure paths: propagation, timeouts, retries and idempotency, partial failure and cleanup. '
-                . 'changes_required only for a Contract defect; record other points as observations.',
+                . 'changes_required only for a Contract defect; record other points as non-blocking.',
         ],
         'simplicity' => [
             'role' => 'simplicity-review',
@@ -77,7 +77,7 @@ final class ReviewerCatalog
             'skill' => 'code-review-simplicity',
             'available' => true,
             'focus' => 'Review YAGNI, needless indirection, dead or duplicated logic. '
-                . 'changes_required only for a Contract defect; record preference points as observations.',
+                . 'changes_required only for a Contract defect; record preference points as non-blocking.',
         ],
         'type-safety' => [
             'role' => 'type-safety-review',
@@ -85,7 +85,7 @@ final class ReviewerCatalog
             'skill' => 'code-review-type-safety',
             'available' => true,
             'focus' => 'Review type and shape contracts: unsafe coercion, nullability, unvalidated input shapes. '
-                . 'changes_required only for a Contract defect; record other points as observations.',
+                . 'changes_required only for a Contract defect; record other points as non-blocking.',
         ],
         'independent-verification' => [
             'role' => 'independent-verification-review',

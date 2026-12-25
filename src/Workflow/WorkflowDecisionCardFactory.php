@@ -43,6 +43,9 @@ final readonly class WorkflowDecisionCardFactory
     /** Stands between the label of a Contract list and an entry the revision added, in a line of why_now.changes. */
     public const string ADDED = ': + ';
 
+    /** The validation policy source of a Contract whose checks before a review are the project's committed ones. */
+    public const string MATCHES_PROJECT = 'Matches project default at Contract base';
+
     /**
      * Every choice id a card can offer, per card (#1355). A choice outside this catalog is refused
      * when the card is built, so each new choice is declared here, where
@@ -1035,7 +1038,7 @@ final readonly class WorkflowDecisionCardFactory
             $contract->preReviewValidation === [] => 'Full pre-review validation (no focused policy)',
             !$usable => 'No usable project default at Contract base',
             $default === [] => 'No project default configured',
-            $default === $contract->preReviewValidation => 'Matches project default at Contract base',
+            $default === $contract->preReviewValidation => self::MATCHES_PROJECT,
             default => 'Differs from project default at Contract base',
         };
 

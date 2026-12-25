@@ -28,7 +28,7 @@ Findings are **not** durable memory. A Run learning close-out records what happe
 | One-off fix / already known | `no_durable_learning` | `vendor/bin/agent-loop workflow learn <task-id> --status no_durable_learning --by <actor> [--reason <why>]` | `--status`, `--by`; `--reason` while review observations exist |
 | Out-of-scope follow-up | `follow_up_required` | `vendor/bin/agent-loop workflow learn <task-id> --follow-up <ref> --by <actor>` | `--follow-up <ref>`, `--by` |
 
-`--finding` and `--follow-up` already state the decision. `--reason` is optional context: do not write a sentence to say nothing durable was learned. The one exception: `no_durable_learning` while passing reviews recorded observations needs a reason that says why they need no durable Learning.
+`--finding` and `--follow-up` already state the decision. `--reason` is optional context: do not write a sentence to say nothing durable was learned. The one exception: `no_durable_learning` while reviews recorded observations needs a reason that says why they need no durable Learning.
 
 ## Fast Path Sequence
 
@@ -44,7 +44,7 @@ Findings are **not** durable memory. A Run learning close-out records what happe
    vendor/bin/agent-loop learn validate
    ```
 3. **Evaluate Reusable Learning, Then Record the Decision:** Before choosing the Learning disposition, decide whether the run exposed an evidence-backed reusable lesson. Finding creation stays sparse, but this evaluation is not optional.
-   - First read the observations that passing reviews recorded: `review_observations` in `vendor/bin/agent-loop pipeline status <task-id> --format=json`, also projected under `learning_disposition` in the `finish` JSON. While any exist, capture the reusable ones as Findings and/or link the issue that tracks the rest with a follow-up reference. `no_durable_learning` stays allowed only with a reason that says why they need no durable Learning (`finish --learning-reason <text>`, `workflow learn --reason <text>`).
+   - First read the observations that reviews recorded: `review_observations` in `vendor/bin/agent-loop pipeline status <task-id> --format=json`, also projected under `learning_disposition` in the `finish` JSON. While any exist, capture the reusable ones as Findings and/or link the issue that tracks the rest with a follow-up reference. `no_durable_learning` stays allowed only with a reason that says why they need no durable Learning (`finish --learning-reason <text>`, `workflow learn --reason <text>`).
    - Reusable lesson: capture it through the Learning owner with the governed Run's session, then reference the resulting Finding. `finish` and `workflow learn` accept only a validated Finding whose task and session match the Run; without `--session` the owner stores `manual:<finding-id>` and both refuse the Finding for this Run. A captured Finding stays a candidate until a human validates it; when the human's validated conclusion is already known at finish time, `finish` records it with the Run's session instead, from one aligned set of `--finding-observation`, `--finding-hypothesis`, `--finding-conclusion`, `--finding-confidence` and `--finding-sensitivity`.
    - A Finding's scope decides where Recall later offers the lesson. `finish --finding-*` gives it the Contract scope, where the fix happened. When the lesson applies elsewhere, capture it with `--scope <where it applies>` (repeatable; the directory when sibling files must receive it).
      ```bash

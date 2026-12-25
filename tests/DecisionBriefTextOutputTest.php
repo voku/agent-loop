@@ -28,9 +28,10 @@ final class DecisionBriefTextOutputTest extends TestCase
 {
     /**
      * Rows of `enter` for a first-revision approval with one path, one criterion and one validation command; the full
-     * output has 91. #1851 added Pause and Abandon, one row each, and Abandon's command (29 before).
+     * output has 91. #1851 added Pause and Abandon, one row each, and Abandon's command (29 before). The note that the
+     * agent still has to explain the change takes three (32 before).
      */
-    private const int FIRST_REVISION_ROWS = 32;
+    private const int FIRST_REVISION_ROWS = 35;
 
     private const array PLAN = ['--by', 'claude', '--file', 'src/Foo.php', '--goal', 'Add a bye() method to Foo that returns "bye".', '--acceptance', 'Foo::bye() returns the string bye.', '--validation', 'php -l src/Foo.php'];
 
@@ -60,14 +61,14 @@ final class DecisionBriefTextOutputTest extends TestCase
     {
         $this->plan('DEMO-1');
         $decision = $this->json('enter', ['DEMO-1', '--details'])['human_decision'];
-        $brief = $decision['brief']['lines'];
+        $brief = $decision['brief']['human']['lines'];
 
         $text = $this->text('enter', ['DEMO-1']);
         $rows = explode("\n", rtrim($text, "\n"));
 
         self::assertSame(['agent-loop enter DEMO-1', 'Run: task:DEMO-1:planned', 'State: incomplete', ''], array_slice($rows, 0, 4));
         self::assertSame('Decision: Approve Contract DEMO-1 revision 1?', $rows[4], 'the question is the first row after the header');
-        self::assertSame($brief, array_slice($rows, 4, count($brief)), 'the brief prints row for row, as the JSON carries it');
+        self::assertSame($brief, array_slice($rows, 4, count($brief)), 'what a person reads prints row for row, as the JSON carries it');
         self::assertSame('Full card: agent-loop enter DEMO-1 --details', $rows[4 + count($brief) - 1]);
         self::assertSame([
             '',
@@ -95,7 +96,7 @@ final class DecisionBriefTextOutputTest extends TestCase
     public function testDetailsPrintsTheBriefThenTheFullCardAndTheContext(): void
     {
         $this->plan('DEMO-1');
-        $brief = $this->json('enter', ['DEMO-1'])['human_decision']['brief']['lines'];
+        $brief = $this->json('enter', ['DEMO-1', '--details'])['human_decision']['brief']['human']['lines'];
 
         $text = $this->text('enter', ['DEMO-1', '--details']);
 
@@ -194,12 +195,12 @@ final class DecisionBriefTextOutputTest extends TestCase
     {
         $this->plan('DEMO-1');
         $this->plan('DEMO-1', ['--supersede', '--by', 'claude', '--file', 'src/Foo.php', '--file', 'tests/FooTest.php', '--goal', 'Add a bye() method to Foo that returns "bye".', '--acceptance', 'Foo::bye() returns the string bye.', '--validation', 'php -l src/Foo.php']);
-        $brief = $this->json('enter', ['DEMO-1'])['human_decision']['brief']['lines'];
+        $brief = $this->json('enter', ['DEMO-1', '--details'])['human_decision']['brief']['human']['lines'];
 
         $text = $this->text('enter', ['DEMO-1']);
 
         self::assertStringContainsString("\n\n" . implode("\n", $brief) . "\n\nCommands:\n  Approve: agent-loop workflow approve DEMO-1 --revision 2 --by <named-actor>" . ApprovalCommandDigest::suffix($this->root, 'DEMO-1') . "\n", $text);
-        self::assertStringContainsString("\nDecision: Approve Contract DEMO-1 revision 2?\nWhy now: Revision 2 replaces revision 1, which was never approved.\nGoal: ", $text);
+        self::assertStringContainsString("\nDecision: Approve Contract DEMO-1 revision 2?\nWhy now: Revision 2 replaces revision 1, which was never approved.\n\nAbout this change: ", $text);
         self::assertStringContainsString("\nValidation: php -l src/Foo.php\n", $text);
         self::assertStringContainsString("\n\nChanges since revision 1: Scope: + tests/FooTest.php\n\nWhat approval authorizes: ", $text, 'the differences follow the Contract');
         self::assertStringNotContainsString('(new revision 2)', $text, 'the Contract details print only with --details');
@@ -368,7 +369,7 @@ final class DecisionBriefTextOutputTest extends TestCase
         self::assertSame([], array_diff_key($short, $full), '--details adds only');
         self::assertArrayNotHasKey('card', $short['human_decision']);
         self::assertArrayHasKey('card', $full['human_decision']);
-        unset($full['human_decision']['card'], $full['human_decision']['brief']['blocks']);
+        unset($full['human_decision']['card'], $full['human_decision']['brief']['blocks'], $full['human_decision']['brief']['human']['blocks'], $full['human_decision']['brief']['human']['lines']);
         self::assertSame($full['human_decision'], $short['human_decision']);
     }
 
@@ -382,7 +383,7 @@ final class DecisionBriefTextOutputTest extends TestCase
     public function testWorkflowPlanPrintsTheBriefAndKeepsTheCardBehindDetails(): void
     {
         $text = $this->plan('DEMO-1');
-        $brief = $this->json('enter', ['DEMO-1'])['human_decision']['brief']['lines'];
+        $brief = $this->json('enter', ['DEMO-1', '--details'])['human_decision']['brief']['human']['lines'];
 
         self::assertStringStartsWith("[OK] workflow plan: candidate Contract created for DEMO-1 revision 1\n[OK] workflow plan: durable source ", $text);
         self::assertStringEndsWith(
@@ -410,7 +411,7 @@ final class DecisionBriefTextOutputTest extends TestCase
                 $short = json_decode(str_replace($other, '<root>', $this->plan('DEMO-2', [...self::PLAN, '--format=json'], $other)), true, 512, JSON_THROW_ON_ERROR);
                 $full = json_decode(str_replace($third, '<root>', $this->plan('DEMO-2', [...self::PLAN, '--format=json', '--details'], $third)), true, 512, JSON_THROW_ON_ERROR);
                 self::assertArrayHasKey('card', $full['human_decision']);
-                unset($full['human_decision']['card'], $full['human_decision']['brief']['blocks']);
+                unset($full['human_decision']['card'], $full['human_decision']['brief']['blocks'], $full['human_decision']['brief']['human']['blocks'], $full['human_decision']['brief']['human']['lines']);
                 self::assertSame($full, $short);
             } finally {
                 exec('rm -rf ' . escapeshellarg($third));
@@ -448,13 +449,13 @@ final class DecisionBriefTextOutputTest extends TestCase
         (new WorkflowInteractionCommand())->run(['sess-de', 'collaborative']);
         (new WorkflowInteractionCommand())->run(['sess-de', '--language=de-DE']);
         ob_end_clean();
-        $brief = $this->json('enter', ['DEMO-1'])['human_decision']['brief'];
+        $brief = $this->json('enter', ['DEMO-1', '--details'])['human_decision']['brief'];
         self::assertSame('de', $brief['language']);
 
         $text = $this->text('enter', ['DEMO-1']);
 
         self::assertSame(
-            "agent-loop enter DEMO-1\nRun: task:DEMO-1:planned\nZustand: incomplete\n\n" . implode("\n", $brief['lines']) . "\n\nBefehle:\n"
+            "agent-loop enter DEMO-1\nRun: task:DEMO-1:planned\nZustand: incomplete\n\n" . implode("\n", $brief['human']['lines']) . "\n\nBefehle:\n"
             . "  Freigeben: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>" . ApprovalCommandDigest::suffix($this->root, 'DEMO-1') . "\n"
             . "  Freigeben und selbstständig weiterarbeiten: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>" . ApprovalCommandDigest::suffix($this->root, 'DEMO-1') . " --continue-autonomously sess-de\n"
             . "  Änderungen anfordern: agent-loop workflow request-changes DEMO-1 --revision 1 --by <actor> --reason <reason>\n"

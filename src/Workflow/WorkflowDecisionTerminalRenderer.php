@@ -83,7 +83,8 @@ final readonly class WorkflowDecisionTerminalRenderer
     public function rows(array $decision, bool $commands = true): ?array
     {
         $brief = is_array($decision['brief'] ?? null) ? $decision['brief'] : [];
-        $sections = self::sections(is_array($brief['blocks'] ?? null) ? $brief['blocks'] : []);
+        $blocks = $brief['human']['blocks'] ?? $brief['blocks'] ?? null;
+        $sections = self::sections(is_array($blocks) ? $blocks : []);
         if ($sections === []) {
             return null;
         }
@@ -204,7 +205,9 @@ final readonly class WorkflowDecisionTerminalRenderer
                 : WorkflowTextRows::wrap($indent . WorkflowTextRows::bound($entry['values'][0], $named), true, null, null, $this->width, '');
         }
         $warning = $entry['label'] === rtrim($catalog->text('Warning: '), ': ');
-        $checked = $entry['label'] !== $catalog->text('Stage message (written by the stage, not checked by agent-loop)');
+        $checked = $entry['label'] !== $catalog->text('Stage message (written by the stage, not checked by agent-loop)')
+            && $entry['label'] !== $catalog->text('About this change (written by the agent, not checked by agent-loop)')
+            && !str_starts_with($entry['label'], explode('%s', $catalog->text('According to the agent: %s'))[0]);
         $values = $entry['values'];
         if ($entry['kind'] === 'proof' && count($values) === 2) {
             // The brief's own sentence, without the label this layout prints beside it.

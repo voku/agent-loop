@@ -49,7 +49,7 @@ final class JsonAnswer
             if ($key === 'human_decision' && !$details && is_array($value) && is_array($value['brief'] ?? null)) {
                 // The brief is what the owner reads; its blocks and the card say the same again. A card that could not
                 // be built stays visible as null.
-                unset($value['brief']['blocks']);
+                unset($value['brief']['blocks'], $value['brief']['human']['blocks'], $value['brief']['human']['lines']);
                 if (is_array($value['card'] ?? null)) {
                     unset($value['card']);
                 }

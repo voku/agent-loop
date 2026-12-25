@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use Closure;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Workflow\Explanation\DecisionExplanation;
+use voku\AgentLoop\Workflow\Explanation\ExplanationBlock;
 
 /**
  * The short form of a decision card: the lines a host relays unchanged before it asks a human.
@@ -29,6 +32,16 @@ final readonly class WorkflowDecisionBrief
 
     private const int GOAL_ROWS = 2;
     private const int STAGE_MESSAGE_ROWS = 4;
+    private const array RENDER = ['format' => 'gfm', 'allowed' => ['strong', 'list', 'code_span', 'table', 'backslash_escape', 'entity_reference']];
+
+    /** A project's pattern that names test files: a test directory, or a file name that ends like a test's. */
+    private const string TEST_PATTERN = '~(?:^|/)(?:[Tt]ests?|[Ss]pecs?|__tests__)/|(?:Test|Tests|Cest|Spec|[._-]test|[._-]spec)\.[^/]+$~D';
+
+    /**
+     * A check of the project that runs all its tests: a test tool with nothing but options that are known to leave no
+     * test out while the check still passes, or a Composer script called test or ci.
+     */
+    private const string TEST_RUN = '~^(?:php )?(?:\S*/)?(?:phpunit|paratest|pest)(?: --(?:no-(?:progress|coverage|output)|testdox|compact|parallel|functional|random-order|ci|coverage|coverage-text|stop-on-(?:failure|error)|(?:fail|do-not-fail)-on-[a-z-]+|display-[a-z-]+|colors(?:=[a-z]+)?|(?:processes|order-by|min)(?:[ =][\w.,-]+)?))*$|^composer (?:run |run-script )?(?:tests?|ci)$~D';
 
     private function __construct(private MessageCatalog $catalog)
     {
@@ -37,20 +50,24 @@ final readonly class WorkflowDecisionBrief
     /**
      * @param array<string, mixed> $subject the decision subject; only an Attention's stage message is read from it,
      *        because the card keeps model-written stage text out of its own fields
+     * @param DecisionExplanation|null $explanation the agent's saved explanation of exactly this decision
+     * @param bool $explanationMissing the project asks for an explanation and none is saved for this decision
+     * @param bool $settingsChanged the project configuration differs between the compared revision and this one
      * @return array{language: string, translate_to: string|null, width: int, lines: list<string>, markdown: string,
      *     blocks: list<list<array{kind: string, label: string|null, values: list<string>, literal: bool}>>,
+     *     human?: array{lines: list<string>, markdown: string, blocks: list<list<array{kind: string, label: string|null, values: list<string>, literal: bool}>>, render: array{format: string, allowed: list<string>}},
      *     render: array{format: string, allowed: list<string>}, choices: list<array{id: string, label: string, effect: string, command: string|null}>}
      */
-    public static function forCard(WorkflowDecisionCard $card, array $subject): array
+    public static function forCard(WorkflowDecisionCard $card, array $subject, ?DecisionExplanation $explanation = null, bool $explanationMissing = false, bool $settingsChanged = false): array
     {
         return [
             'language' => $card->language,
             // The card states the two languages differently exactly when no catalog serves the requested one.
             'translate_to' => $card->requestedLanguage === $card->language ? null : $card->requestedLanguage,
             'width' => self::WIDTH,
-            ...(new self(MessageCatalog::forLanguage($card->language)))->lines($card, $subject),
+            ...(new self(MessageCatalog::forLanguage($card->language)))->lines($card, $subject, $explanation, $explanationMissing, $settingsChanged),
             // Exactly what markdown() writes: bold labels, lists, code spans, the proof table and its escapes.
-            'render' => ['format' => 'gfm', 'allowed' => ['strong', 'list', 'code_span', 'table', 'backslash_escape', 'entity_reference']],
+            'render' => self::RENDER,
             'choices' => array_map(static fn (array $choice): array => [
                 'id' => $choice['id'],
                 'label' => $choice['label'],
@@ -79,13 +96,13 @@ final readonly class WorkflowDecisionBrief
     }
 
     /**
-     * The brief as sections of entries, each section a group a human reads together; `lines`, `markdown` and
-     * `blocks` are all rendered from the same entries, so they state the same facts in the same order.
+     * The brief as sections of entries, each section a group a human reads together. For a Contract approval, `human`
+     * is the same brief as a person reads it (human()); `lines`, `markdown` and `blocks` keep every entry.
      *
      * @param array<string, mixed> $subject
-     * @return array{lines: list<string>, markdown: string, blocks: list<list<array{kind: string, label: string|null, values: list<string>, literal: bool}>>}
+     * @return array{lines: list<string>, markdown: string, blocks: list<list<array{kind: string, label: string|null, values: list<string>, literal: bool}>>, human?: array{lines: list<string>, markdown: string, blocks: list<list<array{kind: string, label: string|null, values: list<string>, literal: bool}>>, render: array{format: string, allowed: list<string>}}}
      */
-    private function lines(WorkflowDecisionCard $card, array $subject): array
+    private function lines(WorkflowDecisionCard $card, array $subject, ?DecisionExplanation $explanation, bool $explanationMissing, bool $settingsChanged): array
     {
         $approval = $card->type === 'contract_approval';
         // The decision; what may change; what it is checked against; where it stands; how to answer.
@@ -179,25 +196,304 @@ final readonly class WorkflowDecisionBrief
 
         // The differences from the earlier revision are a group of their own, below the Contract they led to.
         array_splice($sections, 3, 0, [$changes]);
-        $sections = array_values(array_filter($sections, static fn (array $section): bool => $section !== []));
+        $brief = $this->rendered($sections);
+        if ($approval) {
+            $human = $this->rendered($this->human($sections, $card, $explanation, $explanationMissing, $settingsChanged), $explanation !== null);
+            $brief['human'] = $human + ['render' => ['format' => 'gfm', 'allowed' => [...self::RENDER['allowed'], 'blockquote']]];
+        }
+
+        return $brief;
+    }
+
+    /**
+     * `lines`, `markdown` and `blocks` are all rendered from the same entries, so they state the same facts in the
+     * same order.
+     *
+     * @param list<list<array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>}>> $sections
+     * @param bool $quoted the second section is the agent's text: its Markdown is one quote, so no line of it can
+     *        pass for a line of agent-loop's
+     * @return array{lines: list<string>, markdown: string, blocks: list<list<array{kind: string, label: string|null, values: list<string>, literal: bool}>>}
+     */
+    private function rendered(array $sections, bool $quoted = false): array
+    {
         $lines = [];
         $markdown = [];
         $blocks = [];
-        foreach ($sections as $index => $section) {
+        foreach (array_values(array_filter($sections, static fn (array $section): bool => $section !== [])) as $index => $section) {
             if ($index > 0) {
                 $lines[] = '';
             }
             $block = [];
+            $texts = [];
             foreach ($section as $entry) {
                 array_push($lines, ...$entry['rows']);
-                $markdown[] = $this->markdown($entry);
+                $texts[] = $this->markdown($entry);
                 unset($entry['rows']);
                 $block[] = $entry;
             }
+            $text = implode("\n\n", $texts);
+            $markdown[] = $quoted && $index === 1 ? '> ' . str_replace("\n", "\n> ", $text) : $text;
             $blocks[] = $block;
         }
 
         return ['lines' => $lines, 'markdown' => implode("\n\n", $markdown), 'blocks' => $blocks];
+    }
+
+    /**
+     * What a person reads before a Contract approval: the entries of the brief, with the agent's explanation in
+     * front of the Contract. Every entry is shown, also one that is new to the brief, except what leftOut() names;
+     * the last section says what that is and how much of it.
+     *
+     * @param list<list<array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>}>> $sections
+     * @return list<list<array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>}>>
+     */
+    private function human(array $sections, WorkflowDecisionCard $card, ?DecisionExplanation $explanation, bool $explanationMissing, bool $settingsChanged): array
+    {
+        if ($settingsChanged) {
+            $this->text($sections[3], sprintf($this->t('The project settings (%s) changed since that revision, or the two versions cannot be compared. This text shows only some of them, as they are now: look at the file before you approve.'), ProjectLayout::CONFIG_RELATIVE));
+        }
+        $taskId = is_string($card->subject['task_id'] ?? null) ? self::clean($card->subject['task_id']) : '<task-id>';
+        $leftOut = $this->leftOut($card, !$settingsChanged && ($card->subject['project_config_changed'] ?? false) !== true);
+        $interview = explode('%d', $this->t('Developer interview: %d answered, %d waived, %d open'))[0];
+        $left = [];
+        $goal = [];
+        foreach ($sections as $index => $section) {
+            $kept = [];
+            foreach ($section as $entry) {
+                $hidden = $leftOut($entry);
+                if ($hidden !== []) {
+                    // Two rows only comment on the rows before them, which are counted.
+                    $comment = in_array($entry['label'], [rtrim($this->t('Validation policy: '), ': '), rtrim($this->t('Clarify before approval: '), ': ')], true);
+                    foreach ($comment ? [] : $hidden as $what) {
+                        $left[$what] = ($left[$what] ?? 0) + 1;
+                    }
+                    $values = array_values(array_diff_key($entry['values'], $hidden));
+                    $label = $entry['label'] === $this->t('Validation') ? $this->t("Validation beyond the project's usual checks") : $entry['label'] ?? '';
+                    $this->entry($kept, $label, $values, $entry['literal']);
+                } elseif ($entry['label'] === $this->t('Goal')) {
+                    $goal[] = $entry;
+                } else {
+                    $kept[] = $entry;
+                    if ($entry['label'] === null && str_starts_with($entry['values'][0], $interview)) {
+                        $this->otherQuestions($kept, $card);
+                    }
+                }
+            }
+            $sections[$index] = $kept;
+        }
+        // The goal opens the Contract, which starts below the agent's text and is all that an approval covers. Without
+        // that text it stays below the question, as in the full list.
+        $about = [];
+        if ($explanation !== null) {
+            $this->introduction($about, $taskId, $explanation);
+            $contract = [];
+            $this->text($contract, $this->t('The Contract follows. You approve only the Contract: the text above explains it and changes nothing in it.'));
+            $goal = [...$contract, ...$goal];
+        } elseif ($explanationMissing) {
+            $this->entry($about, $this->t('About this change'), [sprintf($this->t('not written for the current state yet. The agent owes you this before you answer: `%s`'), 'agent-loop workflow explain ' . $taskId . ' --template')]);
+        }
+        if ($about === []) {
+            $sections[0] = [...$sections[0], ...$goal];
+        } else {
+            $sections[1] = [...$goal, ...$sections[1]];
+            array_splice($sections, 1, 0, [$about]);
+        }
+        if ($left !== []) {
+            $what = array_map(fn (string $kind, int $count): string => sprintf($this->t($kind), $count), array_keys($left), $left);
+            $row = [];
+            $this->entry($row, sprintf($this->t('Not shown here (%d)'), array_sum($left)), [implode(' · ', $what) . '. ' . $this->t('Your approval covers these too; the full card lists them.')]);
+            // Above the last row, which names the command of the full card.
+            array_splice($sections[count($sections) - 1], -1, 0, $row);
+        }
+
+        return $sections;
+    }
+
+    /**
+     * The entries of a Contract approval that say the same on every approval of the project, or only name test files.
+     * Nothing else is left out: a limit, a criterion, a warning, an unknown, a check that is not the project's own
+     * and any entry this list does not name are shown.
+     *
+     *  - Test files, as contract.focused_test_paths names them at the Contract base commit, and those patterns. When
+     *    a pattern does not name test files or the owner warns about one, both are shown; when the change is only about
+     *    tests, the files are.
+     *  - The project's own checks before each review, and validation commands that the project declares itself. Where
+     *    those checks run all tests of the project before each review, also a command that only runs such test files. Each
+     *    kind has its own count, so a Contract that runs no test of its own can be told from one that does.
+     *  - The project's review policy and workspace. The CI jobs that stand for a command are shown.
+     *  - Who planned and approved a revision, when each is one word such as `agent`, with the note to compare that
+     *    text with the criteria. Longer text may state an intent and is shown.
+     *
+     * @param bool $settled false when the project configuration is not the one of the earlier revision: then everything
+     *        that comes from that file is shown
+     * @return Closure(array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>}): array<int, string> the kind of each value that is left out
+     */
+    private function leftOut(WorkflowDecisionCard $card, bool $settled): Closure
+    {
+        $subject = $card->subject;
+        $strings = static fn (string $part, string $key): array => self::strings(is_array($subject[$part] ?? null) ? $subject[$part][$key] ?? null : null);
+        $patterns = $strings('focused_test_paths', 'patterns');
+        $testsOnly = $settled && $strings('focused_test_paths', 'warnings') === [] && preg_grep(self::TEST_PATTERN, $patterns, PREG_GREP_INVERT) === [];
+        // A pattern without a literal extension also matches directories, and one of those covers everything below it.
+        $testFiles = $testsOnly ? array_map(FocusedTestPathPattern::fromString(...), array_values(preg_grep('~\.[^./*]+$~D', $patterns) ?: [])) : [];
+        $isTest = static fn (string $path): bool => FocusedTestPathPattern::matching($testFiles, $path) !== [];
+        $aboutTests = array_filter($card->mayChange, $isTest) === $card->mayChange;
+
+        $own = $settled && ($subject['validation_policy_source'] ?? null) === WorkflowDecisionCardFactory::MATCHES_PROJECT;
+        $before = $own ? $strings('validation_policy', 'pre_review') : [];
+        $testsRun = preg_grep(self::TEST_RUN, $before) !== [];
+        $checks = $settled ? [...$strings('validation_guidance', 'checks'), ...$before] : [];
+        $prepare = $settled ? $strings('validation_guidance', 'prepare') : [];
+        $usual = static fn (string $command): ?string => match (true) {
+            // A command in both lists checks nothing by itself.
+            in_array($command, $prepare, true) => "the project's preparation commands (%d)",
+            in_array($command, $checks, true) => "the project's own checks (%d)",
+            $testsRun && self::runsOnlyTests($command, $isTest) => 'commands that only run test files (%d)',
+            default => null,
+        };
+        // The card's warning names a command of several lines by its number in the whole list.
+        $numbered = preg_grep('/\R/', array_map(trim(...), $card->proof['validation']['planned'])) !== [];
+
+        $names = true;
+        foreach (is_array($subject['owner_attributions'] ?? null) ? $subject['owner_attributions'] : [] as $attribution) {
+            $names = $names && is_array($attribution) && is_string($attribution['value'] ?? null) && preg_match('/\A[\p{L}\p{N}._@-]+\z/u', $attribution['value']) === 1;
+        }
+        $label = fn (string $english): string => rtrim($this->t($english), ': ');
+        $settings = [$label('Review policy committed at the Contract base commit'), $label("Workspace: the Run's own worktree: "), $label('enter runs there once:')];
+        // The brief may cut an added entry, so the card's own list decides; both have the same order.
+        $added = array_filter($card->whyNow['changes'], function (string $change) use ($isTest, $usual): bool {
+            [$list, $entry] = [...explode(WorkflowDecisionCardFactory::ADDED, $change, 2), ''];
+
+            return ($list === $this->t('Scope') && $isTest($entry)) || ($list === $this->t('Validation') && $usual($entry) !== null);
+        });
+        $kind = static fn (array $values, string $what): array => array_fill_keys(array_keys($values), $what);
+
+        return static fn (array $entry): array => match (true) {
+            $entry['label'] === null => [],
+            $entry['label'] === $label('May change') => $kind($aboutTests ? [] : array_filter($entry['values'], $isTest), 'test files that may change (%d)'),
+            $entry['label'] === $label('May join later without a new approval') => $kind($testsOnly ? $entry['values'] : [], 'patterns for test files that may join later without a new approval (%d)'),
+            $entry['label'] === $label('Validation') => array_filter($numbered ? [] : array_map($usual, $entry['values']), is_string(...)),
+            in_array($entry['label'], [$label('Runs before each review'), $label('Validation policy: ')], true) => $kind($own ? $entry['values'] : [], "the project's checks before each review (%d)"),
+            in_array($entry['label'], $settings, true) => $kind($settled ? $entry['values'] : [], "the project's review and workspace settings (%d)"),
+            in_array($entry['label'], [$label('Contract attribution text (self-asserted, not authenticated)'), $label('Clarify before approval: ')], true) => $kind($names ? $entry['values'] : [], 'who planned and approved (%d)'),
+            // When that is all that changed, it is the reason for the question.
+            str_starts_with($entry['label'], $label('Changes')) => $kind(array_diff_key($entry['values'], $added) === [] ? [] : array_intersect_key($entry['values'], $added), 'added test files and usual validation commands under the changes (%d)'),
+            default => [],
+        };
+    }
+
+    /**
+     * Whether a command only runs PHPUnit, Paratest or Pest on named test files. An option that is not listed here,
+     * a quote or a shell character makes it a command to look at.
+     *
+     * @param Closure(string): bool $isTest
+     */
+    private static function runsOnlyTests(string $command, Closure $isTest): bool
+    {
+        if (preg_match('~\A(?:\./)?vendor/bin/(?:phpunit|paratest|pest)((?: --(?:filter[ =][\w:]+|fail-on-[a-z]+|display-[a-z]+|no-coverage))*)((?: [\w./-]+)+)\z~', $command, $match) !== 1) {
+            return false;
+        }
+        $files = explode(' ', trim($match[2]));
+
+        return array_filter($files, $isTest) === $files;
+    }
+
+    /**
+     * What the change is about, from the agent's saved explanation: its title and summary, then its text, facts,
+     * assumptions, unknowns and alternatives. agent-loop checked none of it, so every label says whose text it is.
+     * Evidence, diagrams and tables stay on the explanation page, and the agent gives its preference as its own line
+     * below the brief.
+     *
+     * @param list<array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>}> $section
+     */
+    private function introduction(array &$section, string $taskId, DecisionExplanation $explanation): void
+    {
+        $this->entry($section, $this->t('About this change (written by the agent, not checked by agent-loop)'), [$explanation->title], prose: true);
+        $agent = function (?string $title, string $kind, array $entries) use (&$section): void {
+            // Only a text goes by its title alone: an assumption or an unknown must not read like a fact.
+            $name = $title === null ? $this->t($kind) : ($kind === 'Details' ? '' : $this->t($kind) . ': ') . mb_strimwidth(self::clean($title), 0, 60, '…', 'UTF-8');
+            $this->entry($section, sprintf($this->t('According to the agent: %s'), $name), $entries, prose: true);
+        };
+        $agent(null, 'Summary', self::paragraphs($explanation->summary ?? ''));
+        $statements = fn (ExplanationBlock $block): array => array_map(fn (ExplanationBlock $item): string => $item->text('statement') . ($item->optional('basis') === 'reported' ? $this->t(' (reported to the agent, not checked)') : ''), $block->items());
+        foreach ($explanation->views() as $block) {
+            match ($block->kind()) {
+                'text' => $agent($block->optional('title'), 'Details', self::paragraphs($block->text('body'))),
+                'facts' => $agent($block->optional('title'), 'Facts', $statements($block)),
+                'assumptions' => $agent($block->optional('title'), 'Assumptions', $statements($block)),
+                'unknowns' => $agent($block->optional('title'), 'Unknowns', $this->unknowns($block)),
+                'alternatives' => $agent($block->optional('title'), 'Alternatives', array_map(self::alternative(...), $block->items())),
+                default => null,
+            };
+        }
+        $this->labelled($section, $this->t('Evidence, diagrams and tables: '), 'agent-loop enter ' . $taskId . ' --visual', true);
+    }
+
+    /**
+     * The interview questions that the full list only counts: waived, open, or asked of the agent.
+     *
+     * @param list<array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>}> $section
+     */
+    private function otherQuestions(array &$section, WorkflowDecisionCard $card): void
+    {
+        $questions = is_array($card->subject['developer_interview'] ?? null) ? $card->subject['developer_interview']['questions'] ?? null : null;
+        foreach (array_filter(is_array($questions) ? $questions : [], is_array(...)) as $question) {
+            $answer = $question['answer'] ?? null;
+            $toAgent = ($question['asked_by_role'] ?? null) === ContractInterviewQuestion::ROLE_DEVELOPER;
+            if (is_array($answer) && !$toAgent) {
+                continue;
+            }
+            $waiver = $question['waiver'] ?? null;
+            $this->text($section, $toAgent
+                ? sprintf($this->t('  %s (%s asks the agent): %s'), self::field($question, 'id'), self::field($question, 'asked_by'), self::field($question, 'question'))
+                : '  ' . self::field($question, 'id') . ': ' . self::field($question, 'question'));
+            $this->text($section, match (true) {
+                is_array($answer) => sprintf($this->t('    agent response by %s (evidence, not authority; %s): %s'), self::field($answer, 'by'), implode(', ', self::strings($answer['evidence'] ?? null)), self::field($answer, 'text')),
+                is_array($waiver) => sprintf($this->t('    waived by %s: %s'), self::field($waiver, 'by'), self::field($waiver, 'reason')),
+                $toAgent => $this->t('    open: the agent has not responded yet'),
+                default => $this->t('    open'),
+            });
+        }
+    }
+
+    /**
+     * What the agent does not know; what the human should settle before the answer comes first.
+     *
+     * @return list<string>
+     */
+    private function unknowns(ExplanationBlock $block): array
+    {
+        $first = [];
+        $rest = [];
+        foreach ($block->items() as $item) {
+            if ($item->flag('blocking')) {
+                $first[] = $this->t('To be answered first: ') . $item->text('statement');
+            } else {
+                $rest[] = $item->text('statement');
+            }
+        }
+
+        return [...$first, ...$rest];
+    }
+
+    private static function alternative(ExplanationBlock $item): string
+    {
+        $consequences = array_map(static fn (string $text): string => rtrim($text, '. '), $item->strings('consequences'));
+
+        return $item->text('label') . ': ' . $item->text('summary') . ($consequences === [] ? '' : ' (' . implode('; ', $consequences) . ')');
+    }
+
+    /**
+     * An empty line or the start of a list item starts a new paragraph; every other line break is only wrapping. The
+     * brief lists the paragraphs itself, so a bullet of the agent's would stand there twice.
+     *
+     * @return list<string>
+     */
+    private static function paragraphs(string $text): array
+    {
+        $paragraphs = preg_split('/\n[ \t]*\n|\n(?=[ \t]*(?:[-*•]|\d+[.)])[ \t])/u', $text) ?: [];
+
+        return preg_replace('/^\s*[-*•] +/u', '', $paragraphs);
     }
 
     /**
@@ -552,8 +848,9 @@ final readonly class WorkflowDecisionBrief
      * @param array<array-key, mixed> $entries
      * @param bool $whole the entries are paths, globs or commands: shown as stored and never wrapped, because a
      *        line break in a command starts another command and two spaces in a path name another file
+     * @param bool $prose the entries are the agent's sentences: wrapped at every space, also inside a command they name
      */
-    private function entry(array &$section, string $label, array $entries, bool $whole = false): void
+    private function entry(array &$section, string $label, array $entries, bool $whole = false, bool $prose = false): void
     {
         $label = rtrim($label, ': ');
         $entries = array_values(array_filter(array_map($whole ? self::stored(...) : self::clean(...), self::strings($entries)), static fn (string $entry): bool => trim($entry) !== ''));
@@ -563,7 +860,7 @@ final readonly class WorkflowDecisionBrief
         $rows = count($entries) > 1 ? [sprintf('%s (%d):', $label, count($entries))] : [];
         foreach ($entries as $entry) {
             $line = count($entries) > 1 ? '  ' . $entry : $label . ': ' . $entry;
-            array_push($rows, ...($whole ? [$line] : $this->rows($line)));
+            array_push($rows, ...($whole ? [$line] : ($prose ? WorkflowTextRows::wrap($line, true) : $this->rows($line))));
         }
         $this->add($section, 'field', $label, $entries, $whole, $rows);
     }

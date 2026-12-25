@@ -70,6 +70,24 @@ final readonly class DecisionExplanationStore
         return $this->read($taskId, (new ProjectLayout($this->rootPath))->decisionExplanationPath($taskId));
     }
 
+    /**
+     * The saved explanation when it was written for exactly this decision, else null. A missing, damaged or older
+     * document explains nothing here, and it never stops the decision.
+     *
+     * @param array<string, mixed> $decision a projected human_decision
+     */
+    public function findCurrent(string $taskId, array $decision): ?DecisionExplanation
+    {
+        try {
+            $saved = $this->find($taskId);
+            $current = $saved !== null && DecisionBinding::resolve($saved->decision, $decision)->isCurrent() ? $saved : null;
+        } catch (\Throwable) {
+            $current = null;
+        }
+
+        return $current;
+    }
+
     /** Repeated host reads reuse identical bytes. Refuse an altered page instead of handing out its link. */
     public function writePage(string $taskId, string $html): string
     {

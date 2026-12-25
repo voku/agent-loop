@@ -77,7 +77,8 @@ final readonly class WorkflowHumanDecisionTextRenderer
         // With the choices, the terminal's rows are the last thing a command prints; without them the full card follows.
         $last = $laidOut && $commands;
         $commands = $commands && !$laidOut;
-        $lines ??= array_values(array_filter(is_array($brief['lines'] ?? null) ? $brief['lines'] : [], is_string(...)));
+        $printed = $brief['human']['lines'] ?? $brief['lines'] ?? null;
+        $lines ??= array_values(array_filter(is_array($printed) ? $printed : [], is_string(...)));
         $card = is_array($decision['card'] ?? null) ? $decision['card'] : [];
         // Choices that share one command print it once, under all their labels.
         $labels = [];

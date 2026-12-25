@@ -130,7 +130,8 @@ The JSON of `enter`, `finish`, `quick` and `workflow status <task-id>` is short:
 the next step, the problems, the decision brief and these states. `--details`
 adds the whole `manifest` (every `references` entry with its paths, revisions and
 digests), the complete `context`, the decision card (`human_decision.card`) and
-the brief's `blocks`, and prints the JSON indented. It takes nothing away, so ask
+the brief's `blocks` (and `human.lines` and `human.blocks` of a Contract approval),
+and prints the JSON indented. It takes nothing away, so ask
 for it only when a step needs one of those facts. `workflow plan` keeps the card
 behind `--details` in the same way.
 
@@ -177,7 +178,8 @@ allocate the governed Run, Session or Recall output.
 
 While that decision (or any other human decision) is pending, the text output of
 `enter`, `finish` and `workflow plan` is short: the header rows (command, Run,
-state), the lines of `human_decision.brief`, and each choice's command once:
+state), the lines of `human_decision.brief` (of a Contract approval those of its
+`human` part), and each choice's command once:
 under `Commands:`, or beside its choice when the text goes straight to a
 terminal, where the decision is also the last thing the command prints.
 `--details` adds the full decision card, the Contract
@@ -1060,8 +1062,10 @@ reviews that still take a result as `open_review_stages`, and
 `pipeline stage <task-id> --stage <id>` and `pipeline submit <task-id> --stage <id>`
 address one of them. The Run moves on only when every review of the round has
 its result: to `verify` when all passed, otherwise to one rework at build, whose
-prompt carries every `changes_required` submission of the round. A round with
-findings counts once toward the review budget. A Run whose plan was prepared
+prompt carries every `changes_required` submission of the round and the remarks
+(observations, INFO and WARN findings) of a review that passed. The rework is
+asked to fix a remark that this change causes and a small change in the approved
+scope removes, and to name a reason for each one it leaves. A round with findings counts once toward the review budget. A Run whose plan was prepared
 before the round existed reviews one after the other as before. The
 [execution boundary](../execution-runner-boundary.md#the-review-round) has the
 rules.
@@ -1216,7 +1220,8 @@ group, from the same policy that `workflow status <task-id>` reports:
 
 - `human_decision`: `next_action_kind` is `decision_required`; the entry carries
   the owner's whole `human_decision`: subject, card and brief. Before asking a
-  human, relay that task's `human_decision.brief`. The text view prints only the
+  human, relay that task's `human_decision.brief` (of a Contract approval its
+  `human` part). The text view prints only the
   decision's question, which is not enough to ask from, and points to
   `workflow status <task-id>` for the brief.
 - `runnable_or_repairable`: state `incomplete`, `experiment` or `ready_to_close`.

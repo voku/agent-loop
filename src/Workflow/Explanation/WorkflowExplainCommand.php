@@ -111,10 +111,13 @@ final readonly class WorkflowExplainCommand
 
         return [
             '_guide' => 'Fill in title, summary and blocks, delete what you do not need, then run: agent-loop workflow explain ' . $taskId . ' --from <file> '
-                . '(add --save so a host such as agent-ui can show it next to the decision). '
+                . ($approval ? '--save, and run agent-loop enter ' . $taskId . ' again: what the developer reads before the approval now opens with the saved text. A commit after saving makes it outdated: put the text into a new template then. ' : '(add --save so a host such as agent-ui can show it next to the decision). ')
                 . 'Keep verified facts, assumptions and unknowns apart; every fact needs evidence a developer can check. '
                 . 'A preference is optional advisory text: add one only when the evidence supports it. See https://github.com/voku/agent-loop/blob/main/docs/workflow/decision-explanations.md.'
-                . ($approval ? ' Keep the before/after diagram: draw the code or behavior today and after this Contract, with short labels and a label on every arrow.' : ''),
+                . ($approval ? ' Write in the language named in `language`, for a developer who has not followed your work: what happens today and to whom, why that needs a change, what you build or change, part by part, and why this way and not another. Name every gap that stays open. '
+                    . 'Leave out test files, commands and agent-loop terms. The limits and what an approval covers follow from the Contract: do not restate them. Describe consequences without arguing for a yes; a no to this plan is not a no to the goal. '
+                    . 'Keep title and summary to about ten lines of plain text; Markdown is not rendered. '
+                    . 'Keep the before/after diagram: draw the code or behavior today and after this Contract, with short labels and a label on every arrow.' : ''),
             '_policy' => [
                 'human_explanations' => $policy['interaction']['human_explanations'],
                 'meaning' => 'ask: write one with a before/after diagram for a Contract approval, offer one for other decisions and write it only when the developer wants one; always: write one for each decision; never: do not write one unless asked.',
@@ -165,13 +168,20 @@ final readonly class WorkflowExplainCommand
 
         $marker = $binding->isCurrent() ? '[OK]' : '[WARN]';
         echo $marker . ' workflow explain: ' . $binding->status . ' - ' . $binding->reason . "\n";
-        echo '[OK] workflow explain: wrote ' . RecallOutputRoot::relativeTo($this->rootPath, $path) . "\n";
-        $absolute = realpath($path);
-        echo '      open: file://' . str_replace(' ', '%20', $absolute === false ? $path : $absolute) . "\n";
-        echo '      This file:// link is local to the machine running agent-loop. From another environment (a container, Windows with WSL) open the relative path above in your own checkout.' . "\n";
-        echo '      The page is presentation only; decide through the commands it shows from agent-loop.' . "\n";
+        echo self::written($this->rootPath, $path);
 
         return 0;
+    }
+
+    /** Where a page is and how to open it. */
+    public static function written(string $rootPath, string $path): string
+    {
+        $absolute = realpath($path);
+
+        return '[OK] workflow explain: wrote ' . RecallOutputRoot::relativeTo($rootPath, $path) . "\n"
+            . '      open: file://' . str_replace(' ', '%20', $absolute === false ? $path : $absolute) . "\n"
+            . '      This file:// link is local to the machine running agent-loop. From another environment (a container, Windows with WSL) open the relative path above in your own checkout.' . "\n"
+            . '      The page is presentation only; decide through the commands it shows from agent-loop.' . "\n";
     }
 
     private function json(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, ?string $saved, ExplanationReference $reference): int
