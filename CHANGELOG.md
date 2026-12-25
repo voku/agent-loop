@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- An agent can use `agent-loop quick` without reading a skill. `quick --help` says when it fits, in which order to work, and how to change to a normal task with `workflow plan <task-id> --supersede` when the code shows that it does not fit. One new sentence in the managed `AGENTS.md` block points to this help; projects get it with their next `setup install-assets`.
+
 ## [0.23.4] - 2026-12-24
 
 ### Fixed

@@ -41,6 +41,20 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
         self::assertStringContainsString('next_action', $skill);
     }
 
+    /** Every session loads the router, so it names the help of `quick` and leaves the rules there. */
+    public function testRouterPointsToTheQuickHelpWithoutRepeatingItsRules(): void
+    {
+        $router = file_get_contents(dirname(__DIR__) . '/resources/instructions/project-instructions.md');
+
+        self::assertIsString($router);
+        $sentence = array_values(preg_grep('/^One small fix that the developer asked for: /', explode("\n", $router)) ?: []);
+        self::assertCount(1, $sentence);
+        self::assertLessThanOrEqual(300, strlen($sentence[0]));
+        self::assertStringContainsString('`{{agent_loop_cli}} quick --help` before you read the code', $sentence[0]);
+        self::assertStringContainsString('Otherwise use `workflow plan`.', $sentence[0]);
+        self::assertStringNotContainsString('60 lines', $router);
+    }
+
     public function testWorkflowSkillIsTheImplementationFrontDoorWithoutParallelAlias(): void
     {
         $root = dirname(__DIR__);

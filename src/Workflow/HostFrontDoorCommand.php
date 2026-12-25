@@ -2317,9 +2317,26 @@ final readonly class HostFrontDoorCommand
     private function quick(array $args): int
     {
         if ($this->helpRequested($args)) {
-            echo "Usage: agent-loop quick [task-id] \"<goal>\" --file=<path> [--file=<path2>] [--verify=\"<cmd>\"] [--actor=<name>] [--recorded-by=<name>] [--details] [--format text|json] [--max-lines N] [--max-bytes N]\n";
-            echo "Initiate, approve, and enter a bounded manual fast-path micro-task within up to 2 target files.\n";
-            echo "Use agent-loop enter for the standard independent-review pipeline.\n";
+            echo <<<'HELP'
+                Usage: agent-loop quick "<goal>" --file=<path> [--file=<path2>] [--verify="<command>"]
+
+                For one small fix that the developer asked for in this conversation. Nobody approves or reviews it.
+                Use it only if all of this holds, otherwise use agent-loop workflow plan:
+                  - at most 2 existing files, 60 lines added plus removed
+                  - nothing left to decide
+                  - no change to a public interface, a dependency, persisted data or what a safeguard enforces
+
+                1. Run quick as soon as you know the file, before you read the code. You need no agent-loop skill for this.
+                2. Read the code. If a point above does not hold or is unclear, do not edit:
+                   use agent-loop workflow plan <task-id> --supersede.
+                3. Edit, then run agent-loop finish <task-id>.
+
+                  --verify   What finish runs, for example the tests. Default for PHP files: only php -l.
+                  --details  Prints the full context.
+                Also: [task-id] before the goal, --format text|json, --max-lines N, --max-bytes N, --recorded-by=<name>,
+                --actor=<name> (leave it out: nobody approved anything).
+
+                HELP;
 
             return 0;
         }
