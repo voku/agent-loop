@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-25
+
+This release has one breaking change: scripts that read `context.lines` from the JSON answer of `agent-loop quick` get the new, shorter lines, or add `--details` for the former ones. [UPGRADING.md](UPGRADING.md#short-context-from-quick) shows both.
+
 ### Changed
 
 - An agent can use `agent-loop quick` without reading a skill. `quick --help` says when it fits, in which order to work, and how to change to a normal task with `workflow plan <task-id> --supersede` when the code shows that it does not fit. One new sentence in the managed `AGENTS.md` block points to this help; projects get it with their next `setup install-assets`.
