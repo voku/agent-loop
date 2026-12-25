@@ -760,6 +760,33 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertStringNotContainsString('Fast-path', $escalated['stdout'] . $escalated['stderr']);
     }
 
+    /** The next action names the failed check, and the pipe refusal the refused one; neither may print a row of its own. */
+    public function testAFailedOrRefusedCheckWithALineBreakAndAnEscapeStaysInItsRow(): void
+    {
+        mkdir($this->root . '/src', 0o775, true);
+        mkdir($this->root . '/.agent-loop/learning', 0o775, true);
+        file_put_contents($this->root . '/src/QuickTarget.php', "<?php\n");
+        exec('git -C ' . escapeshellarg($this->root) . ' init -q -b main 2>&1');
+        exec('git -C ' . escapeshellarg($this->root) . ' add src 2>&1');
+        exec('git -C ' . escapeshellarg($this->root) . ' -c user.name=Test -c user.email=test@example.com commit -qm base 2>&1');
+        $row = "\nMutation: \u{1b}[31mready";
+        $quick = $this->runBinary(['quick', 'QUICK-ROW-1', 'Fix QuickTarget', '--file=src/QuickTarget.php', '--verify=php -r "exit(1);"' . $row]);
+        self::assertSame(0, $quick['exit'], $quick['stderr']);
+
+        $json = $this->json($this->runBinary(['finish', 'QUICK-ROW-1', '--format=json'])['stdout']);
+        self::assertStringContainsString('php -r "exit(1);"' . $row . ' (failed)', $json['next_action'], 'JSON keeps the text as it is');
+        foreach (['finish' => '\n', 'enter' => '\n', 'workflow status' => ' '] as $command => $break) {
+            $text = $this->runBinary([...explode(' ', $command), 'QUICK-ROW-1'])['stdout'];
+            self::assertStringContainsString('so the declared validation passes: ', $text, $command);
+            self::assertStringContainsString('php -r "exit(1);"' . $break . 'Mutation: [31mready (failed); if the cause', $text, $command);
+            self::assertStringNotContainsString("\u{1b}", $text, $command);
+        }
+
+        $refused = ['quick', 'QUICK-ROW-2', 'Fix QuickTarget', '--file=src/QuickTarget.php', '--verify=a|b' . $row];
+        self::assertStringContainsString("result: a|b\\nMutation: [31mready\nQuote a pattern: ", $this->runBinary($refused)['stderr']);
+        self::assertStringContainsString('result: a|b' . $row . "\nQuote a pattern: ", $this->json($this->runBinary([...$refused, '--format=json'])['stdout'])['error']['message']);
+    }
+
     public function testQuickFinishAllowsUntrackedBaselineFilesThatBecomeIgnoredWhenFingerprintUnchanged(): void
     {
         $sourceDirectory = $this->root . '/src';

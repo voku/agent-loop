@@ -3,6 +3,7 @@
 ### Fixed
 
 - `workflow plan --supersede` drops the three non-goals that `quick` writes into its Contract when the new revision leaves the fast path. The approval card said "No breaking changes" and "No modifications outside declared fast-path scope" although nobody had stated it, also for a requested breaking change. All other non-goals stay. A non-goal with exactly the same text as one of the three goes too, even if you stated it before; give it again with `--non-goal` to keep it. As before, `--non-goal` replaces the whole list. Contracts of `quick` itself are as before. `TaskContractStore::reviseKeeping()` follows the same rule.
+- `agent-loop quick` prints the goal, the scope and the validation on one line each. A line break or a terminal escape code in the goal, for example in a goal copied from an issue, could print a second `Next (your change):` line or change the colour of the output. A line break is now shown as `\n` and control characters are removed, as in the `Context:` block. `workflow status` removes control characters from the goal and the acceptance criteria and keeps each `Lifecycle:` row on one line. The next action in the text of `finish`, `enter` and `workflow status`, which can name a failed check, and the check in the text that refuses a pipe in `--verify` are now on one line without control characters too. JSON output is as before.
 
 ## [0.24.1] - 2026-12-25
 

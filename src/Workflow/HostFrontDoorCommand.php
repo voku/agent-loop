@@ -558,8 +558,7 @@ final readonly class HostFrontDoorCommand
             }
             // The brief ends with how to answer and each choice's command: the action is not printed twice.
             if (!$short || !$briefShown) {
-                echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: '))
-                    . $policy->nextAction . "\n";
+                echo self::terminalLines([($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: ')) . $policy->nextAction]);
             }
             // The session question waits until the pending decision is answered; the JSON keeps it.
             if ($context['interaction']['question'] !== null && !$short) {
@@ -1433,8 +1432,7 @@ final readonly class HostFrontDoorCommand
                 echo $catalog->text('Next: ') . $boardRepair . "\n";
             } elseif (!$short || !$briefShown) {
                 // The brief ends with how to answer and each choice's command: the action is not printed twice.
-                echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: '))
-                    . $policy->nextAction . "\n";
+                echo self::terminalLines([($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: ')) . $policy->nextAction]);
             }
             if ($isolatedResult !== null) {
                 echo $catalog->text('Result: ') . $this->isolatedResultHostWork($isolatedResult) . "\n";
@@ -2418,7 +2416,7 @@ final readonly class HostFrontDoorCommand
                     "The shell reads the unquoted | in --verify as a pipe, and only the last command of a pipe decides the result: %s\n"
                     . "Quote a pattern: --verify=\"phpunit --filter 'A|B'\". Write a pipe that you mean with spaces: a | b.\n"
                     . 'quick created no Contract. Correct --verify, then run the same command again.',
-                    $command,
+                    $format === 'json' ? $command : rtrim(self::terminalLines([$command])),
                 ));
             }
         }
@@ -2565,9 +2563,11 @@ final readonly class HostFrontDoorCommand
             // The labels follow the resolved language, as for enter and finish; values and the Context block stay English.
             $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
             echo 'agent-loop quick ' . $taskId->value . "\n";
-            echo $catalog->text('Goal: ') . $goal . "\n";
-            echo $catalog->text('Scope: ') . implode(', ', $resolvedFiles) . "\n";
-            echo $catalog->text('Validation: ') . implode('; ', $validations) . "\n";
+            echo self::terminalLines([
+                $catalog->text('Goal: ') . $goal,
+                $catalog->text('Scope: ') . implode(', ', $resolvedFiles),
+                $catalog->text('Validation: ') . implode('; ', $validations),
+            ]);
             echo $catalog->text('Mutation: ') . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
             echo ($policy->mutationAllowed ? $catalog->text('Next (your change): ') : $catalog->text('Next: ')) . $nextAction . "\n";
             foreach ($warnings as $warning) {
