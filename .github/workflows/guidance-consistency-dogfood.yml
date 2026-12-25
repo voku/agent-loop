@@ -24,6 +24,12 @@ jobs:
           php-version: '8.3'
           coverage: none
           tools: composer:v2
+      # GitHub refuses many downloads of the same package (HTTP 429). Composer takes what is in this cache from there.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
       - run: composer install --no-interaction --prefer-dist
       - name: Run real-project SessionStart guidance review, verify no mutations
         run: |
