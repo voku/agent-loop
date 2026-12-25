@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Run\GovernedRunStore;
@@ -22,6 +23,7 @@ use voku\AgentLoop\Workflow\WorkflowHumanReviewCommand;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 use voku\AgentLoop\Workflow\WorkflowReviewPreparer;
+use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 
 /**
  * What the pipeline's reviewers recorded reaches the developer at the review step: as data and a short text block
@@ -300,6 +302,26 @@ final class ReviewResultSummaryTest extends TestCase
         self::assertStringNotContainsString('plans no review stage', $text);
     }
 
+    /** Without a plan nothing proves that no review was planned, and a failure is a reason like a warning. */
+    public function testAReportWithoutAnExecutionPlanKeepsEveryAuditMessage(): void
+    {
+        (new WorkflowReviewPreparer($this->root))->prepare((new TaskContractStore($this->root))->load('RVW-1'));
+        self::assertTrue(unlink((new ExecutionPlanStore($this->root))->path('RVW-1')));
+        $path = (new WorkflowReviewReportReader($this->root))->absolutePath('RVW-1');
+        $report = json_decode((string) file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($report);
+        self::assertIsArray($report['findings']);
+        $report['status'] = 'fail';
+        $report['findings'][] = ['severity' => 'FAIL', 'id' => 'broken_scope', 'message' => 'A file is outside the scope.', 'evidence' => []];
+        file_put_contents($path, json_encode($report, JSON_THROW_ON_ERROR));
+
+        $text = implode("\n", (new ReviewResultSummary($this->root, MessageCatalog::forLanguage('en')))->forFinish('RVW-1', ReviewResultSummary::ROUTED_ACKNOWLEDGEMENT)['lines']);
+        self::assertStringContainsString("Blind-spot audit: fail\n", $text);
+        self::assertMatchesRegularExpression('/^  missing_review_checkpoint: \S/m', $text);
+        self::assertStringNotContainsString('plans no review stage', $text);
+        self::assertStringContainsString("\n  broken_scope: A file is outside the scope.\n", $text);
+    }
+
     public function testTheTextBlockNamesAtMostFiveAuditReasonsAndCountsTheRest(): void
     {
         $summary = new ReviewResultSummary($this->root, MessageCatalog::forLanguage('en'));
@@ -312,6 +334,7 @@ final class ReviewResultSummaryTest extends TestCase
         $without = $summary->lines('RVW-1', $projected);
 
         $lines = $summary->lines('RVW-1', $projected, ['first: ' . str_repeat('long reason ', 40), "second: line\nbreak", 'third: x', 'fourth: x', 'fifth: x', 'sixth: x', 'seventh: x']);
+        self::assertStringNotContainsString('more findings', implode("\n", $summary->lines('RVW-1', $projected, ['1: x', '2: x', '3: x', '4: x', '5: x'])));
         $audit = array_search('Blind-spot audit: warn', $lines, true);
         self::assertIsInt($audit);
         $added = array_slice($lines, $audit + 1, count($lines) - count($without));

@@ -505,9 +505,10 @@ final class HostFrontDoorCommandTest extends TestCase
 
     /**
      * An unchanged signature alone does not keep a public contract, so both places that state the rule say what else
-     * stays. Two wordings failed with real agents: "beyond the requested correction: signatures, ..." let one change a
-     * signature because the change was requested, and "documented behavior ... stay" without "unrelated" stopped
-     * requested corrections.
+     * stays. "unrelated" stands only before results, exceptions and side effects, because the request may correct those;
+     * security and compatibility requirements stay without an exception. Two wordings failed with real agents: "beyond
+     * the requested correction: signatures, ..." let one change a requested signature, and "documented behavior ...
+     * stay" stopped plain corrections.
      */
     public function testTheHelpAndTheSkillStateTheSameBoundaryForACorrectionInAPublicInterface(): void
     {
@@ -518,7 +519,7 @@ final class HostFrontDoorCommandTest extends TestCase
         foreach ([
             'no change, even if requested, to a public interface (names, parameters, types), dependency, persisted data '
                 . 'or what a safeguard enforces',
-            'guarantees unrelated to the request stay: results, exceptions, side effects, security, compatibility',
+            'the fix keeps security, compatibility requirements and unrelated results, exceptions and side effects',
         ] as $rule) {
             self::assertStringContainsString($rule, (string) preg_replace('/\s+/', ' ', $help));
             self::assertStringContainsString($rule, $skill);

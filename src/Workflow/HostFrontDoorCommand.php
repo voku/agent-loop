@@ -2326,7 +2326,7 @@ final readonly class HostFrontDoorCommand
                   - nothing left to decide
                   - no change, even if requested, to a public interface (names, parameters, types), dependency,
                     persisted data or what a safeguard enforces
-                  - guarantees unrelated to the request stay: results, exceptions, side effects, security, compatibility
+                  - the fix keeps security, compatibility requirements and unrelated results, exceptions and side effects
 
                 1. Run quick as soon as you know the file, before you read the code. It prints project rules and, for
                    Class::method in the goal, location and tests. You need no agent-loop skill.

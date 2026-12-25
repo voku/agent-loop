@@ -1119,9 +1119,9 @@ it. The summary carries:
   block labels them as stage output that agent-loop did not verify, cuts a
   summary after four rows and an observation after two, marked
   `… (+N characters)`, and lists at most five observations per stage. The data
-  and the review page keep them whole. Below an audit with the status `warn`,
-  the block also names the reason of each warning, at most five; the review
-  page lists all findings.
+  and the review page keep them whole. Below an audit with the status `warn` or
+  `fail`, the block also names the reason of each warning or failure, at most
+  five; the review page lists all findings.
 
 `finish` in text mode prints the lines while the acknowledgement is pending and
 once more when it closes the Run; while a human decision is pending they print
