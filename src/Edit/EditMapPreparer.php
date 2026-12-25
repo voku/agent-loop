@@ -67,14 +67,17 @@ final readonly class EditMapPreparer implements EditMapProvider
         } catch (RuntimeException $exception) {
             $scope = $runtimeMap->fingerprint?->semanticScope;
             $taskFiles = ProjectMapBuilder::scopeOfSingleFiles($runtimeMap);
-            if ($scope === null || $scope->paths === [] || in_array('.', $scope->paths, true)
-                || $this->indexesClassOf($runtimeMap, $request->target, $taskFiles !== [])) {
+            if ($scope === null || $this->indexesClassOf($runtimeMap, $request->target, $taskFiles !== [])) {
                 throw $exception;
+            }
+            $excluded = $scope->excludes === [] ? '' : "\nThe map leaves out " . implode(' and ', $scope->excludes) . '. If the class is there, use --rebuild-map without --map-exclude.';
+            if ($scope->paths === [] || in_array('.', $scope->paths, true)) {
+                throw new RuntimeException($exception->getMessage() . $excluded, 0, $exception);
             }
             // Preparing a task without a map indexes the files of that task only. An edit elsewhere then needs the map
             // it would have built itself. A map of directories was built on purpose, so it is not widened here.
             if (!$request->allowMapRebuild || $taskFiles === []) {
-                throw new RuntimeException($exception->getMessage() . "\n" . $this->scopeHint($runtimeMap, $scope), 0, $exception);
+                throw new RuntimeException($exception->getMessage() . "\n" . $this->scopeHint($runtimeMap, $scope) . $excluded, 0, $exception);
             }
         }
 

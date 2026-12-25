@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Tests\Edit;
 
 use voku\AgentLoop\ProjectLayout;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Edit\EditMapPreparer;
@@ -273,6 +274,21 @@ final class EditMapPreparerTest extends TestCase
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage("--rebuild-map --map-paths=src,<directory> --map-exclude='~^src/legacy/~'.");
+
+        (new EditMapPreparer())->prepare($this->request(target: 'Demo\Gamma::fire'));
+    }
+
+    /** @param list<string> $paths */
+    #[TestWith([['.']])]
+    #[TestWith([['src']])]
+    public function testTheRefusalNamesTheExcludesThatMayHideTheClass(array $paths): void
+    {
+        mkdir($this->root . '/src/legacy');
+        $this->write('src/legacy/Gamma.php', 'Gamma', 'fire');
+        (new IndexWriter())->write(CachedAgentMapBuilder::build($this->root, $paths, ['~^src/legacy/~']), $this->index);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The map leaves out ~^src/legacy/~. If the class is there, use --rebuild-map without --map-exclude.');
 
         (new EditMapPreparer())->prepare($this->request(target: 'Demo\Gamma::fire'));
     }
