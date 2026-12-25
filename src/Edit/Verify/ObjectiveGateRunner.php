@@ -114,7 +114,11 @@ final readonly class ObjectiveGateRunner
             return ['status' => 'failed', 'detail' => 'PHP lint failed for: ' . implode(', ', $failures) . '.'];
         }
 
-        return ['status' => 'passed', 'detail' => $linted === 0 ? 'No changed PHP files to lint.' : $linted . ' changed PHP file(s) linted.'];
+        if ($linted === 0) {
+            return ['status' => 'not_run', 'detail' => 'The runner left no uncommitted change of a PHP file, so nothing was linted.'];
+        }
+
+        return ['status' => 'passed', 'detail' => $linted . ' changed PHP file(s) linted.'];
     }
 
     /**
@@ -146,7 +150,13 @@ final readonly class ObjectiveGateRunner
         }
 
         try {
-            (new IndexReader())->read($map['index'])->resolveMethod($target);
+            // Recall names the target by its map symbol ID, resolveMethod() takes Class::method. For a class without a
+            // namespace it also finds a class of this name in any namespace, so the IDs are compared.
+            $isId = str_starts_with($target, 'method:');
+            $resolved = (new IndexReader())->read($map['index'])->resolveMethod($isId ? substr($target, 7) : $target);
+            if ($isId && $resolved->id !== $target) {
+                return ['status' => 'failed', 'detail' => 'Target is no longer resolvable after the edit: ' . $target . '. The map holds ' . $resolved->id . ' instead.'];
+            }
         } catch (RuntimeException $exception) {
             return ['status' => 'failed', 'detail' => 'Target is no longer resolvable after the edit: ' . $exception->getMessage()];
         }

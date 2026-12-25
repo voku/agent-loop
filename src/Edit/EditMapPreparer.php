@@ -50,7 +50,8 @@ final readonly class EditMapPreparer implements EditMapProvider
             if (!$request->allowMapRebuild) {
                 throw new RuntimeException($this->staleMessage('Agent map is stale and automatic rebuilding is disabled.', $stale));
             }
-            $runtimeMap = $this->withRuntimeRoot($this->build($request), $request->mapRoot);
+            $scope = $request->mapScopeProvided ? null : ProjectMapBuilder::scopeOfDirectories($runtimeMap);
+            $runtimeMap = $this->withRuntimeRoot($this->build($request, $scope), $request->mapRoot);
             $stale = $runtimeMap->staleEntries();
             if ($stale !== []) {
                 throw new RuntimeException($this->staleMessage('Agent map remains stale after rebuilding.', $stale));
@@ -66,14 +67,17 @@ final readonly class EditMapPreparer implements EditMapProvider
         } catch (RuntimeException $exception) {
             $scope = $runtimeMap->fingerprint?->semanticScope;
             $taskFiles = ProjectMapBuilder::scopeOfSingleFiles($runtimeMap);
-            if ($scope === null || $scope->paths === [] || in_array('.', $scope->paths, true)
-                || $this->indexesClassOf($runtimeMap, $request->target, $taskFiles !== [])) {
+            if ($scope === null || $this->indexesClassOf($runtimeMap, $request->target, $taskFiles !== [])) {
                 throw $exception;
+            }
+            $excluded = $scope->excludes === [] ? '' : "\nThe map leaves out " . implode(' and ', $scope->excludes) . '. If the class is there, use --rebuild-map without --map-exclude.';
+            if ($scope->paths === [] || in_array('.', $scope->paths, true)) {
+                throw new RuntimeException($exception->getMessage() . $excluded, 0, $exception);
             }
             // Preparing a task without a map indexes the files of that task only. An edit elsewhere then needs the map
             // it would have built itself. A map of directories was built on purpose, so it is not widened here.
             if (!$request->allowMapRebuild || $taskFiles === []) {
-                throw new RuntimeException($exception->getMessage() . "\n" . $this->scopeHint($runtimeMap, $scope), 0, $exception);
+                throw new RuntimeException($exception->getMessage() . "\n" . $this->scopeHint($runtimeMap, $scope) . $excluded, 0, $exception);
             }
         }
 
@@ -122,13 +126,13 @@ final readonly class EditMapPreparer implements EditMapProvider
     }
 
     /**
-     * Full rebuild of the requested scope through the Map owner; the shared index is only replaced
-     * after the new map was built completely.
+     * Full rebuild of the given scope, else of the requested one, through the Map owner; the shared
+     * index is only replaced after the new map was built completely.
      *
      * Without a selected configuration (--phpstan-config or `map.phpstan_config`) a map built on an
      * explicit PHPStan configuration is refused instead of being rebuilt on the default one.
      */
-    private function build(EditRequest $request): AgentMapIndex
+    private function build(EditRequest $request, ?SemanticScope $scope = null): AgentMapIndex
     {
         if ($request->phpStanConfiguration === null) {
             $this->assertDefaultConfigurationRebuildAllowed($request->mapIndex);
@@ -140,11 +144,11 @@ final readonly class EditMapPreparer implements EditMapProvider
                 indexPath: $request->mapIndex,
                 outputPath: $request->mapIndex,
                 format: str_ends_with(strtolower($request->mapIndex), '.toon') ? 'toon' : 'json',
-                paths: $request->mapPaths,
+                paths: $scope->paths ?? $request->mapPaths,
                 pathsProvided: true,
-                scanPaths: [],
-                scanPathsProvided: false,
-                excludes: $request->mapExcludes,
+                scanPaths: $scope->scanDirectories ?? [],
+                scanPathsProvided: $scope !== null,
+                excludes: $scope->excludes ?? $request->mapExcludes,
                 excludesProvided: true,
                 backend: 'auto',
                 phpStanConfig: $request->phpStanConfiguration,

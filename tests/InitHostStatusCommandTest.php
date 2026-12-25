@@ -89,7 +89,33 @@ final class InitHostStatusCommandTest extends TestCase
         self::assertIsString($updated);
         self::assertStringContainsString('Keep our own guidance.', $updated);
         self::assertStringContainsString('agent-loop:project-instructions:begin', $updated);
-        self::assertNull($this->hostStatus()['next_action_effects']);
+        self::assertStringNotContainsString('AGENTS.md', (string) $this->hostStatus()['next_action_effects']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['claude', '.claude/settings.json'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['cursor', '.cursor/hooks.json', '.cursor/hooks/authority_policy.php'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['codex', '.codex/rules/agent-loop.rules'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['opencode', 'opencode.json'])]
+    public function testThePolicyStepSaysWhatItBlocksAndWhere(string $host, string ...$files): void
+    {
+        $this->installAssets($host);
+
+        $status = $this->hostStatus(['--agent=' . $host, '--format=json']);
+
+        $command = 'vendor/bin/agent-loop setup sync-policy --agent=' . $host;
+        self::assertSame($command, $status['next_action']);
+        self::assertSame(
+            'This writes rules that block the direct commands git push, gh pr create and gh pr merge for this host. They go to '
+            . implode(' and the script ', $files) . ($host === 'cursor' ? ', which also refuses other commands with these words, such as git stash push' : '')
+            . '. It grants no permission. Tasks also work without it. Inspect the proposed changes with ' . $command . ' --dry-run.',
+            $status['next_action_effects'],
+        );
+
+        $this->capture(fn (): int => (new InitSyncPolicyCommand($this->root))->run(['--agent=' . $host]));
+        foreach ($files as $file) {
+            self::assertFileExists($this->root . '/' . $file);
+        }
+        self::assertNull($this->hostStatus(['--agent=' . $host, '--format=json'])['next_action_effects']);
     }
 
     public function testOpenCodeSelfDiscoveryConvergesThroughCanonicalRepositoryActions(): void
