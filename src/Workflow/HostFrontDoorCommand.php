@@ -1159,7 +1159,8 @@ final readonly class HostFrontDoorCommand
                     $reviewSha256 = $boundary->reviewEvidenceSha256();
                     $review = (new WorkflowReviewReportReader($this->rootPath))->read($taskId->value);
 
-                    if (in_array('fast_path', $contract->tags, true)) {
+                    // A changed project config needs a human decision first; the refusal below would name another way out.
+                    if (in_array('fast_path', $contract->tags, true) && ($manifest->references['verification']['gate'] ?? null) !== 'approval_authority') {
                         $refusal = $this->fastPathRefusal($contract);
                         if ($refusal !== null) {
                             throw new RuntimeException($refusal);
@@ -2471,6 +2472,9 @@ final readonly class HostFrontDoorCommand
         }
 
         // Checked before the Contract exists, so a refusal leaves nothing behind to block a retry.
+        if ((new ContractApprovalPolicy($this->rootPath))->coversProjectConfig($resolvedFiles)) {
+            throw new InvalidArgumentException(ContractApprovalPolicy::fastPathRefusal($taskId->value));
+        }
         foreach (OptionTokens::values($tokens, 'verify') as $command) {
             // Nobody reviews this command, and the Contract keeps it.
             if (ContractValidationGuidance::hasPipeInsideAWord($command)) {

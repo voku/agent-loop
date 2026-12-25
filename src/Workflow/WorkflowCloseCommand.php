@@ -161,6 +161,7 @@ final readonly class WorkflowCloseCommand
                 'route' => $route,
                 'message' => match ($route) {
                     'contract_binding' => 'accepted risk cannot waive Contract binding; session was not closed.',
+                    'approval_authority' => $readiness->nonWaivableFailures[0]['detail'] . ' Accepted risk does not replace that decision; session was not closed.',
                     'execution_contract' => "Run agent-loop workflow status {$taskId} --format=json and satisfy or revise the execution contract. Accepted risk does not bypass this contract gate.",
                     'execution_plan' => "the execution plan is missing; restore it with agent-loop enter {$taskId}. Accepted risk does not replace it; session was not closed.",
                     'execution_review' => 'independent review must complete before successful close; session was not closed.',
@@ -175,10 +176,10 @@ final readonly class WorkflowCloseCommand
                     'execution_review' => PipelineNextStep::action($taskId, $readiness->nonWaivableFailures[0]['detail']),
                     // The Learning template needs an acknowledged review first;
                     // workflow status names whichever step comes next.
-                    'learning_authority', 'stale_learning_binding' => "agent-loop workflow status {$taskId} --format=json",
+                    'approval_authority', 'learning_authority', 'stale_learning_binding' => "agent-loop workflow status {$taskId} --format=json",
                     default => 'none',
                 },
-                'next_action_kind' => in_array($route, ['execution_plan', 'execution_review', 'learning_authority', 'stale_learning_binding'], true) ? 'command' : 'host_work',
+                'next_action_kind' => in_array($route, ['execution_plan', 'execution_review', 'approval_authority', 'learning_authority', 'stale_learning_binding'], true) ? 'command' : 'host_work',
             ];
         }
 
@@ -394,7 +395,7 @@ final readonly class WorkflowCloseCommand
                     echo "[ACTION REQUIRED] The execution plan is missing. Run agent-loop enter {$taskId} to restore it, then complete its stages. Accepted risk does not replace it.\n";
                 } elseif ($result['gate'] === 'execution_review') {
                     echo "[ACTION REQUIRED] Run {$result['next_action']}, complete the independent review stages, then close again.\n";
-                } elseif ($result['route'] === 'learning_authority' || $result['route'] === 'stale_learning_binding') {
+                } elseif (in_array($result['route'], ['approval_authority', 'learning_authority', 'stale_learning_binding'], true)) {
                     echo "[FAIL] workflow close: {$result['message']}\n";
                 } else {
                     echo "[FAIL] workflow close: stale post-execution evidence cannot be accepted as risk; session was not closed.\n";
