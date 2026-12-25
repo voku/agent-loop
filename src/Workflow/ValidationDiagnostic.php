@@ -21,6 +21,14 @@ final readonly class ValidationDiagnostic
     /** Bytes of raw output kept in the persisted diagnostic. */
     private const int RAW_OUTPUT_LIMIT = 32768;
 
+    /** Failed tests whose further message lines, such as the diff, are kept. */
+    private const int DETAILED_FAILURES = 5;
+
+    /** Lines kept of the expected side, of the actual side and of the lines around them. */
+    private const int DETAIL_LINES = 6;
+
+    private const int DETAIL_WIDTH = 200;
+
     /**
      * @param list<array{file?: string, line?: int, message: string}> $errors
      */
@@ -44,7 +52,10 @@ final readonly class ValidationDiagnostic
         string $rawOutput,
     ): self {
         $category = self::detectToolCategory($command, $rawOutput);
-        $errors = self::parseErrors($category, $rawOutput);
+        // A failure with exit code 0 is a test run without any test (DeclaredValidationShell), so the output names no error.
+        $errors = $exitCode === 0
+            ? [['message' => 'No test was executed, so this command proves nothing; check its path, filter and group, and whether all tests were skipped']]
+            : self::parseErrors($category, $rawOutput);
 
         $cappedOutput = self::outputTail($rawOutput);
 
@@ -76,6 +87,31 @@ final readonly class ValidationDiagnostic
         }
 
         return substr($rawOutput, $start);
+    }
+
+    /**
+     * The message lines after the first one, each on a line of its own. The two sides of a diff are limited
+     * separately, so that a long expected value does not push out the actual one. A count stands where lines are missing.
+     */
+    private static function boundedDetails(string $lines, int $limit): string
+    {
+        $details = '';
+        $seen = [];
+        $omitted = 0;
+        $gap = static fn (int $lines): string => $lines === 0 ? '' : "\n(more lines: " . $lines . ')';
+        // Without /u, \R also matches the byte 0x85, which is a part of characters such as "✅".
+        foreach (preg_split('/\r\n|\r|\n/', $lines, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $line) {
+            $side = in_array($line[0], ['-', '+'], true) ? $line[0] : '';
+            $seen[$side] = ($seen[$side] ?? 0) + 1;
+            if ($seen[$side] > $limit) {
+                ++$omitted;
+                continue;
+            }
+            $details .= $gap($omitted) . "\n" . mb_strimwidth($line, 0, self::DETAIL_WIDTH, '…', 'UTF-8');
+            $omitted = 0;
+        }
+
+        return $details . $gap($omitted);
     }
 
     /**
@@ -213,14 +249,17 @@ final readonly class ValidationDiagnostic
                 break;
 
             case self::TOOL_PHPUNIT:
-                if (preg_match_all('/\d+\)\s+([^\r\n]+)[\r\n]+([^\r\n]+)(?:[\r\n]+([^\r\n]+?):(\d+))?/', $output, $matches, PREG_SET_ORDER)) {
-                    foreach ($matches as $match) {
+                // Name, message up to the next blank line (its diff is part of it), then the location: a line that is
+                // only the absolute path of a PHP file and a line number. Anything else is still the test's own text.
+                if (preg_match_all('/\d+\)\s+([^\r\n]+)[\r\n]+([^\r\n]+)((?:\R[^\r\n]++)*+)(?:[\r\n]+((?:[A-Za-z]:)?[\\\\\/][^\r\n:]+\.(?:php|phpt|inc)):(\d+)(?=[\r\n]|\z))?/', $output, $matches, PREG_SET_ORDER)) {
+                    foreach ($matches as $index => $match) {
                         $err = [
-                            'message' => trim($match[1]) . ': ' . trim($match[2]),
+                            'message' => trim($match[1]) . ': ' . trim($match[2])
+                                . self::boundedDetails($match[3], $index < self::DETAILED_FAILURES ? self::DETAIL_LINES : 0),
                         ];
-                        if (isset($match[3]) && trim($match[3]) !== '' && isset($match[4])) {
-                            $err['file'] = trim($match[3]);
-                            $err['line'] = (int) $match[4];
+                        if (isset($match[4], $match[5])) {
+                            $err['file'] = $match[4];
+                            $err['line'] = (int) $match[5];
                         }
                         $errors[] = $err;
                     }

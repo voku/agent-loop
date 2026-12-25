@@ -15,7 +15,8 @@ use voku\AgentSession\ValidationStatus;
 /**
  * Executes only the validation obligations already authorized by the approved Contract.
  *
- * The runner observes exit codes and binds them to the exact implementation snapshot.
+ * The runner observes exit codes and binds them to the exact implementation snapshot. A test run that executed no test
+ * is a failure, also with exit code 0.
  * It never upgrades a failed command, invents a command, or accepts risk.
  *
  * A reused pass is normally bound to Git metadata as well, so after a commit only a command declared
@@ -145,14 +146,15 @@ final readonly class WorkflowValidationRunner
                 $session,
                 $contract->revision,
                 $command,
-                $exitCode === 0 ? ValidationStatus::PASSED : ValidationStatus::FAILED,
+                $execResult['failure'] === null ? ValidationStatus::PASSED : ValidationStatus::FAILED,
                 $exitCode,
                 $durationMs,
                 self::RECORDED_BY,
+                $exitCode === 0 ? $execResult['failure'] : null,
                 implementationSnapshot: $snapshot->digest,
             );
 
-            if ($exitCode !== 0) {
+            if ($execResult['failure'] !== null) {
                 $diag = ValidationDiagnostic::fromExecution(
                     $contract->taskId,
                     $contract->revision,

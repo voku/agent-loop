@@ -1427,21 +1427,21 @@ final readonly class ExecutionGateway
                     throw new RuntimeException(sprintf(
                         "%s\n%s\n%s",
                         $exception->getMessage(),
-                        $this->validationCommandFailureLabel($command, $commandNumber, count($bundle->requiredValidation), $result['exitCode'], $isPreReviewValidation),
+                        $this->validationCommandFailureLabel($command, $commandNumber, count($bundle->requiredValidation), $result['failure'] ?? 'exit 0', $isPreReviewValidation),
                         $tail,
                     ), previous: $exception);
                 }
             }
             $this->assertTaskStillWanted($bundle->taskId);
             $references[] = $this->recordVerifyEvidence($bundle, ExecutionEvidenceKind::VALIDATION, $command, $result['exitCode'], $result['output']);
-            if ($result['exitCode'] !== 0) {
+            if ($result['failure'] !== null) {
                 $output = mb_scrub($result['output'], 'UTF-8');
                 $tail = mb_strcut($output, max(0, strlen($output) - 2000), null, 'UTF-8');
                 $failureLine = $this->validationCommandFailureLabel(
                     $command,
                     $commandNumber,
                     count($bundle->requiredValidation),
-                    $result['exitCode'],
+                    $result['failure'],
                     $isPreReviewValidation,
                 ) . "\n" . $tail;
                 $failureSummary = [...$summary, $failureLine];
@@ -1809,10 +1809,10 @@ final readonly class ExecutionGateway
         string $command,
         int $commandNumber,
         int $commandCount,
-        ?int $exitCode,
+        ?string $failure,
         bool $preReviewValidation,
     ): string {
-        $exitLabel = $exitCode === null ? 'exit unavailable' : 'exit ' . $exitCode;
+        $exitLabel = $failure ?? 'exit unavailable';
         if (!$preReviewValidation || strlen($command) <= 512) {
             return sprintf('[FAIL] %s (%s)', $command, $exitLabel);
         }
@@ -1834,7 +1834,7 @@ final readonly class ExecutionGateway
      * Runs a pre-review Contract command while capturing only process-start warnings, so an unavailable or overlong
      * command becomes an ordinary repair result with a bounded command identity instead of an unpersistable failure.
      *
-     * @return array{exitCode: int, output: string}
+     * @return array{exitCode: int, output: string, failure: non-empty-string|null}
      */
     private function executeCandidateValidationCommand(
         DeclaredValidationShell $shell,

@@ -17,6 +17,9 @@ use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
+use voku\AgentLoop\Tests\Support\PhpUnitProjectFixture;
+use voku\AgentLoop\Workflow\WorkflowRepairCommand;
+use voku\AgentLoop\Workflow\WorkflowReportCommand;
 
 final class WorkflowFinishValidationTest extends TestCase
 {
@@ -91,6 +94,31 @@ final class WorkflowFinishValidationTest extends TestCase
         self::assertSame(ValidationStatus::FAILED, $evidence[0]->status);
         self::assertSame(7, $evidence[0]->exitCode);
         self::assertNotNull($evidence[0]->implementationSnapshot);
+    }
+
+    public function testATestCommandThatExecutesNoTestIsAFailureThatKeepsItsExitCode(): void
+    {
+        PhpUnitProjectFixture::create($this->root);
+        [$command, $session] = $this->prepareRun('FINISH-NONE', PhpUnitProjectFixture::command('tests/SkipTest.php'));
+
+        $result = $this->finish('FINISH-NONE');
+
+        self::assertSame(1, $result['exit']);
+        self::assertSame('host_work', $result['payload']['next_action_kind'] ?? null);
+        self::assertStringNotContainsString('--reviewed-report-sha256', (string) ($result['payload']['next_action'] ?? ''));
+        self::assertStringContainsString($command . ' (failed: exit 0, but no test was executed)', (string) $result['payload']['next_action'], 'the reason stands where the agent reads first');
+        ob_start();
+        (new WorkflowReportCommand($this->root))->run(['FINISH-NONE']);
+        self::assertMatchesRegularExpression('/\(exit 0, executed .*\)\n    exit 0, but no test was executed\n/', (string) ob_get_clean());
+        $evidence = (new ValidationEvidenceStore())->all($session);
+        self::assertCount(1, $evidence);
+        self::assertSame([$command, ValidationStatus::FAILED, 0, 'exit 0, but no test was executed'], [$evidence[0]->command, $evidence[0]->status, $evidence[0]->exitCode, $evidence[0]->note]);
+
+        ob_start();
+        $exit = (new WorkflowRepairCommand($this->root))->run(['FINISH-NONE', '--format=json']);
+        $repair = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame([0, 'ready'], [$exit, $repair['status']]);
+        self::assertSame('No test was executed, so this command proves nothing; check its path, filter and group, and whether all tests were skipped', $repair['errors'][0]['message']);
     }
 
     public function testFinishHandlesLargeStderrWithoutDeadlock(): void
