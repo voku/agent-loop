@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use voku\AgentLoop\Edit\Verify\MapRefresher;
 use voku\AgentLoop\Execution\AcceptedStageResult;
 use voku\AgentLoop\Execution\AttentionKind;
 use voku\AgentLoop\Execution\AttentionRequest;
@@ -47,7 +48,9 @@ use voku\AgentSession\SessionStatus;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
+use voku\AgentLoop\Tests\Support\CachedAgentMapBuilder;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
+use voku\AgentMap\Index\IndexWriter;
 
 final class WorkflowCloseReadinessStatusTest extends TestCase
 {
@@ -405,6 +408,24 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
 
         [$closeExit, $closeOutput] = $this->runClose();
         self::assertSame(0, $closeExit, $closeOutput);
+    }
+
+    /** The hand edit of a caller, for example: nothing else in the closing check asks whether the verdict is still about the sources. */
+    public function testAChangeAfterThePassedEditVerificationBlocksClose(): void
+    {
+        file_put_contents($this->root . '/src/Caller.php', "<?php\nfinal class Caller {}\n");
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $bundle = $this->root . '/.agent-loop/edit/ABC-123';
+        mkdir($bundle, 0o775, true);
+        file_put_contents($bundle . '/verification-result.json', json_encode(['status' => 'passed']));
+        (new IndexWriter())->write(CachedAgentMapBuilder::build($this->root, ['src']), $bundle . '/' . MapRefresher::FILE_NAME);
+        self::assertTrue($this->inspectReadiness()->isReady());
+
+        file_put_contents($this->root . '/src/Caller.php', "<?php\nfinal class Caller {\n");
+        [$exit, $output] = $this->runClose();
+
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('src/Caller.php changed after the edit verification of bundle ABC-123; run `agent-loop edit verify --bundle=.agent-loop/edit/ABC-123 --run-commands` again', $output);
     }
 
     public function testMultiPlanEditBundlesAllVerifiedPassCloseGate(): void
