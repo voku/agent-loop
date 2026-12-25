@@ -107,6 +107,10 @@ final readonly class RunPolicyEvaluator
             return 'blocked';
         }
 
+        if ($this->needsHumanForConfigChange($references)) {
+            return 'blocked';
+        }
+
         $reviewState = $this->referenceState($references, 'review');
         if ($reviewState === 'fail') {
             return 'blocked';
@@ -249,6 +253,15 @@ final readonly class RunPolicyEvaluator
         if (in_array($this->referenceState($references, 'execution_contract'), ['blocked', 'rejected'], true)) {
             return [
                 'action' => $this->stoppedExecutionContractDecision($taskId, $references),
+                'kind' => RunPolicyEvaluation::KIND_DECISION_REQUIRED,
+                'invocation' => null,
+            ];
+        }
+        if ($this->needsHumanForConfigChange($references)) {
+            $reason = $references['verification']['reason'] ?? null;
+
+            return [
+                'action' => is_string($reason) ? $reason : 'a human decides about the changed project config',
                 'kind' => RunPolicyEvaluation::KIND_DECISION_REQUIRED,
                 'invocation' => null,
             ];
@@ -805,6 +818,18 @@ final readonly class RunPolicyEvaluator
         }
 
         return ['action' => 'none', 'kind' => RunPolicyEvaluation::KIND_NONE, 'invocation' => null];
+    }
+
+    /**
+     * The config that decides who approves changed under a Contract that no human approved
+     * ({@see ContractApprovalPolicy::unapprovedConfigChange()}).
+     *
+     * @param array<string, array<string, mixed>> $references
+     */
+    private function needsHumanForConfigChange(array $references): bool
+    {
+        return $this->referenceState($references, 'verification') === 'blocked'
+            && ($references['verification']['gate'] ?? null) === 'approval_authority';
     }
 
     /** @param array<string, array<string, mixed>> $references */
