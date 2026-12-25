@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `agent-loop edit verify` finds the target of the edit. Its `target_resolvable` check failed after every edit, with "Method target not found" and the same method as candidate, because it looked for the symbol ID `method:Class::method` as a class name. It still fails when the edit removed or renamed the method.
+
 ## [0.24.1] - 2026-12-25
 
 ### Changed

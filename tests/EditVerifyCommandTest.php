@@ -120,6 +120,20 @@ final class EditVerifyCommandTest extends TestCase
         self::assertGreaterThan(0, $result['knowledge_probes']['missing']);
     }
 
+    public function testTheTargetOfARealEditIsResolvedInThePostEditMap(): void
+    {
+        $this->runEdit('--runner=mechanical', '--replace-old=!$active', '--replace-new=$active === false');
+        $source = (string) file_get_contents($this->root . '/src/UserService.php');
+        self::assertStringContainsString('if ($active === false) {', $source);
+
+        $gates = $this->resultAfterVerify()['gates'];
+        self::assertSame('passed', $gates['post_edit_map_fresh']);
+        self::assertSame('passed', $gates['target_resolvable']);
+
+        file_put_contents($this->root . '/src/UserService.php', str_replace('function save(', 'function store(', $source));
+        self::assertSame('failed', $this->resultAfterVerify()['gates']['target_resolvable'], 'A target that is gone still fails.');
+    }
+
     public function testDeclaredCommandsAreNotExecutedWithoutOptInAndDoNotCountAsPassed(): void
     {
         $this->runEdit();
@@ -233,14 +247,14 @@ final class EditVerifyCommandTest extends TestCase
         self::assertSame($before, (string) file_get_contents($shared), 'grading must not mutate state the next task reads');
     }
 
-    private function runEdit(): void
+    private function runEdit(string ...$runner): void
     {
         ob_start();
         $exit = (new EditCommand($this->root))->run([
             'Demo\\UserService::save',
             '--task=EDIT-VERIFY',
             '--map-paths=src',
-            '--dry-run',
+            ...($runner === [] ? ['--dry-run'] : array_values($runner)),
             '--',
             'Reject inactive users before persistence.',
         ]);

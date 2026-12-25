@@ -145,7 +145,8 @@ final readonly class ObjectiveGateRunner
         }
 
         try {
-            (new IndexReader())->read($map['index'])->resolveMethod($target);
+            // Recall names the target by its map symbol ID, resolveMethod() takes Class::method.
+            (new IndexReader())->read($map['index'])->resolveMethod(str_starts_with($target, 'method:') ? substr($target, 7) : $target);
         } catch (RuntimeException $exception) {
             return ['status' => 'failed', 'detail' => 'Target is no longer resolvable after the edit: ' . $exception->getMessage()];
         }
