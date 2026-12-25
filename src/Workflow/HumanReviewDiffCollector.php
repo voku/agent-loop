@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
+use voku\AgentLoop\Process\CommandProcessResult;
 use voku\AgentLoop\Process\CommandProcessRunner;
 use voku\AgentLoop\Process\GitLocationEnvironment;
 use voku\AgentLoop\ProjectLayout;
@@ -54,11 +55,24 @@ final readonly class HumanReviewDiffCollector
         $layout = new ProjectLayout($root);
         $stateRoot = $layout->display($layout->stateRoot());
         try {
+            // A moved file counts under its old name, too: `--find-renames` would list only the new one.
             $allTrackedNames = $runner->run(
-                ['git', 'diff', '--name-only', '-z', '--no-ext-diff', '--find-renames', $base, '--'],
+                ['git', 'diff', '--name-only', '-z', '--no-ext-diff', '--no-renames', $base, '--'],
                 $root,
                 self::COMMAND_TIMEOUT_SECONDS,
                 environment: $environment,
+            );
+            // A staged or committed change counts, too, when the working tree no longer has it. HEAD can stand before the
+            // base, for example between `git reset --soft HEAD~1` and the next commit; then it holds no change of the task.
+            $descends = $runner->run(['git', 'merge-base', '--is-ancestor', $base, 'HEAD'], $root, self::COMMAND_TIMEOUT_SECONDS, environment: $environment);
+            $recordedNames = array_map(
+                static fn (array $side): CommandProcessResult => $runner->run(
+                    ['git', 'diff', '--name-only', '-z', '--no-ext-diff', '--no-renames', ...$side, '--'],
+                    $root,
+                    self::COMMAND_TIMEOUT_SECONDS,
+                    environment: $environment,
+                ),
+                $descends->exitCode === 0 ? [['--cached', $base], [$base, 'HEAD']] : [['--cached', $base]],
             );
             $allUntrackedNames = $runner->run(
                 ['git', 'ls-files', '--others', '--exclude-standard', '-z', '--'],
@@ -84,6 +98,7 @@ final readonly class HumanReviewDiffCollector
 
         if (
             $allTrackedNames->exitCode !== 0
+            || array_filter($recordedNames, static fn (CommandProcessResult $names): bool => $names->exitCode !== 0) !== []
             || $allUntrackedNames->exitCode !== 0
             || $trackedPatch->exitCode !== 0
             || $scopedUntrackedNames->exitCode !== 0
@@ -91,7 +106,8 @@ final readonly class HumanReviewDiffCollector
             return HumanReviewDiff::unavailable($base, 'Git could not derive the review change orientation.');
         }
 
-        $tracked = self::visibleChangedPaths(self::nulList($allTrackedNames->stdout), $scope, $stateRoot);
+        $names = array_map(static fn (CommandProcessResult $names): array => self::nulList($names->stdout), [$allTrackedNames, ...$recordedNames]);
+        $tracked = self::visibleChangedPaths(array_values(array_unique(array_merge(...$names))), $scope, $stateRoot);
         $untracked = self::visibleChangedPaths(self::nulList($allUntrackedNames->stdout), $scope, $stateRoot);
         $scopedUntracked = self::nulList($scopedUntrackedNames->stdout);
         $changed = array_values(array_unique([...$tracked, ...$untracked]));

@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- The list of changed files in the review names a moved file under its old name, too. Before, `git mv` of a file outside the scope to a path in the scope showed only the path in the scope. The list also has a file with a staged or committed change that the working tree no longer shows, and `agent-loop quick` refuses to finish when such a file is outside its scope.
+
 ## [0.24.1] - 2026-12-25
 
 ### Changed
