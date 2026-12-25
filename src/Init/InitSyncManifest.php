@@ -9,6 +9,7 @@ use JsonException;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
+use voku\AgentLoop\PathResolver;
 
 final class InitSyncManifest
 {
@@ -144,7 +145,12 @@ final class InitSyncManifest
      */
     public function entry(string $entry): ?array
     {
-        return $this->entries[$entry] ?? null;
+        $record = $this->entries[$entry] ?? null;
+        if ($record !== null && $record['source_path'] !== null && !PathResolver::isAbsolute($record['source_path'])) {
+            $record['source_path'] = dirname($this->path) . '/' . $record['source_path'];
+        }
+
+        return $record;
     }
 
     /**
@@ -286,7 +292,7 @@ final class InitSyncManifest
             $entry = [
                 'source_id' => $source->id,
                 'semantic_owner' => $source->owner,
-                'source_path' => $source->reference === null ? $source->path : null,
+                'source_path' => $source->reference === null ? $this->recordedSourcePath($source) : null,
                 'source_reference' => $source->reference,
                 'source_sha256' => $sourceDigest,
                 'representation_sha256' => $representationDigest,
@@ -324,6 +330,31 @@ final class InitSyncManifest
         $this->entries = $entries;
         $this->requiredCapabilities = $capabilityValues;
         $this->version = self::PORTABLE_PROVENANCE_VERSION;
+    }
+
+    /**
+     * A project's own source is recorded relative to this manifest when the manifest lies inside the same project, so
+     * a committed manifest names no local directory and is the same in every checkout. Every other path stays absolute.
+     */
+    private function recordedSourcePath(ManagedAssetSource $source): string
+    {
+        $targetRoot = realpath(dirname($this->path));
+        if ($source->projectRoot === null || $targetRoot === false) {
+            return $source->path;
+        }
+        $targetRoot = str_replace('\\', '/', $targetRoot);
+        if (!str_starts_with($targetRoot . '/', $source->projectRoot . '/')) {
+            return $source->path;
+        }
+
+        $from = explode('/', $targetRoot);
+        $to = explode('/', $source->path);
+        $shared = 0;
+        while (isset($from[$shared], $to[$shared]) && $from[$shared] === $to[$shared]) {
+            ++$shared;
+        }
+
+        return implode('/', [...array_fill(0, count($from) - $shared, '..'), ...array_slice($to, $shared)]);
     }
 
     /**

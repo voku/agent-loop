@@ -14,6 +14,8 @@ final readonly class ManagedAssetSource
         public string $owner,
         public string $path,
         public ?string $reference,
+        /** Set only for a source of the project itself, which has no package to be relative to. */
+        public ?string $projectRoot = null,
     ) {
     }
 
@@ -29,6 +31,7 @@ final readonly class ManagedAssetSource
             $owner,
             $sourcePath,
             $ownerRoot === null ? null : self::relativeTo($sourcePath, $ownerRoot),
+            $owner === 'project' ? $projectRoot : null,
         );
     }
 
