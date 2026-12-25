@@ -73,6 +73,7 @@ A named human still approves when:
 - an interview question is open, or the interview record cannot be read;
 - the Contract carries the `fast_path` tag;
 - the Contract scope covers `.agent-loop/init.json`, also under another name, such as a symbolic link or a linked directory;
+- `.agent-loop/init.json` as committed at HEAD is not the one at the Contract base commit;
 - the Contract history cannot be read.
 
 The approval card then names the reason in `delegated_approval_reason`. A refused `--delegated` approval writes nothing and returns the human approve command as `decision_required`. Every other decision stays with a human: interview answers, Attention, repair authorization, accepted risk, a rejection and its re-plan, and retirement. A human may still approve a revision without `--delegated`; that record has no `approval_policy`. Approving an approved revision again never changes its label.
@@ -152,7 +153,7 @@ Do not replace the subject with a generic question such as "continue?" or "appro
 
 Every decision card leads with three owner facts: `question` (the decision in one line), `goal` (the Contract goal, `null` when the owner holds none) and `blocked` (what waits on your answer). The owner card never carries a recommendation, a benefit or a cost estimate.
 
-While a decision is pending, the text the CLI prints (`enter`, `finish`, `workflow plan`, and `pipeline status` while a pipeline waits on Attention) is short: the command's header rows, the brief described below, then each choice's exact command once under `Commands:`. Warnings, hook results, disagreements and learning precedents still print. The full card (`Details:`), the Contract details, the session question and the context print only with `--details` on `enter`, `finish` and `workflow plan`, after the brief. `--format=json` is the same with and without `--details` and always carries the complete card.
+While a decision is pending, the text the CLI prints (`enter`, `finish`, `workflow plan`, and `pipeline status` while a pipeline waits on Attention) is short: the command's header rows, the brief described below, then each choice's exact command once under `Commands:`. Warnings, hook results, disagreements and learning precedents still print. The full card (`Details:`), the Contract details, the session question and the context print only with `--details` on `enter`, `finish` and `workflow plan`, after the brief. With `--format=json`, `--details` adds the complete card (`human_decision.card`) and the brief's blocks.
 
 When that text goes straight to a terminal, agent-loop lays the same brief out for it:
 

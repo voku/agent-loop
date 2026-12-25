@@ -23,6 +23,27 @@ Do not hardcode `.agent-loop/` anywhere. It is the default, not the contract.
 
 ---
 
+## Stricter checks for tests and for `.agent-loop/init.json`
+
+Finish open `quick` tasks before you update. If `.agent-loop/init.json` or `.agent-loop/githooks.json` had an
+uncommitted change when such a task started, the new version refuses to finish it and names that file.
+
+These passed before and are refused now:
+
+| Before | Now |
+| --- | --- |
+| a PHPUnit or Pest command that exits 0 without running a test, for example because all tests are skipped | the validation fails. Check `contract.validation.checks` and `contract.validation.pre_review` in `.agent-loop/init.json`: such a command in `pre_review` blocks the review of every new task |
+| `quick --file=.agent-loop/init.json` | plan it with `workflow plan`; a named human approves it |
+| `workflow approve --delegated` when that file differs between the Contract base commit and HEAD | a named human approves |
+| a `quick` or delegated task that finishes after that file changed, also through a merge | undo the change, or let a named human approve a new revision |
+| a `quick` task that finishes with a staged file outside its scope | unstage the file, or leave the fast path with `workflow plan <task-id> --supersede` |
+| a task on a directory with a learning note inside it whose evidence file is missing | `enter` stops at the note. [agent-recall-compiler](https://github.com/voku/agent-recall-compiler/blob/main/UPGRADING.md) says how to repair it |
+
+An older agent-loop does not make these checks, so do not mix versions on one project.
+
+[The project config needs a human](docs/workflow/humans.md#the-project-config-needs-a-human) and
+[Validation evidence](docs/workflow/lifecycle.md#validation-evidence) have the rules.
+
 ## Short context from `quick`
 
 `agent-loop quick` prints a shorter `Context:` block, and `context.lines` in its JSON answer holds the same
