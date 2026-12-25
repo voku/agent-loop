@@ -129,6 +129,15 @@ final readonly class TaskContract
          * A carried approval keeps the digest of the revision the human approved.
          */
         public ?string $approvedContractSha256 = null,
+        /**
+         * What the project config held when the Contract got an approval without a human review (`delegated`, or a
+         * fast-path task): in the working tree, and as committed at HEAD (null: no such file).
+         * `ContractApprovalPolicy::unapprovedConfigChange()` compares it before the Run closes. Null for every other
+         * approval, for one that an older version recorded, and when none was recorded.
+         *
+         * @var array{working_tree: ?string, committed: ?string}|null
+         */
+        public ?array $approvedProjectConfig = null,
     ) {
     }
 
@@ -163,7 +172,7 @@ final readonly class TaskContract
             'status', 'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason', 'rejection_kind',
             'created_at', 'updated_at', 'approval_policy', 'recorded_by', 'authority_evidence', 'explanation_digest',
             'approval_carried_from_revision', 'retired_by', 'retired_at', 'retirement_reason', 'retirement_recorded_by',
-            'approved_contract_sha256',
+            'approved_contract_sha256', 'approved_project_config',
         ]));
 
         return 'sha256:' . hash('sha256', CanonicalJson::pretty($content));
@@ -366,6 +375,7 @@ final readonly class TaskContract
             + WorkflowActorAttribution::recorderFields($this->recordedBy)
             + ($this->explanationDigest === null ? [] : ['explanation_digest' => $this->explanationDigest])
             + ($this->approvedContractSha256 === null ? [] : ['approved_contract_sha256' => $this->approvedContractSha256])
+            + ($this->approvedProjectConfig === null ? [] : ['approved_project_config' => $this->approvedProjectConfig])
             + ($this->approvalCarriedFromRevision === null ? [] : [
                 'approval_carried_from_revision' => $this->approvalCarriedFromRevision,
                 'scope_extension' => $this->scopeExtension,

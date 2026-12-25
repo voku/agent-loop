@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use Throwable;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitContractSettings;
+use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
 
@@ -23,6 +25,10 @@ use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
  * record cannot be read, the Contract carries the `fast_path` tag, its scope covers the project config, or the
  * Contract history cannot be read. `TaskContractStore::approve()` asks this under the Contract mutation lock.
  *
+ * The config decides who approves, so an approval without a human never reaches it: `--delegated` or a fast-path task.
+ * It covers the file under no name that the scope may use ({@see self::coversProjectConfig()}), and its Run does not
+ * close once the file changed ({@see self::unapprovedConfigChange()}).
+ *
  * A workflow preference, not a security boundary: Loop does not authenticate who committed the setting or who ran
  * the approve command.
  */
@@ -36,6 +42,7 @@ final readonly class ContractApprovalPolicy
     public const string OPEN_QUESTION = 'open_question';
     public const string FAST_PATH_TAG = 'fast_path_tag';
     public const string CONFIG_IN_SCOPE = 'config_in_scope';
+    public const string CONFIG_CHANGED_SINCE_BASE = 'config_changed_since_base';
     public const string STATE_UNREADABLE = 'state_unreadable';
     /** Only in a refusal: the base commit does not say `delegated`. */
     public const string NOT_DELEGATED = 'not_delegated';
@@ -60,6 +67,7 @@ final readonly class ContractApprovalPolicy
             self::OPEN_QUESTION => 'an interview question is open, or the interview record cannot be read',
             self::FAST_PATH_TAG => 'the Contract carries the fast_path tag',
             self::CONFIG_IN_SCOPE => 'the Contract scope covers ' . ProjectLayout::CONFIG_RELATIVE,
+            self::CONFIG_CHANGED_SINCE_BASE => ProjectLayout::CONFIG_RELATIVE . ' as committed at HEAD is not the one at the Contract base commit',
             default => 'the Contract history cannot be read',
         };
     }
@@ -114,6 +122,138 @@ final readonly class ContractApprovalPolicy
         return $evaluation['reason'] === null ? [] : ['delegated_approval' => self::NEEDS_HUMAN, 'delegated_approval_reason' => $evaluation['reason']];
     }
 
+    /**
+     * Whether a scope entry is the project config or a directory that holds it. Compared by file, not by name: a
+     * symbolic link, a hard link or another spelling on a case-insensitive file system reaches the same file.
+     *
+     * @param list<string> $scope
+     */
+    public function coversProjectConfig(array $scope): bool
+    {
+        if (ApprovedScope::fromEntries($scope)->contains(ProjectLayout::CONFIG_RELATIVE)) {
+            return true;
+        }
+        $root = realpath($this->rootPath);
+        $config = $root === false ? false : realpath($root . '/' . ProjectLayout::CONFIG_RELATIVE);
+        if ($root === false || $config === false) {
+            return false;
+        }
+        $holders = [];
+        for ($path = $config; !isset($holders[$path]); $path = $path === $root ? $path : dirname($path)) {
+            $holders[$path] = self::fileIdentity($path);
+        }
+        foreach ($scope as $entry) {
+            $identity = self::fileIdentity(PathResolver::join($root, $entry));
+            if ($identity !== null && in_array($identity, $holders, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Why a fast-path Contract is refused when its scope covers the project config. */
+    public static function fastPathRefusal(string $taskId): string
+    {
+        return sprintf(
+            'FAST_PATH_CONFIG_REFUSED: %1$s decides who approves a Contract, and a fast-path task closes without a human review, so it cannot cover that file. Nothing was approved. Plan it as a standard Contract, which a named human approves: agent-loop workflow plan %2$s --by <actor> --goal <goal> --file %1$s --validation <command>.',
+            ProjectLayout::CONFIG_RELATIVE,
+            $taskId,
+        );
+    }
+
+    /**
+     * What the project config holds now, in the working tree and as committed at HEAD. An approval without a human
+     * records it, so that a later change is seen whoever made it and however.
+     *
+     * @return array{working_tree: ?string, committed: ?string}
+     */
+    public function projectConfig(): array
+    {
+        return [
+            'working_tree' => self::configOnDisk($this->rootPath),
+            'committed' => self::configInCommit($this->rootPath, GitWorkTree::headCommit($this->rootPath)),
+        ];
+    }
+
+    /**
+     * Why this Contract's Run cannot close: its approval was no human one, and the project config is not the one that was
+     * recorded with it. Null when nothing changed, and for an approval that recorded no config.
+     *
+     * It compares content, in the working tree and at HEAD, so a rename, a link or a commit that was put back in the
+     * working tree is seen too. An isolated Run answers for its own worktree; every other Run answers for the owner
+     * checkout, also when `finish --workspace` observes another one.
+     */
+    public function unapprovedConfigChange(TaskContract $contract): ?string
+    {
+        $approved = $contract->approvedProjectConfig;
+        if ($approved === null) {
+            return null;
+        }
+        $known = [$approved['working_tree'], $approved['committed']];
+        $own = (new ExecutionPlanStore($this->rootPath))->boundWorkspace($contract->taskId) ?? $this->rootPath;
+        foreach (array_unique([$own, ObservedWorkspace::bound($this->rootPath) ?? $own]) as $checkout) {
+            // `enter` creates a missing worktree of an isolated Run again; until then there is nothing to compare.
+            if (!is_dir($checkout)) {
+                continue;
+            }
+            $isOwner = realpath($checkout) === realpath($this->rootPath);
+            $where = match (true) {
+                !in_array(self::configOnDisk($checkout), $isOwner ? [$approved['working_tree']] : $known, true) => 'in the working tree',
+                !in_array(self::configInCommit($checkout, GitWorkTree::headCommit($checkout)), $known, true) => 'in a commit',
+                default => null,
+            };
+            if ($where !== null) {
+                return sprintf(
+                    '%1$s changed after Contract revision %2$d was approved (%3$s%4$s). That file decides who approves a Contract, and this approval does not cover it. Undo the change. Or keep it, for example when a merge brought it in, and let a named human approve a revision with that file: agent-loop workflow plan %5$s --supersede --add-scope %1$s --by <actor>.%6$s',
+                    ProjectLayout::CONFIG_RELATIVE,
+                    $contract->approvalCarriedFromRevision ?? $contract->revision,
+                    $where,
+                    $isOwner ? '' : ' of ' . $checkout,
+                    $contract->taskId,
+                    !$isOwner && $checkout === $own ? ' That revision starts in a new worktree; take your changes there.' : '',
+                );
+            }
+        }
+
+        return null;
+    }
+
+    /** The content of the project config in a checkout, and whether the path is a link; null when there is no file. */
+    private static function configOnDisk(string $checkout): ?string
+    {
+        $path = $checkout . '/' . ProjectLayout::CONFIG_RELATIVE;
+        clearstatcache(true, $path);
+        $link = is_link($path) ? 'link to ' . readlink($path) . "\n" : '';
+        if ($link === '' && !file_exists($path)) {
+            return null;
+        }
+
+        return self::configDigest($link . (is_file($path) ? file_get_contents($path) : ''));
+    }
+
+    private static function configInCommit(string $checkout, ?string $commit): ?string
+    {
+        $content = $commit === null ? null : GitWorkTree::fileAt($checkout, $commit, ProjectLayout::CONFIG_RELATIVE);
+
+        return $content === null ? null : self::configDigest($content);
+    }
+
+    /** Git may convert line ends at checkout, and GitWorkTree trims what it reads; neither changes a JSON file. */
+    private static function configDigest(string $content): string
+    {
+        return 'sha256:' . hash('sha256', trim(str_replace("\r\n", "\n", $content)));
+    }
+
+    /** @return array{int, int}|null device and inode of the file that $path leads to; null when there is none */
+    private static function fileIdentity(string $path): ?array
+    {
+        clearstatcache(true, $path);
+        $stat = file_exists($path) ? stat($path) : false;
+
+        return $stat === false || $stat['ino'] === 0 ? null : [$stat['dev'], $stat['ino']];
+    }
+
     private function humanReason(TaskContract $contract): ?string
     {
         try {
@@ -136,7 +276,9 @@ final readonly class ContractApprovalPolicy
 
         return match (true) {
             in_array('fast_path', $contract->tags, true) => self::FAST_PATH_TAG,
-            ApprovedScope::fromContract($contract)->contains(ProjectLayout::CONFIG_RELATIVE) => self::CONFIG_IN_SCOPE,
+            $this->coversProjectConfig($contract->scope) => self::CONFIG_IN_SCOPE,
+            // Else the Run could end with the rules of the base commit, and nobody would have asked for them.
+            $this->projectConfig()['committed'] !== self::configInCommit($this->rootPath, $contract->baseCommit) => self::CONFIG_CHANGED_SINCE_BASE,
             default => null,
         };
     }

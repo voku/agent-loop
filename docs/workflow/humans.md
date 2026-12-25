@@ -72,10 +72,19 @@ A named human still approves when:
 - the task already holds a recorded approval or rejection (only a task's first decision is delegated);
 - an interview question is open, or the interview record cannot be read;
 - the Contract carries the `fast_path` tag;
-- the Contract scope covers `.agent-loop/init.json`;
+- the Contract scope covers `.agent-loop/init.json`, also under another name, such as a symbolic link or a linked directory;
 - the Contract history cannot be read.
 
 The approval card then names the reason in `delegated_approval_reason`. A refused `--delegated` approval writes nothing and returns the human approve command as `decision_required`. Every other decision stays with a human: interview answers, Attention, repair authorization, accepted risk, a rejection and its re-plan, and retirement. A human may still approve a revision without `--delegated`; that record has no `approval_policy`. Approving an approved revision again never changes its label.
+
+### The project config needs a human
+
+`.agent-loop/init.json` decides who approves a Contract. So an approval that no human gave never reaches it. This holds for `--delegated` and for `agent-loop quick`, which approves its own small Contract:
+
+- **At approval.** `quick` creates no Contract for the file, whatever name the path uses. Plan the change with `agent-loop workflow plan`; a named human approves it. `--delegated` also needs the file to be the same at the Contract base commit and at HEAD.
+- **After the approval.** The approval records what the file holds, in the working tree and in Git. Once that changes, the Run does not close: `enter`, `finish` and `workflow status` return `decision_required`, and `workflow close` refuses. An edit, a commit, a link, a move and a deletion all count, also when a commit was put back in the working tree afterwards, and also when a merge brought the change in. `--accept-risk` does not replace the decision. Undo the change, or let a named human approve a new revision; its approval card says that the file changed. What was edited before the approval stops nothing.
+- **An isolated Run** answers for its own worktree, not for the checkout that owns it. A new revision starts in a new worktree; take the changes there.
+- **A Run that a human approved** goes on, except one with the `fast_path` tag, which closes without a review. `finish` lists the change as outside the Contract scope, like any other file, but asks nobody: look for `.agent-loop/init.json` in the change before you merge it.
 
 `contract.approval` is a project workflow preference. Agent Loop governs its own workflow and evidence transitions: which step it returns, which approval it records and which gates it checks. It is not an operating-system sandbox. It cannot stop an agent that edits files, commits or pushes with native tools, and it does not authenticate who ran a command or who made a commit. Selecting `delegated` means the project trusts its configured process for a task's first Contract approval; the record then says so plainly.
 
@@ -87,7 +96,7 @@ Loop does not enforce:
 - **A second task ID.** A new task over the same files gets its own first approval and a Run with fresh budgets; under `delegated` no human sees it.
 - **Unrecorded questions.** Loop sees only recorded questions. For a human look at requirements, commit `contract.interview: required`.
 - **Selection after approval.** After any approval, any actor may select the `manual` profile or a `--reviewers` override. `review.required_reviewers` is the floor that holds. A Contract whose whole scope matches the committed `review.documentation_paths` globs defaults to `manual` and is exempt from that floor; agent instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `copilot-instructions.md`) never count as documentation (#1868, decision 9). Other prompt templates are recognized only by these globs, so keep folders that hold them out of the list: under `docs/**`, a `docs/prompts/review.md` would skip review, although decision 9 keeps prompt templates under full review.
-- **Native actions.** File edits outside the Contract scope, a hand-edited `contract.json`, commits, pushes, merges, releases, deployments and host permission prompts are host matters.
+- **Native actions.** File edits outside the Contract scope (except the project config, see above), a hand-edited `contract.json`, commits, pushes, merges, releases, deployments and host permission prompts are host matters.
 - **Other checkouts.** The HEAD rule is per checkout; a stale branch still says what it says.
 
 ## Choices at Contract approval
