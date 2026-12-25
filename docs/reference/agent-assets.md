@@ -85,7 +85,7 @@ omit_skill_descriptions = false
 
 The descriptions then take room in every Codex request. `install-assets` prints a note for Codex until `.codex/config.toml` names the key with either value. It does not read the user's configuration and never writes the setting.
 
-When `host-status` recommends `setup install-assets`, its `next_action_effects` explains that the command can update managed project instructions, host instruction imports, skills, subagents and configured Git integration. It names the matching `--dry-run` command for inspecting proposed changes. The field is null for other actions. The advice does not add a confirmation or change authority.
+When `host-status` recommends `setup install-assets`, its `next_action_effects` explains that the command can update managed project instructions, host instruction imports, skills, subagents and configured Git integration. For `setup sync-policy` it names the commands that the rules block, the files that the step writes, and that tasks also work without it. Both name the matching `--dry-run` command for inspecting proposed changes. The field is null for other actions. The advice does not add a confirmation or change authority.
 
 `host-status` distinguishes repository convergence from host/user authority:
 

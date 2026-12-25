@@ -20,7 +20,7 @@ final readonly class WorkflowCli
         // A task id never starts with a hyphen, so `workflow <command> --help` asks for help. Without this every
         // command without its own help read it as a task id ("Invalid workflow task id").
         if (in_array($rest[0] ?? null, ['--help', '-h'], true) && !in_array($command, ['quick', 'repair', 'pipeline'], true)) {
-            return $this->printHelp();
+            return $this->printHelp($command);
         }
 
         return match ($command) {
@@ -28,7 +28,7 @@ final readonly class WorkflowCli
             'quick' => (new HostFrontDoorCommand($this->rootPath))->run('quick', $rest),
             'repair' => (new WorkflowRepairCommand($this->rootPath))->run($rest),
             'pipeline' => (new WorkflowPipelineCommand($this->rootPath))->run($rest),
-            'plan' => self::isHelpRequest($rest) ? $this->printHelp() : (new WorkflowPlanCommand($this->rootPath))->run($rest),
+            'plan' => self::isHelpRequest($rest) ? $this->printHelp('plan') : (new WorkflowPlanCommand($this->rootPath))->run($rest),
             'approve' => (new WorkflowApproveCommand($this->rootPath))->run($rest),
             'interview' => (new WorkflowInterviewCommand($this->rootPath))->run($rest),
             'interaction' => (new WorkflowInteractionCommand())->run($rest),
@@ -54,9 +54,10 @@ final readonly class WorkflowCli
         };
     }
 
-    private function printHelp(): int
+    /** The help of one command, or the whole help without a command that it knows. */
+    private function printHelp(string $command = ''): int
     {
-        echo <<<'TXT'
+        $help = <<<'TXT'
 Usage:
   agent-loop workflow help
   agent-loop workflow plan <task-id> --by <actor> --file <path> [--file <path> ...] --goal <text> [--scope <path> ...] [--non-goal <text> ...] [--acceptance <text> ...] [--acceptance-observation <json> ...] --validation <command> [--validation <command> ...] [--tag <label> ...] [--surface <kind> ... | --clear-surfaces] [--behavior-anchor <text> ...] [--operating-prompt-manifest <path> --operating-prompt <json> ...] [--base-commit <sha>] [--supersede] [--replan-rejected <rejected-revision>] [--details] [--format text|json]
@@ -141,6 +142,13 @@ Ownership:
 For ungoverned experiments use `agent-loop session start --ephemeral`; there is no workflow shortcut that can masquerade as governed work.
 
 TXT;
+        $name = preg_quote($command, '/');
+        if (preg_match_all('/^  agent-loop workflow ' . $name . ' .*\n/m', $help, $usage) > 0) {
+            $about = preg_match('/^  ' . $name . ' {2,}.*\n/m', $help, $match) === 1 ? "\n" . $match[0] : '';
+            $help = "Usage:\n" . implode('', $usage[0]) . $about . "\nAll commands: agent-loop workflow help\n";
+        }
+        echo $help;
+
         return 0;
     }
 

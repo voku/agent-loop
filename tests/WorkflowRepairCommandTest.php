@@ -92,6 +92,28 @@ PHPSTAN;
         self::assertStringContainsString('src/UserGateway.php:42', $payload['repair_instruction']);
     }
 
+    public function testRepairPrintsTheDiffOfAFailedTestAndKeepsTheInstructionShort(): void
+    {
+        (new ValidationDiagnosticStore($this->root))->record(ValidationDiagnostic::fromExecution(
+            'TASK-107',
+            1,
+            'vendor/bin/phpunit tests/NthTest.php',
+            1,
+            "1) NthTest::testNth\nFailed asserting that two strings are identical.\n--- Expected\n+++ Actual\n@@ @@\n-'b'\n+'x'\n\n/app/tests/NthTest.php:7\n",
+        ));
+
+        $text = $this->captureRun(new WorkflowRepairCommand($this->root), ['TASK-107'])['stdout'];
+
+        self::assertStringContainsString(
+            "  * /app/tests/NthTest.php:7 - NthTest::testNth: Failed asserting that two strings are identical.\n    --- Expected\n    +++ Actual\n    @@ @@\n    -'b'\n    +'x'\n\n",
+            $text,
+        );
+        self::assertStringContainsString(
+            '  Fix the specific validation failure in /app/tests/NthTest.php:7 (NthTest::testNth: Failed asserting that two strings are identical.) without modifying unrelated files.',
+            $text,
+        );
+    }
+
     public function testRepairEnforcesMaxAttemptsAndExhausts(): void
     {
         // An attempt is a new recorded failure; reading the same failure again costs nothing.

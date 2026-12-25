@@ -48,7 +48,7 @@ final readonly class WorkflowRepairCommand
             $store = new ValidationDiagnosticStore($this->rootPath);
             $diagnostic = $store->latest($taskId->value);
 
-            if ($diagnostic === null || $diagnostic->exitCode === 0) {
+            if ($diagnostic === null) {
                 if ($format === 'json') {
                     echo json_encode([
                         'schema_version' => '1.0',
@@ -126,7 +126,7 @@ final readonly class WorkflowRepairCommand
                 echo "Errors:\n";
                 foreach ($diagnostic->errors as $error) {
                     $loc = isset($error['file']) ? $error['file'] . (isset($error['line']) ? ':' . $error['line'] : '') . ' - ' : '';
-                    echo "  * " . $loc . $error['message'] . "\n";
+                    echo "  * " . $loc . str_replace("\n", "\n    ", $error['message']) . "\n";
                 }
                 echo "\nRepair Instruction:\n  " . $instruction . "\n";
                 echo "\nNext: Apply repair and run agent-loop finish " . $taskId->value . " (add --revalidate when the cause was the environment, not the code)\n";
@@ -143,13 +143,15 @@ final readonly class WorkflowRepairCommand
     private function buildRepairInstruction(ValidationDiagnostic $diagnostic): string
     {
         $firstError = $diagnostic->errors[0] ?? null;
+        // The further lines of a message, such as a diff, are in the list of errors.
+        $summary = explode("\n", $firstError['message'] ?? '', 2)[0];
         if ($firstError !== null && isset($firstError['file'])) {
             $loc = $firstError['file'] . (isset($firstError['line']) ? ':' . $firstError['line'] : '');
 
             return sprintf(
                 'Fix the specific validation failure in %s (%s) without modifying unrelated files.',
                 $loc,
-                $firstError['message'],
+                $summary,
             );
         }
 
@@ -157,7 +159,7 @@ final readonly class WorkflowRepairCommand
             return sprintf(
                 'Resolve the validation error from `%s`: %s.',
                 $diagnostic->command,
-                $firstError['message'],
+                $summary,
             );
         }
 

@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use voku\AgentLoop\Tests\Support\PhpUnitProjectFixture;
 use voku\AgentLoop\Workflow\DeclaredValidationShell;
 
 final class DeclaredValidationShellTest extends TestCase
@@ -52,14 +53,14 @@ final class DeclaredValidationShellTest extends TestCase
 
     public function testEmptyOutputKeepsTheExitCode(): void
     {
-        self::assertSame(['exitCode' => 7, 'output' => ''], $this->execute('exit(7);'));
+        self::assertSame(['exitCode' => 7, 'output' => '', 'failure' => 'exit 7'], $this->execute('exit(7);'));
     }
 
     public function testCommandKilledByASignalReportsTheShellConventionNotTheBareSignalNumber(): void
     {
         $result = (new DeclaredValidationShell())->executeDeclaredValidationShell('echo started; kill -KILL $$', sys_get_temp_dir());
 
-        self::assertSame(['exitCode' => 128 + 9, 'output' => 'started'], $result);
+        self::assertSame(['exitCode' => 128 + 9, 'output' => 'started', 'failure' => 'exit 137'], $result);
     }
 
     public function testExitThatEqualsASignalNumberStaysAnOrdinaryExit(): void
@@ -67,7 +68,62 @@ final class DeclaredValidationShellTest extends TestCase
         self::assertSame(9, $this->execute('exit(9);')['exitCode']);
     }
 
-    /** @return array{exitCode: int, output: string} */
+    /** @return iterable<string, array{list<string>, int, ?string}> PHPUnit arguments per run, exit code, failure */
+    public static function phpUnitRuns(): iterable
+    {
+        $none = 'exit 0, but no test was executed';
+
+        yield 'one test passes' => [['tests/PassTest.php'], 0, null];
+        yield 'some tests are skipped' => [['tests'], 0, null];
+        yield 'all tests are skipped' => [['tests/SkipTest.php'], 0, $none];
+        yield 'a folder without tests' => [['empty'], 0, $none];
+        // PHPUnit 9 to 11 exit 0 for a filter that matches nothing; PHPUnit 12 does so with this option.
+        yield 'a filter that matches nothing' => [['--do-not-fail-on-empty-test-suite --filter testThree tests'], 0, $none];
+        yield 'a group that matches nothing' => [['--do-not-fail-on-empty-test-suite --group slow tests'], 0, $none];
+        yield 'colors' => [['--colors=always tests/SkipTest.php'], 0, $none];
+        yield 'names of the tests' => [['--testdox tests/SkipTest.php'], 0, $none];
+        yield 'the second of two runs executes a test' => [['empty', 'tests/PassTest.php'], 0, null];
+        yield 'none of two runs executes a test' => [['empty', 'tests/SkipTest.php'], 0, $none];
+    }
+
+    /** @param list<string> $runs */
+    #[DataProvider('phpUnitRuns')]
+    public function testARealTestRunWithoutAnExecutedTestIsNoSuccess(array $runs, int $exitCode, ?string $failure): void
+    {
+        $project = sys_get_temp_dir() . '/agent-loop-shell-phpunit-' . bin2hex(random_bytes(6));
+        PhpUnitProjectFixture::create($project);
+        try {
+            $result = (new DeclaredValidationShell())->executeDeclaredValidationShell(implode(' && ', array_map(PhpUnitProjectFixture::command(...), $runs)), $project);
+        } finally {
+            exec('rm -rf ' . escapeshellarg($project));
+        }
+
+        self::assertSame([$exitCode, $failure], [$result['exitCode'], $result['failure']], $result['output']);
+    }
+
+    /** @return iterable<string, array{string, bool}> output that other tools and versions wrote, recorded from real runs */
+    public static function recordedOutputs(): iterable
+    {
+        yield 'PHPUnit 9.6, filter without a match' => ["PHPUnit 9.6.39 by Sebastian Bergmann and contributors.\n\nNo tests executed!", true];
+        yield 'PHPUnit 9.6, all skipped' => ["SS                                                                  2 / 2 (100%)\n\nTime: 00:00.003, Memory: 4.00 MB\n\nOK, but incomplete, skipped, or risky tests!\nTests: 2, Assertions: 0, Skipped: 2.", true];
+        yield 'PHPUnit 9.6, one passed' => ["OK, but incomplete, skipped, or risky tests!\nTests: 3, Assertions: 1, Skipped: 2.", false];
+        yield 'PHPUnit 10.5, one passed, one class skipped in setUpBeforeClass()' => ["OK, but some tests were skipped!\nTests: 1, Assertions: 1, Skipped: 1.", false];
+        yield 'Pest 3, filter without a match' => ["\n   INFO  No tests found.\n", true];
+        yield 'Pest 3, all skipped' => ["\n  Tests:    1 skipped (0 assertions)\n  Duration: 0.05s\n", true];
+        yield 'Pest 3, one passed' => ["\n  Tests:    1 skipped, 1 passed (1 assertions)\n  Duration: 0.06s\n", false];
+        yield 'PHPUnit, all skipped, then Jest' => ["Tests: 1, Assertions: 0, Skipped: 1.\nTests:       2 passed, 2 total", false];
+        yield 'PHPStan' => ["\n [OK] No errors\n", false];
+        yield 'no output' => ['', false];
+        yield 'a sentence about it' => ["Usage: it prints \"No tests executed!\" for an empty folder.", false];
+    }
+
+    #[DataProvider('recordedOutputs')]
+    public function testTheOutputOfOtherToolsIsRead(string $output, bool $executedNoTest): void
+    {
+        self::assertSame($executedNoTest, DeclaredValidationShell::executedNoTest($output));
+    }
+
+    /** @return array{exitCode: int, output: string, failure: non-empty-string|null} */
     private function execute(string $code): array
     {
         return (new DeclaredValidationShell())->executeDeclaredValidationShell(

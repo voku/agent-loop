@@ -374,7 +374,28 @@ final readonly class HostFrontDoorCommand
         }
 
         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
-        $context = (new WorkflowContextCommand($this->rootPath))->build($taskId->value, $maxLines, $maxBytes);
+        // An isolated Run (#1724): every edit and command of this Run belongs in its own worktree.
+        $boundWorkspace = (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId->value);
+        $fastPathRefusal = null;
+        if ($boundWorkspace === null) {
+            $fastPathRefusal = $this->repeatedFastPathRefusal($manifest, $policy);
+        } elseif ($manifest->disagreements === [] && is_dir($boundWorkspace) && in_array('fast_path', (new TaskContractStore($this->rootPath))->load($taskId->value)->tags, true)) {
+            // finish refuses the change it finds in that worktree, so this check looks there as well.
+            ObservedWorkspace::during($this->rootPath, $boundWorkspace, function () use ($taskId, &$manifest, &$policy, &$fastPathRefusal): int {
+                $observed = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+                $observedPolicy = (new RunPolicyEvaluator())->evaluateManifest($observed);
+                $fastPathRefusal = $this->repeatedFastPathRefusal($observed, $observedPolicy);
+                if ($fastPathRefusal !== null) {
+                    [$manifest, $policy] = [$observed, $observedPolicy];
+                }
+
+                return 0;
+            });
+        }
+        if ($fastPathRefusal !== null) {
+            $policy = self::leaveFastPath($policy, $taskId->value);
+        }
+        $context = (new WorkflowContextCommand($this->rootPath))->build($taskId->value, $maxLines, $maxBytes, $fastPathRefusal === null ? null : $policy);
         $request = OptionTokens::value($tokens, 'request');
         $discovery = $request !== null && $this->isPlanTemplate($policy)
             ? (new WorkflowPrePlanDiscoveryProjector($this->rootPath))->project($request)
@@ -412,6 +433,9 @@ final readonly class HostFrontDoorCommand
             $targetEvidence = WorkflowTargetEvidenceProjector::abstainOnFailure(fn (): array => ($this->targetEvidenceProjector)($targets, $contract));
         }
         $warnings = [];
+        if ($fastPathRefusal !== null) {
+            $warnings[] = ['code' => 'enter.fast_path_refused', 'owner' => 'agent-loop', 'message' => $fastPathRefusal];
+        }
         if ($planningWarning !== null) {
             $warnings[] = ['code' => 'enter.planning_unavailable', 'owner' => 'agent-loop', 'message' => $planningWarning];
         }
@@ -470,8 +494,6 @@ final readonly class HostFrontDoorCommand
         if ($preparationResult !== null) {
             $payload['run_transition'] = $preparationResult->transition;
         }
-        // An isolated Run (#1724): every edit and command of this Run belongs in its own worktree.
-        $boundWorkspace = (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId->value);
         if ($boundWorkspace !== null) {
             $payload['workspace'] = $boundWorkspace;
         }
@@ -558,8 +580,7 @@ final readonly class HostFrontDoorCommand
             }
             // The brief ends with how to answer and each choice's command: the action is not printed twice.
             if (!$short || !$briefShown) {
-                echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: '))
-                    . $policy->nextAction . "\n";
+                echo self::terminalLines([($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: ')) . $policy->nextAction]);
             }
             // The session question waits until the pending decision is answered; the JSON keeps it.
             if ($context['interaction']['question'] !== null && !$short) {
@@ -607,6 +628,9 @@ final readonly class HostFrontDoorCommand
                     echo '  ' . $catalog->text('Abstained: ') . (is_string($discovery['reason'] ?? null) ? $discovery['reason'] : 'unavailable') . "\n";
                 }
             }
+            foreach ($warnings as $warning) {
+                echo '[WARN] ' . $warning['message'] . "\n";
+            }
             if ($criteriaPrompt !== null && $criteriaPrompt['content'] !== null) {
                 // Identifiers only, so the line needs no translation; the recipe text is Recall's own.
                 echo $criteriaPrompt['owner'] . ' recipe ' . $criteriaPrompt['recipe'] . " (authority none):\n";
@@ -616,9 +640,6 @@ final readonly class HostFrontDoorCommand
             }
             if ($targetEvidence !== null) {
                 echo WorkflowTargetEvidenceProjector::renderText($targetEvidence);
-            }
-            foreach ($warnings as $warning) {
-                echo '[WARN] ' . $warning['message'] . "\n";
             }
             foreach ($hookResults as $hookResult) {
                 echo '[HOOK] ' . $hookResult['hook'] . ': exit ' . $hookResult['exit_code'] . "\n";
@@ -1139,40 +1160,9 @@ final readonly class HostFrontDoorCommand
 
                     // A changed project config needs a human decision first; the refusal below would name another way out.
                     if (in_array('fast_path', $contract->tags, true) && ($manifest->references['verification']['gate'] ?? null) !== 'approval_authority') {
-                        $diff = (new HumanReviewDiffCollector($this->rootPath))->collect($contract);
-                        if (!$diff->available) {
-                            // The scope and line ceilings are what make auto-review
-                            // and auto-close safe; unverifiable evidence must not
-                            // pass as a clean micro-task.
-                            throw new RuntimeException(sprintf(
-                                'Fast-path auto-close requires diff evidence: %s %s',
-                                $diff->unavailableReason ?? 'Git diff is unavailable.',
-                                $this->fastPathEscalation($contract),
-                            ));
-                        }
-                        $unexpected = $this->unexpectedFastPathTouchedFiles($contract, $diff);
-                        if ($unexpected !== []) {
-                            throw new RuntimeException(sprintf(
-                                'Fast-path scope violated: modified undeclared file(s): %s. %s',
-                                implode(', ', $unexpected),
-                                $this->fastPathEscalation($contract),
-                            ));
-                        }
-                        $lineCount = 0;
-                        foreach (explode("\n", $diff->patch) as $patchLine) {
-                            if (str_starts_with($patchLine, '+++') || str_starts_with($patchLine, '---')) {
-                                continue;
-                            }
-                            if (str_starts_with($patchLine, '+') || str_starts_with($patchLine, '-')) {
-                                ++$lineCount;
-                            }
-                        }
-                        if ($lineCount > 60) {
-                            throw new RuntimeException(sprintf(
-                                'Fast-path line limit exceeded: %d modified lines (limit: 60). %s',
-                                $lineCount,
-                                $this->fastPathEscalation($contract),
-                            ));
+                        $refusal = $this->fastPathRefusal($contract);
+                        if ($refusal !== null) {
+                            throw new RuntimeException($refusal);
                         }
 
                         // A pending human decision is not the host's to settle: the micro-task closes on its
@@ -1297,6 +1287,9 @@ final readonly class HostFrontDoorCommand
                 $closeoutFailure = $exception;
                 $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
                 $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+                if ($this->repeatedFastPathRefusal($manifest, $policy) !== null) {
+                    $policy = self::leaveFastPath($policy, $taskId->value);
+                }
             }
         }
 
@@ -1434,8 +1427,7 @@ final readonly class HostFrontDoorCommand
                 echo $catalog->text('Next: ') . $boardRepair . "\n";
             } elseif (!$short || !$briefShown) {
                 // The brief ends with how to answer and each choice's command: the action is not printed twice.
-                echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: '))
-                    . $policy->nextAction . "\n";
+                echo self::terminalLines([($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: ')) . $policy->nextAction]);
             }
             if ($isolatedResult !== null) {
                 echo $catalog->text('Result: ') . $this->isolatedResultHostWork($isolatedResult) . "\n";
@@ -1648,12 +1640,78 @@ final readonly class HostFrontDoorCommand
         }
     }
 
-    /** The route that leaves the fast path: a superseding revision that does not restate the fast-path tags (#1296). */
-    private function fastPathEscalation(TaskContract $contract): string
+    /** Why finish does not close this fast-path change; null while it keeps the declared scope and the line limit. */
+    private function fastPathRefusal(TaskContract $contract): ?string
     {
-        return sprintf(
-            'Escalate to standard contract: agent-loop workflow plan %s --supersede --by <named-actor> --goal <goal> --file <path> --validation <command> drops the fast-path tags; then approve the new revision.',
-            $contract->taskId,
+        $escalation = 'to standard contract: ' . implode(' ', ['agent-loop', ...self::fastPathEscalation($contract->taskId)])
+            . ' drops the fast-path tags; then approve the new revision.';
+        $diff = (new HumanReviewDiffCollector($this->rootPath))->collect($contract);
+        if (!$diff->available) {
+            // The scope and line ceilings are what make auto-review
+            // and auto-close safe; unverifiable evidence must not
+            // pass as a clean micro-task.
+            return sprintf(
+                'Fast-path auto-close requires diff evidence: %s Escalate %s',
+                $diff->unavailableReason ?? 'Git diff is unavailable.',
+                $escalation,
+            );
+        }
+        $unexpected = $this->unexpectedFastPathTouchedFiles($contract, $diff);
+        if ($unexpected !== []) {
+            return sprintf('Fast-path scope violated: modified undeclared file(s): %s. Undo your change there and run finish again, or escalate %s', implode(', ', $unexpected), $escalation);
+        }
+        $lineCount = 0;
+        foreach (explode("\n", $diff->patch) as $patchLine) {
+            if (str_starts_with($patchLine, '+++') || str_starts_with($patchLine, '---')) {
+                continue;
+            }
+            if (str_starts_with($patchLine, '+') || str_starts_with($patchLine, '-')) {
+                ++$lineCount;
+            }
+        }
+
+        return $lineCount > 60
+            ? sprintf('Fast-path line limit exceeded: %d modified lines (limit: 60). Undo the lines that the task does not need and run finish again, or escalate %s', $lineCount, $escalation)
+            : null;
+    }
+
+    /**
+     * The route that leaves the fast path: a superseding revision that does not restate the fast-path tags (#1296).
+     *
+     * @return list<string>
+     */
+    private static function fastPathEscalation(string $taskId): array
+    {
+        return ['workflow', 'plan', $taskId, '--supersede', '--by', '<named-actor>', '--goal', '<goal>', '--file', '<path>', '--validation', '<command>'];
+    }
+
+    /**
+     * The refusal that finish repeats for this change when the policy asks for finish; null when finish can go on, or
+     * when another step or a human decision comes first.
+     */
+    private function repeatedFastPathRefusal(RunManifest $manifest, RunPolicyEvaluation $policy): ?string
+    {
+        if (($policy->nextActionInvocation?->arguments[0] ?? null) !== 'finish' || !$this->hasCurrentFinishBoundary($manifest)) {
+            return null;
+        }
+        $contract = (new TaskContractStore($this->rootPath))->load($manifest->taskId);
+
+        return in_array('fast_path', $contract->tags, true) ? $this->fastPathRefusal($contract) : null;
+    }
+
+    /** The policy with the way out of the fast path as its next action, because finish would only refuse again. */
+    private static function leaveFastPath(RunPolicyEvaluation $policy, string $taskId): RunPolicyEvaluation
+    {
+        $invocation = new RunCommandInvocation('agent-loop', self::fastPathEscalation($taskId), true);
+
+        return new RunPolicyEvaluation(
+            $policy->state,
+            $policy->mutationAllowed,
+            $policy->ordinaryCloseAllowed,
+            $policy->blockers,
+            implode(' ', [$invocation->executable, ...$invocation->arguments]),
+            RunPolicyEvaluation::KIND_COMMAND_TEMPLATE,
+            $invocation,
         );
     }
 
@@ -2422,7 +2480,7 @@ final readonly class HostFrontDoorCommand
                     "The shell reads the unquoted | in --verify as a pipe, and only the last command of a pipe decides the result: %s\n"
                     . "Quote a pattern: --verify=\"phpunit --filter 'A|B'\". Write a pipe that you mean with spaces: a | b.\n"
                     . 'quick created no Contract. Correct --verify, then run the same command again.',
-                    $command,
+                    $format === 'json' ? $command : rtrim(self::terminalLines([$command])),
                 ));
             }
         }
@@ -2463,11 +2521,7 @@ final readonly class HostFrontDoorCommand
             taskId: $taskId->value,
             goal: $goal,
             scope: $resolvedFiles,
-            nonGoals: [
-                'No architectural refactoring',
-                'No modifications outside declared fast-path scope',
-                'No breaking changes',
-            ],
+            nonGoals: TaskContract::FAST_PATH_NON_GOALS,
             validation: $validations,
             plannedBy: $actor,
             baseCommit: $baseCommit,
@@ -2573,9 +2627,11 @@ final readonly class HostFrontDoorCommand
             // The labels follow the resolved language, as for enter and finish; values and the Context block stay English.
             $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
             echo 'agent-loop quick ' . $taskId->value . "\n";
-            echo $catalog->text('Goal: ') . $goal . "\n";
-            echo $catalog->text('Scope: ') . implode(', ', $resolvedFiles) . "\n";
-            echo $catalog->text('Validation: ') . implode('; ', $validations) . "\n";
+            echo self::terminalLines([
+                $catalog->text('Goal: ') . $goal,
+                $catalog->text('Scope: ') . implode(', ', $resolvedFiles),
+                $catalog->text('Validation: ') . implode('; ', $validations),
+            ]);
             echo $catalog->text('Mutation: ') . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
             echo ($policy->mutationAllowed ? $catalog->text('Next (your change): ') : $catalog->text('Next: ')) . $nextAction . "\n";
             foreach ($warnings as $warning) {

@@ -1205,9 +1205,15 @@ final readonly class RepositorySetupService
         }
 
         if ($integration->policy === RepositorySetupIntegrationState::MISSING) {
+            $command = (new RepositoryActivation($this->rootPath))->cliPath() . ' setup sync-policy --agent=' . $host;
+
             return [
                 'kind' => RepositorySetupNextActionKind::COMMAND,
-                'action' => (new RepositoryActivation($this->rootPath))->cliPath() . ' setup sync-policy --agent=' . $host,
+                'action' => $command,
+                'effects' => 'This writes rules that block the direct commands git push, gh pr create and gh pr merge for this host. They go to '
+                    . (new ProjectLayout($this->rootPath))->display((string) $policy['path'])
+                    . ($host === 'cursor' ? ' and the script .cursor/hooks/authority_policy.php, which also refuses other commands with these words, such as git stash push' : '')
+                    . '. It grants no permission. Tasks also work without it. Inspect the proposed changes with ' . $command . ' --dry-run.',
             ];
         }
 
