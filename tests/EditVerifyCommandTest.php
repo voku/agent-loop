@@ -184,6 +184,21 @@ final class EditVerifyCommandTest extends TestCase
         self::assertSame('passed', $gates['target_resolvable']);
     }
 
+    /** Such as another worktree: the project does not hold the edited files, so its state proves nothing about them. */
+    public function testAnEditInAnotherDirectoryIsNotVerifiedAgainstTheProject(): void
+    {
+        mkdir($this->root . '/copy/src', 0o775, true);
+        copy($this->root . '/src/UserService.php', $this->root . '/copy/src/UserService.php');
+        $this->runEdit('--map-root=copy', '--runner=mechanical', '--replace-old=!$active', '--replace-new=$active === false');
+        self::assertStringContainsString('$active === false', (string) file_get_contents($this->root . '/copy/src/UserService.php'));
+        self::assertStringNotContainsString('$active === false', (string) file_get_contents($this->root . '/src/UserService.php'));
+
+        self::assertStringContainsString('The edit changed files in ' . $this->root . '/copy, but this check reads ' . $this->root . '.', $this->verify());
+        $gates = $this->verificationResult()['gates'];
+        self::assertSame('not_run', $gates['post_edit_map_fresh']);
+        self::assertSame('not_run', $gates['target_resolvable']);
+    }
+
     /** Closing a task reads the verdict of its bundle, without asking which edit it is about. */
     public function testAnEditRemovesTheVerdictOfTheEditBeforeIt(): void
     {
