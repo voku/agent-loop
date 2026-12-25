@@ -282,9 +282,10 @@ final readonly class WorkflowCloseReadinessInspector
 
     /**
      * The accepted reviews describe the execution's candidate; close must not
-     * carry them over to different workspace content.
+     * carry them over to different workspace content, and neither must finish when it
+     * writes the review report again. Null when the observed workspace holds that candidate.
      */
-    private function candidateDriftFailure(string $taskId, string $reviewedCandidate): ?string
+    public function candidateDriftFailure(string $taskId, string $reviewedCandidate): ?string
     {
         try {
             // finish --workspace compares the registered worktree it observes (#1487); otherwise the owner checkout.
