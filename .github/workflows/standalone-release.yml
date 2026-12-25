@@ -386,11 +386,15 @@ jobs:
       - name: Acceptance in a container without PHP or Composer
         if: runner.os == 'Linux'
         run: |
-          image=public.ecr.aws/docker/library/debian:bookworm-slim
+          # Two mirrors of the same official image: ECR Public refuses the pull once the data limit
+          # of the runner's address is used up, and then for all attempts.
           for attempt in 1 2 3; do
-            if timeout --kill-after=5s 60s docker image pull "$image"; then
-              break
-            fi
+            for registry in public.ecr.aws/docker mirror.gcr.io; do
+              image="$registry/library/debian:bookworm-slim"
+              if timeout --kill-after=5s 60s docker image pull "$image"; then
+                break 2
+              fi
+            done
             if (( attempt == 3 )); then
               echo "Could not pull the standalone acceptance image after $attempt attempts." >&2
               exit 1
