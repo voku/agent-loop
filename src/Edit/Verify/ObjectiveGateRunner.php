@@ -145,8 +145,13 @@ final readonly class ObjectiveGateRunner
         }
 
         try {
-            // Recall names the target by its map symbol ID, resolveMethod() takes Class::method.
-            (new IndexReader())->read($map['index'])->resolveMethod(str_starts_with($target, 'method:') ? substr($target, 7) : $target);
+            // Recall names the target by its map symbol ID, resolveMethod() takes Class::method. For a class without a
+            // namespace it also finds a class of this name in any namespace, so the IDs are compared.
+            $isId = str_starts_with($target, 'method:');
+            $resolved = (new IndexReader())->read($map['index'])->resolveMethod($isId ? substr($target, 7) : $target);
+            if ($isId && $resolved->id !== $target) {
+                return ['status' => 'failed', 'detail' => 'Target is no longer resolvable after the edit: ' . $target . '. The map holds ' . $resolved->id . ' instead.'];
+            }
         } catch (RuntimeException $exception) {
             return ['status' => 'failed', 'detail' => 'Target is no longer resolvable after the edit: ' . $exception->getMessage()];
         }

@@ -136,6 +136,20 @@ final class EditVerifyCommandTest extends TestCase
         self::assertSame('failed', $this->resultAfterVerify()['gates']['target_resolvable'], 'A target that is gone still fails.');
     }
 
+    public function testATargetWithoutANamespaceIsNotTheClassOfThisNameInANamespace(): void
+    {
+        $file = $this->root . '/src/UserService.php';
+        file_put_contents($file, str_replace("namespace Demo;\n", '', (string) file_get_contents($file)));
+        ob_start();
+        $exit = (new EditCommand($this->root))->run(['UserService::save', '--task=EDIT-VERIFY', '--map-paths=src', '--dry-run', '--', 'Reject inactive users.']);
+        ob_end_clean();
+        self::assertSame(0, $exit);
+        self::assertSame('passed', $this->resultAfterVerify()['gates']['target_resolvable']);
+
+        file_put_contents($file, str_replace('final class', "namespace Demo;\n\nfinal class", (string) file_get_contents($file)));
+        self::assertSame('failed', $this->resultAfterVerify()['gates']['target_resolvable']);
+    }
+
     /** The second UserService is a conflict in every map that holds both. */
     public function testAnEditAndItsVerificationKeepTheScopeOfAStaleMap(): void
     {
