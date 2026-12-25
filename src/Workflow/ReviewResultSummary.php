@@ -70,7 +70,7 @@ final readonly class ReviewResultSummary
     private const int SUMMARY_ROWS = 4;
     private const int OBSERVATION_ROWS = 2;
 
-    /** The observations the text block prints per review stage; the summary data and the review page hold all. */
+    /** The entries the text block prints per review stage and for the audit; the review page holds all. */
     private const int OBSERVATIONS = 5;
 
     private MessageCatalog $catalog;
@@ -125,8 +125,36 @@ final readonly class ReviewResultSummary
         return $summary + [
             'language' => $this->catalog->language,
             'width' => self::WIDTH,
-            'lines' => $this->lines($taskId, $summary),
+            'lines' => $this->lines($taskId, $summary, $this->auditReasons($contract)),
         ];
+    }
+
+    /**
+     * Why the audit is not ok, one entry per warning or failure of the persisted report. Without the reason an agent
+     * searches the full report for it, also where the Run never planned the review that the audit misses.
+     *
+     * @return list<string>
+     */
+    private function auditReasons(TaskContract $contract): array
+    {
+        $detail = (new WorkflowReviewReportReader($this->rootPath))->detail($contract->taskId);
+        $plan = (new ExecutionPlanStore($this->rootPath))->find($contract->taskId);
+        // The plan and the report of an earlier revision stay on disk until the Run of the next one is entered.
+        $plansNoReview = $plan !== null
+            && $plan->contractRevision === $contract->revision
+            && $detail->contractRevision === $contract->revision
+            && EffectiveReviewPolicy::reviewStages($plan->roles, $plan->stages) === [];
+
+        $reasons = [];
+        foreach ($detail->findings as $finding) {
+            if (in_array(strtolower($finding->severity), ['warn', 'fail'], true)) {
+                $reasons[] = $finding->id . ': ' . ($plansNoReview && $finding->id === 'missing_review_checkpoint'
+                    ? $this->t('this Run plans no review stage.')
+                    : $finding->message);
+            }
+        }
+
+        return $reasons;
     }
 
     /**
@@ -264,9 +292,10 @@ final readonly class ReviewResultSummary
      * data and the review page keep it whole.
      *
      * @param ReviewFacts $summary
+     * @param list<string> $auditReasons auditReasons()
      * @return list<string>
      */
-    public function lines(string $taskId, array $summary): array
+    public function lines(string $taskId, array $summary, array $auditReasons = []): array
     {
         $taskId = self::clean($taskId);
         $lines = [];
@@ -343,6 +372,12 @@ final readonly class ReviewResultSummary
         $this->entry($lines, $this->t('Outside the Contract scope'), $outside);
 
         $this->text($lines, sprintf($this->t('Blind-spot audit: %s'), $summary['audit_status'] ?? $this->t('unavailable')));
+        foreach (array_slice($auditReasons, 0, self::OBSERVATIONS) as $reason) {
+            $this->text($lines, '  ' . self::clean($reason), self::OBSERVATION_ROWS);
+        }
+        if (count($auditReasons) > self::OBSERVATIONS) {
+            $this->text($lines, '  ' . sprintf($this->t('… (+%d more findings; the full report lists them)'), count($auditReasons) - self::OBSERVATIONS));
+        }
         $this->text($lines, $this->t('The acknowledged digest covers the blind-spot audit only, not the reviewer results.'));
         $this->text($lines, $this->t('Full report: ') . 'agent-loop workflow review ' . $taskId);
 

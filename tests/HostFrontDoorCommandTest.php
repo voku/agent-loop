@@ -490,6 +490,7 @@ final class HostFrontDoorCommandTest extends TestCase
             'at most 2 existing files, 60 lines added plus removed',
             'nothing left to decide',
             'no change to a public interface, a dependency, persisted data or what a safeguard enforces',
+            'If a point above does not hold or is unclear, do not edit:',
             'before you read the code',
             'agent-loop workflow plan <task-id> --supersede',
             'agent-loop finish <task-id>',
@@ -500,6 +501,19 @@ final class HostFrontDoorCommandTest extends TestCase
             self::assertStringContainsString($rule, $result['stdout']);
         }
         self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/contracts');
+    }
+
+    /** An unchanged signature alone does not keep a public interface. Both places that state the rule say what else has to stay. */
+    public function testTheHelpAndTheSkillStateTheSameBoundaryForACorrectionInAPublicInterface(): void
+    {
+        $help = $this->runBinary(['quick', '--help'])['stdout'];
+        $skill = file_get_contents(dirname(__DIR__) . '/resources/skills/agent-loop-task-start/SKILL.md');
+        self::assertIsString($skill);
+
+        $rule = 'no change to a public interface, a dependency, persisted data or what a safeguard enforces. '
+            . 'A requested correction is fine if signatures, documented behavior, other results, exceptions and side effects stay.';
+        self::assertStringContainsString($rule, (string) preg_replace('/\s+/', ' ', $help));
+        self::assertStringContainsString($rule, $skill);
     }
 
     public function testQuickCreatesApprovedContractPreparesRunAndEnters(): void
@@ -564,6 +578,16 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertTrue($finishPayload['complete'], $finishResult['stdout']);
         self::assertSame('complete', $finishPayload['manifest']['state']);
         self::assertSame('none', $finishPayload['next_action']);
+
+        // The reason stands below the warning, so nobody searches the report for a review that quick never planned.
+        $summary = $finishPayload['review_presentation']['summary'];
+        self::assertSame('warn', $summary['audit_status']);
+        $audit = array_search('Blind-spot audit: warn', $summary['lines'], true);
+        self::assertIsInt($audit, $finishResult['stdout']);
+        self::assertSame([
+            '  missing_review_checkpoint: this Run plans no review stage.',
+            'The acknowledged digest covers the blind-spot audit only, not the reviewer results.',
+        ], array_slice($summary['lines'], $audit + 1, 2));
     }
 
     public function testQuickFinishDoesNotAutoCloseWithoutDiffEvidence(): void

@@ -528,6 +528,7 @@ return [
     'Changed files: %d' => 'Geänderte Dateien: %d',
     'Outside the Contract scope' => 'Außerhalb des Contract-Scope',
     'Blind-spot audit: %s' => 'Blind-Spot-Audit: %s',
+    'this Run plans no review stage.' => 'Dieser Run plant keine Review-Stage.',
     'The acknowledged digest covers the blind-spot audit only, not the reviewer results.' => 'Der bestätigte Digest deckt nur das Blind-Spot-Audit ab, nicht die Reviewer-Ergebnisse.',
     'Full report: ' => 'Vollständiger Bericht: ',
     'Review result summary unavailable: ' => 'Zusammenfassung des Review-Ergebnisses nicht verfügbar: ',
