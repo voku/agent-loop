@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 env:
-  LOOP_RELEASE: '0.21.71'
+  LOOP_RELEASE: '0.24.2'
 
 jobs:
   published-consumer-delegated-approval:
@@ -205,6 +205,10 @@ jobs:
           rc=0
           vendor/bin/agent-loop enter ONBOARD-2 --format=json > "$RUNNER_TEMP/decision-brief-enter.json" || rc=$?
           test "$rc" -eq 2
+          # The complete card is in the JSON only with --details.
+          rc=0
+          vendor/bin/agent-loop enter ONBOARD-2 --details --format=json > "$RUNNER_TEMP/decision-brief-enter-details.json" || rc=$?
+          test "$rc" -eq 2
           rc=0
           vendor/bin/agent-loop enter ONBOARD-2 > "$RUNNER_TEMP/decision-brief-short.txt" || rc=$?
           test "$rc" -eq 2
@@ -215,7 +219,9 @@ jobs:
           # The optional offline page must describe the same pending decision.
           for format in text json; do
             rc=0
-            vendor/bin/agent-loop enter ONBOARD-2 --visual --format="$format" > "$RUNNER_TEMP/decision-brief-visual.$format" || rc=$?
+            details=()
+            if [ "$format" = json ]; then details=(--details); fi
+            vendor/bin/agent-loop enter ONBOARD-2 --visual "${details[@]}" --format="$format" > "$RUNNER_TEMP/decision-brief-visual.$format" || rc=$?
             test "$rc" -eq 2
           done
 
@@ -230,14 +236,20 @@ jobs:
           entered = json.loads((evidence / "decision-brief-enter.json").read_text())
           assert plan["next_action_kind"] == entered["next_action_kind"] == "decision_required"
           decision = entered["human_decision"]
-          card = decision["card"]
           brief = decision["brief"]
-          lines = brief["lines"]
+          assert plan["human_decision"]["brief"] == brief
+          assert "card" not in decision
+          # An agent gets the brief as context, and the request to explain the decision in its own words.
+          assert brief["rewrite"].startswith("What?")
+          detailed = json.loads((evidence / "decision-brief-enter-details.json").read_text())["human_decision"]
+          assert detailed["subject"] == decision["subject"]
+          card = detailed["card"]
+          # A terminal prints the text for the person who decides.
+          lines = detailed["brief"]["human"]["lines"]
           short = (evidence / "decision-brief-short.txt").read_text()
           details = (evidence / "decision-brief-details.txt").read_text()
           rendered = "\n".join(lines)
           assert rendered in short and rendered in details
-          assert plan["human_decision"]["brief"] == brief
           assert len(short.splitlines()) < len(details.splitlines())
           assert set(card["may_change"]) == {"src/Cart.php", "composer.json"}
           assert card["goal"] == "Update Cart without changing dependencies."
