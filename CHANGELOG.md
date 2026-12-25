@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- A skill or role of the project itself was recorded in the asset manifest (`.agent-loop-manifest.json`) with its full local path. A committed manifest named one developer's directory, and installing in another checkout changed it. The path is now relative to the manifest. The next `setup install-assets` rewrites an old entry. A manifest outside the project keeps full paths.
+
 ### Changed
 
 - An agent can use `agent-loop quick` without reading a skill. `quick --help` says when it fits, in which order to work, and how to change to a normal task with `workflow plan <task-id> --supersede` when the code shows that it does not fit. One new sentence in the managed `AGENTS.md` block points to this help; projects get it with their next `setup install-assets`.

@@ -200,6 +200,58 @@ final class ManagedAssetPortableProvenanceTest extends TestCase
         InitSyncManifest::load($targetRoot, 'skills', 'claude');
     }
 
+    public function testProjectSourceIsRecordedRelativeToTheManifestAndSurvivesARelocatedCheckout(): void
+    {
+        $project = $this->root . '/checkout';
+        $sourcePath = $project . '/resources/skills/demo';
+        $targetRoot = $project . '/.claude/skills';
+        mkdir($sourcePath, 0o775, true);
+        mkdir($targetRoot . '/demo', 0o775, true);
+        file_put_contents($sourcePath . '/SKILL.md', "demo\n");
+        file_put_contents($targetRoot . '/demo/SKILL.md', "demo\n");
+
+        InitSyncManifest::load($targetRoot, 'skills', 'claude')->writeProjections(
+            ['demo' => ManagedAssetSource::fromPath($project, $sourcePath, 'skill:demo')],
+            [HostCapability::SkillProjection],
+        );
+
+        $payload = json_decode(
+            (string) file_get_contents($targetRoot . '/' . InitSyncManifest::fileName()),
+            true,
+            512,
+            JSON_THROW_ON_ERROR,
+        );
+        self::assertSame('../../resources/skills/demo', $payload['entries'][0]['source_path']);
+
+        rename($project, $this->root . '/moved');
+        $movedTarget = $this->root . '/moved/.claude/skills';
+        $manifest = InitSyncManifest::load($movedTarget, 'skills', 'claude');
+
+        self::assertSame(
+            realpath($this->root . '/moved/resources/skills/demo'),
+            realpath((string) ($manifest->entry('demo')['source_path'] ?? '')),
+        );
+        self::assertSame(['demo'], ManagedAssetDriftInspector::inspect($manifest, $movedTarget, 'claude', ['demo'])['current']);
+    }
+
+    public function testProjectSourceStaysAbsoluteInATargetRootOutsideTheProject(): void
+    {
+        $sourcePath = $this->root . '/checkout/resources/skills/demo';
+        $targetRoot = $this->root . '/home/.claude/skills';
+        mkdir($sourcePath, 0o775, true);
+        mkdir($targetRoot . '/demo', 0o775, true);
+        file_put_contents($sourcePath . '/SKILL.md', "demo\n");
+        file_put_contents($targetRoot . '/demo/SKILL.md', "demo\n");
+
+        InitSyncManifest::load($targetRoot, 'skills', 'claude')->writeProjections(
+            ['demo' => ManagedAssetSource::fromPath($this->root . '/checkout', $sourcePath, 'skill:demo')],
+            [HostCapability::SkillProjection],
+        );
+
+        $record = InitSyncManifest::load($targetRoot, 'skills', 'claude')->entry('demo');
+        self::assertSame(realpath($sourcePath), $record['source_path'] ?? null);
+    }
+
     /** @return iterable<string, array{string, string}> */
     public static function malformedDigestProvider(): iterable
     {
