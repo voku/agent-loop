@@ -43,6 +43,15 @@ final readonly class MapRefresher
             return ['available' => false, 'index' => null, 'stale' => [], 'detail' => 'The edit bundle records no map index to refresh.'];
         }
 
+        $mapRoot = $this->stringField($recorded, 'map_root') ?? $projectRoot;
+        if (realpath($mapRoot) !== realpath($projectRoot)) {
+            return ['available' => false, 'index' => null, 'stale' => [], 'detail' => sprintf(
+                'The edit changed files in %s, but this check reads %s. Run the edit and the check in the directory that you edit.',
+                $mapRoot,
+                $projectRoot,
+            )];
+        }
+
         $index = $bundle->directory . '/' . self::FILE_NAME;
 
         // The scope the edit was compiled against, as recorded in request.json: refreshing outside it
