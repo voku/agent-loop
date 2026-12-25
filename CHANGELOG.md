@@ -3,7 +3,7 @@
 ### Changed
 
 - `agent-loop finish` names the reasons below `Blind-spot audit: warn`, at most five. It printed only the status, so agents searched the full report for them. After `agent-loop quick` it says that the Run plans no review stage. The status, the exit code, the acknowledgement and its digest are as before. In the JSON answer only `review_presentation.summary.lines` changes, by these rows.
-- `agent-loop quick --help` and the `agent-loop-task-start` skill say what "no change to a public interface" leaves open: the requested correction. Signatures, documented behavior, security and all other results, exceptions and side effects stay.
+- `agent-loop quick --help` and the `agent-loop-task-start` skill say what "no change to a public interface" means: a requested correction of behavior is allowed, a changed public signature is not, even if requested. Documented behavior, security and all other results, exceptions and side effects stay.
 - The managed `AGENTS.md` block says to read `quick --help` before the code "or any skill". Projects get it with their next `setup install-assets`.
 
 ## [0.24.0] - 2026-12-25
