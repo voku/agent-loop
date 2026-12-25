@@ -2326,7 +2326,8 @@ final readonly class HostFrontDoorCommand
                   - nothing left to decide
                   - no change to a public interface, a dependency, persisted data or what a safeguard enforces
 
-                1. Run quick as soon as you know the file, before you read the code. You need no agent-loop skill for this.
+                1. Run quick as soon as you know the file, before you read the code. It prints the project rules and, for a
+                   method that the goal names as Class::method, its location and tests. You need no agent-loop skill for this.
                 2. Read the code. If a point above does not hold or is unclear, do not edit:
                    use agent-loop workflow plan <task-id> --supersede.
                 3. Edit, then run agent-loop finish <task-id>.
@@ -2391,6 +2392,7 @@ final readonly class HostFrontDoorCommand
         if ($maxLines < 12 || $maxBytes < 512) {
             throw new InvalidArgumentException('Context budgets require at least --max-lines=12 and --max-bytes=512.');
         }
+        $details = JsonAnswer::detailed($args);
         $actor = OptionTokens::value($tokens, 'actor') ?? OptionTokens::value($tokens, 'by') ?? 'fast-path-preapproval';
         $recordedBy = WorkflowActorAttribution::recorder(OptionTokens::value($tokens, 'recorded-by'));
 
@@ -2470,7 +2472,22 @@ final readonly class HostFrontDoorCommand
             $preparationResult = $this->prepareApprovedRun($taskId->value);
             $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
             $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
-            $context = (new WorkflowContextCommand($this->rootPath))->build($taskId->value, $maxLines, $maxBytes);
+            $contextCommand = new WorkflowContextCommand($this->rootPath);
+            // Without --details only what it skipped is shown, so the caller's budget applies to the short context.
+            $context = $details
+                ? $contextCommand->build($taskId->value, $maxLines, $maxBytes)
+                : $contextCommand->build($taskId->value, WorkflowContextCommand::DEFAULT_MAX_LINES, WorkflowContextCommand::DEFAULT_MAX_BYTES);
+            $short = (new QuickTaskContext($this->rootPath))->build(
+                $contract,
+                $contextCommand->notablePolicyLines($taskId->value, $manifest),
+                $context['skipped'],
+                $this->positiveOption($tokens, 'max-lines', QuickTaskContext::DEFAULT_MAX_LINES),
+                $this->positiveOption($tokens, 'max-bytes', QuickTaskContext::DEFAULT_MAX_BYTES),
+            );
+            $context = [
+                'lines' => $details ? [...$short['lines'], '', ...$context['lines']] : $short['lines'],
+                'omitted' => $details ? $short['omitted'] + $context['omitted'] : $short['omitted'],
+            ] + $context;
         } catch (Throwable $exception) {
             // The task id may be generated, so without it the caller could not find the approved Contract again.
             return $this->refuse('quick', [$taskId->value, ...$args], new RuntimeException(sprintf(
