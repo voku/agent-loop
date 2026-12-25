@@ -14,6 +14,7 @@ use voku\AgentLoop\Edit\Verify\MapRefresher;
 use voku\AgentLoop\Edit\Verify\ObjectiveGateRunner;
 use voku\AgentLoop\Edit\Verify\VerificationBundle;
 use voku\AgentLoop\Tests\Support\CachedAgentMapBuilder;
+use voku\AgentLoop\Tests\Support\PhpUnitProjectFixture;
 use voku\AgentLoop\Tests\Support\VerificationPlanFixture;
 use voku\AgentMap\Index\IndexWriter;
 
@@ -234,6 +235,23 @@ final class MapRefresherTest extends TestCase
         self::assertSame(['not_run', 'not_run'], $this->gateStatuses());
     }
 
+    public function testATestCommandPassesOnlyWhenItExecutesATest(): void
+    {
+        PhpUnitProjectFixture::create($this->root);
+        $commands = array_map(PhpUnitProjectFixture::command(...), ['tests/PassTest.php', 'tests/SkipTest.php', 'empty']);
+        $this->writeVerificationArtifacts(array_map(
+            static fn (string $command): array => ['id' => $command, 'kind' => 'approved_validation_command', 'required' => true, 'provenance' => ['command' => $command]],
+            $commands,
+        ));
+
+        $results = array_column((new ObjectiveGateRunner())->run(VerificationBundle::load($this->bundle), $this->root, true), null, 'id');
+
+        self::assertSame(['passed', $commands[0] . ' exited 0.'], [$results[$commands[0]]['status'], $results[$commands[0]]['detail']]);
+        foreach ([$commands[1], $commands[2]] as $command) {
+            self::assertSame(['failed', $command . ' exited 0, but no test was executed.'], [$results[$command]['status'], $results[$command]['detail']]);
+        }
+    }
+
     /** @return array{0: string, 1: string} [post_edit_map_fresh, target_resolvable] */
     private function gateStatuses(): array
     {
@@ -248,7 +266,8 @@ final class MapRefresherTest extends TestCase
         return [$byKind['post_edit_map_fresh'], $byKind['target_resolvable']];
     }
 
-    private function writeVerificationArtifacts(): void
+    /** @param list<array<string, mixed>> $gates further gates of the plan */
+    private function writeVerificationArtifacts(array $gates = []): void
     {
         $recall = $this->root . '/.agent-loop/recall/REFRESH';
         mkdir($recall, 0o775, true);
@@ -258,6 +277,7 @@ final class MapRefresherTest extends TestCase
             'objective_gates' => [
                 ['id' => 'map_fresh', 'kind' => 'post_edit_map_fresh', 'required' => true],
                 ['id' => 'target', 'kind' => 'target_resolvable', 'required' => true],
+                ...$gates,
             ],
         ]), JSON_THROW_ON_ERROR);
         file_put_contents($recall . '/verification-plan.json', $plan);

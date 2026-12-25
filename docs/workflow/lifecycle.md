@@ -807,6 +807,16 @@ because the next useful action is to repair implementation rather than re-run
 instead expose an executable deterministic action. The host should not infer
 that distinction by parsing error text.
 
+A test command proves something only if it executed a test. PHPUnit and Pest can
+exit 0 without one: for a folder without tests, when every test is skipped, and
+before PHPUnit 12 for a filter or a group that matches nothing. Loop reads their
+result line and records such a run as **failed**, with the exit code 0 and the
+note `exit 0, but no test was executed`. This holds for `finish`, for the
+validation stages and for `agent-loop edit verify --run-commands`. If a command
+starts several test runs, one executed test is enough; other tools in the same
+command, such as a linter, do not count. Loop cannot see it when the output has
+no result line, for example with `--no-output`.
+
 ### Separate pre-review and acceptance validation
 
 A Contract may declare an explicit pre-review list next to its `validation`

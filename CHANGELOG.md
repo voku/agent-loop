@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- A test command that executed no test no longer counts as passed validation. PHPUnit and Pest can exit 0 without a test: for a folder without tests, when every test is skipped, and before PHPUnit 12 for a `--filter` or `--group` that matches nothing. `finish`, the validation stages and `agent-loop edit verify --run-commands` now record such a run as failed, with the note `exit 0, but no test was executed`, and `agent-loop repair` says what to check. `finish` names the note in its next action, and `workflow report` prints it. [Validation evidence](docs/workflow/lifecycle.md#validation-evidence) has the rules.
+
 ## [0.24.1] - 2026-12-25
 
 ### Changed

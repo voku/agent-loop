@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Edit\Verify;
 
 use RuntimeException;
+use voku\AgentLoop\Workflow\DeclaredValidationShell;
 use voku\AgentMap\Index\IndexReader;
 
 /**
@@ -169,6 +170,9 @@ final readonly class ObjectiveGateRunner
         }
 
         $result = $this->commandRunner->runShell($command, $projectRoot);
+        if ($result['exit_code'] === 0 && DeclaredValidationShell::executedNoTest($result['stdout'] . "\n" . $result['stderr'])) {
+            return ['status' => 'failed', 'detail' => $command . ' exited 0, but no test was executed.'];
+        }
 
         return $result['exit_code'] === 0
             ? ['status' => 'passed', 'detail' => $command . ' exited 0.']

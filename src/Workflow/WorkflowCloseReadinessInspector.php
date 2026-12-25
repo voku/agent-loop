@@ -523,7 +523,8 @@ final readonly class WorkflowCloseReadinessInspector
         foreach ($contract->validation as $index => $command) {
             $latest = $boundary->validationEvidence[$index] ?? null;
             if ($latest?->status !== ValidationStatus::PASSED) {
-                $missing[] = $command . ' (' . ($latest === null ? 'no current evidence' : $latest->status->value) . ')';
+                $note = $latest?->note === null ? '' : ': ' . $latest->note;
+                $missing[] = $command . ' (' . ($latest === null ? 'no current evidence' : $latest->status->value) . $note . ')';
             } else {
                 $passedMessages[] = sprintf(
                     '[OK] validation: %s (%sexit %d, Contract revision %d, implementation %s)',

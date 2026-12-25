@@ -48,7 +48,7 @@ final readonly class WorkflowRepairCommand
             $store = new ValidationDiagnosticStore($this->rootPath);
             $diagnostic = $store->latest($taskId->value);
 
-            if ($diagnostic === null || $diagnostic->exitCode === 0) {
+            if ($diagnostic === null) {
                 if ($format === 'json') {
                     echo json_encode([
                         'schema_version' => '1.0',

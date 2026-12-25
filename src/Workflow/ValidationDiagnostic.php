@@ -44,7 +44,10 @@ final readonly class ValidationDiagnostic
         string $rawOutput,
     ): self {
         $category = self::detectToolCategory($command, $rawOutput);
-        $errors = self::parseErrors($category, $rawOutput);
+        // A failure with exit code 0 is a test run without any test (DeclaredValidationShell), so the output names no error.
+        $errors = $exitCode === 0
+            ? [['message' => 'No test was executed, so this command proves nothing; check its path, filter and group, and whether all tests were skipped']]
+            : self::parseErrors($category, $rawOutput);
 
         $cappedOutput = self::outputTail($rawOutput);
 
