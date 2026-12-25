@@ -43,7 +43,9 @@ final class PremiseCheckGuidanceTest extends TestCase
         self::assertStringContainsString('--board=<configured-board-id>', $frontDoor);
         self::assertStringContainsString('highest number + 1', $frontDoor);
         self::assertStringContainsString('external ticket authority', $frontDoor);
-        self::assertStringContainsString('stop and request a stable task ID', $frontDoor);
+        // Without a board and without a ticket the agent chooses the ID: the person who approves the Contract sees it.
+        self::assertStringContainsString('If no local board is configured, use the ID of the actual external task owner when there is one; otherwise choose a short, descriptive ID that no Contract uses yet', $frontDoor);
+        self::assertStringContainsString('name it when you ask for the Contract approval', $frontDoor);
     }
 
     public function testTaskStartRoutesNewLocalCardIdsToOwnerInsteadOfSequentialExamples(): void
