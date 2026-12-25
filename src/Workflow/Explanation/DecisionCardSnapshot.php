@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Workflow\Explanation;
 use RuntimeException;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Workflow\ProjectConfigChange;
 use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
 use voku\AgentLoop\Workflow\WorkflowTextRows;
 
@@ -55,14 +56,12 @@ final class DecisionCardSnapshot
             }
             $outcomes = new ExplanationBlock(is_array($pending['card']['proposed_outcomes'] ?? null) ? $pending['card']['proposed_outcomes'] : []);
             $criteria = [$catalog->text('Acceptance criteria'), $outcomes->strings('acceptance_criteria')];
-            $subject = new ExplanationBlock($pending['subject']);
             if (($pending['subject']['project_config_changed'] ?? false) === true) {
                 // As in the brief: approving accepts the file that decides who approves.
-                $view = $subject->optional('project_config_view');
                 array_push(
                     $reason[1],
                     sprintf($catalog->text('%s changed after the previous revision was approved. It decides who approves a Contract. Your approval accepts the file as it is now.'), ProjectLayout::CONFIG_RELATIVE),
-                    ...($view === null ? [] : [sprintf($catalog->text('Show the change: %s'), $view)]),
+                    ...ProjectConfigChange::lines($pending['subject']['project_config_change'] ?? null, $catalog),
                 );
             }
             $sections = [$reason, $goal, ...$scope, $criteria, $checks, [sprintf($catalog->text('Changes since revision %d'), $previous), $changes], $unknowns];

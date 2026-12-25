@@ -134,7 +134,7 @@ final readonly class WorkflowHumanDecisionProjector
                 'blockers' => $blockers,
                 'completed_without_governance_evidence' => false,
                 'project_config_changed' => true,
-                'project_config_change' => (new ContractApprovalPolicy($this->rootPath))->configChange($contract),
+                'project_config_change' => (new ContractApprovalPolicy($this->rootPath))->configChange($contract)?->toArray(),
                 'fast_path' => in_array('fast_path', $contract->tags, true),
             ]);
         }
@@ -179,7 +179,6 @@ final readonly class WorkflowHumanDecisionProjector
             : ($this->headCommitReader)();
 
         $policy = new ContractApprovalPolicy($this->rootPath);
-        $configChange = $previous === null ? null : $policy->configChange($previous);
 
         return new WorkflowContractApprovalPresentation(
             $contract,
@@ -187,8 +186,7 @@ final readonly class WorkflowHumanDecisionProjector
             $nextAction,
             $headCommit,
             $contract->status === TaskContract::CANDIDATE ? ContractApprovalPolicy::fields($policy->evaluate($contract)) : [],
-            $configChange !== null,
-            $configChange['view'] ?? null,
+            $previous === null ? null : $policy->configChange($previous),
         );
     }
 

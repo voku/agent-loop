@@ -97,6 +97,10 @@ final readonly class RunPolicyEvaluator
         if (!$this->runMatchesCurrentContract($references)) {
             return 'incomplete';
         }
+        // The next step asks this first, too, so the state and its blocker say the same while enter has files to restore.
+        if ($this->needsHumanForConfigChange($references)) {
+            return 'blocked';
+        }
         if ($this->referenceState($references, 'recall') !== 'compiled') {
             return 'incomplete';
         }
@@ -104,10 +108,6 @@ final readonly class RunPolicyEvaluator
             return 'incomplete';
         }
         if (in_array($this->referenceState($references, 'execution_contract'), ['blocked', 'rejected', 'invalid', 'stale'], true)) {
-            return 'blocked';
-        }
-
-        if ($this->needsHumanForConfigChange($references)) {
             return 'blocked';
         }
 

@@ -608,24 +608,9 @@ final readonly class WorkflowDecisionCardFactory
                 }
                 if (($subject['project_config_changed'] ?? false) === true) {
                     $change = is_array($subject['project_config_change'] ?? null) ? $subject['project_config_change'] : [];
-                    $checkout = is_string($change['checkout'] ?? null) ? $change['checkout'] : null;
-                    $places = array_keys(array_filter([
-                        $this->t('the working tree') => ($change['in_working_tree'] ?? false) === true,
-                        $this->t('a commit') => ($change['in_commit'] ?? false) === true,
-                    ]));
                     // Where the change is and how to look at it, instead of the blocker, which says the same in one long line.
-                    $facts = $places === [] ? $blockers : [
-                        sprintf($this->t('Changed in: %s'), implode($this->t(' and '), $places) . ($checkout === null ? '' : ' (' . $checkout . ')')),
-                        is_string($change['view'] ?? null) ? sprintf($this->t('Show the change: %s'), $change['view']) : null,
-                        match ($change['view_shows'] ?? null) {
-                            'change_and_earlier_edit' => $this->t('That also shows what was changed before the approval.'),
-                            'same_as_base' => $this->t('The file is back to what it was when the task started; at the approval it was different.'),
-                            'not_in_git' => $this->t('Git has no earlier version of the file to compare with.'),
-                            default => null,
-                        },
-                    ];
-                    $facts = array_values(array_filter($facts, is_string(...)));
-                    if ($places !== []) {
+                    $facts = ProjectConfigChange::lines($change, $this->catalog);
+                    if ($facts !== []) {
                         $proof['validation']['detail'] = $this->t('waits for this decision');
                     }
                     $keep = $this->t('For example when a merge brought it in. Plan a revision that has the file in its scope. A named human then approves it.');
@@ -636,7 +621,7 @@ final readonly class WorkflowDecisionCardFactory
                         $keep .= ' ' . $this->t('That revision starts in a new worktree: take your changes there.');
                     }
                     $title = sprintf($this->t('Decision required: undo or keep the change of %s'), ProjectLayout::CONFIG_RELATIVE);
-                    $whyNow = ['kind' => 'project_config_changed', 'summary' => $this->t('This file decides who approves a Contract. It changed after this task was approved, and that approval does not cover the change.'), 'changes' => $facts];
+                    $whyNow = ['kind' => 'project_config_changed', 'summary' => $this->t('This file decides who approves a Contract. It changed after this task was approved, and that approval does not cover the change.'), 'changes' => $facts === [] ? $blockers : $facts];
                     $authorizes = $this->t('Nothing is approved here: keeping the change needs a new revision that a named human approves.');
                     $choices = [
                         $this->choice('human_authority', 'undo_config_change', $this->t('Undo the change'), $this->t('Put the file back as it was at the approval, also in Git if it was committed. The task then goes on.'), null),

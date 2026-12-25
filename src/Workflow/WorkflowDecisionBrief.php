@@ -659,7 +659,7 @@ final readonly class WorkflowDecisionBrief
         }
         if ($card->type === 'contract_interview' || $card->whyNow['kind'] === 'project_config_changed') {
             // Each entry carries its own label: why it is asked, the evidence, the other open questions; or where the
-            // project config changed, and the command that shows it, kept whole.
+            // project config changed, with the command that shows it, kept whole.
             foreach ($card->whyNow['changes'] as $entry) {
                 $this->text($section, $entry, $card->type !== 'contract_interview');
             }
@@ -763,8 +763,8 @@ final readonly class WorkflowDecisionBrief
         }
         if (($subject['project_config_changed'] ?? false) === true) {
             $this->text($section, sprintf($this->t('%s changed after the previous revision was approved. It decides who approves a Contract. Your approval accepts the file as it is now.'), ProjectLayout::CONFIG_RELATIVE));
-            if (is_string($subject['project_config_view'] ?? null)) {
-                $this->text($section, sprintf($this->t('Show the change: %s'), $subject['project_config_view']), true);
+            foreach (ProjectConfigChange::lines($subject['project_config_change'] ?? null, $this->catalog) as $line) {
+                $this->text($section, $line, true);
             }
         }
 

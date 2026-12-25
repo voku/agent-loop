@@ -25,6 +25,7 @@ use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 final class ApprovalAuthorityTest extends TestCase
 {
     private const string TASK = 'T-1';
+    private const string SHOWS_WORKING_TREE = 'git diff --text HEAD:./.agent-loop/init.json .agent-loop/init.json';
     private const string HUMAN = '{"contract":{"approval":"human"}}';
     private const string DELEGATED = '{"contract":{"approval":"delegated"}}';
     private const string DELEGATED_WITHOUT_REVIEW = '{"contract":{"approval":"delegated"},"review":{"documentation_paths":["src/**"]}}';
@@ -230,14 +231,14 @@ final class ApprovalAuthorityTest extends TestCase
 
         $this->addScope(ProjectLayout::CONFIG_RELATIVE);
         self::assertSame('candidate', $this->contract()['status'], 'no earlier approval covers the file');
-        self::assertStringContainsString('.agent-loop/init.json changed after the previous revision was approved. It decides who approves a Contract. Your approval accepts the file as it is now. Show the change: git diff ', (string) preg_replace('/\s+/', ' ', $this->frontDoor('enter', self::TASK)[1]));
+        self::assertStringContainsString('.agent-loop/init.json changed after the previous revision was approved. It decides who approves a Contract. Your approval accepts the file as it is now. Changed in the working tree. Show it: git diff ', (string) preg_replace('/\s+/', ' ', $this->frontDoor('enter', self::TASK)[1]));
         [$exit] = $this->workflow('explain', self::TASK, '--card');
         self::assertSame(0, $exit);
         $pages = glob($this->root . '/.agent-loop/explanations/T-1/*.html') ?: [];
         self::assertCount(1, $pages);
         $page = html_entity_decode((string) file_get_contents($pages[0]));
         self::assertStringContainsString('Your approval accepts the file as it is now.', $page);
-        self::assertStringContainsString('Show the change: git diff ', $page);
+        self::assertStringContainsString('Changed in the working tree. Show it: git diff ', $page);
         $this->approve('--by', 'lars', revision: '2');
 
         self::assertSame('complete', $this->finishWithReviewAndLearning()['state']);
@@ -265,12 +266,7 @@ final class ApprovalAuthorityTest extends TestCase
             ],
             array_column($decision['card']['choices'], 'command', 'id'),
         );
-        $base = $this->contract()['base_commit'];
-        self::assertSame(
-            ['Changed in: the working tree', "Show the change: git diff {$base} -- .agent-loop/init.json"],
-            $decision['card']['why_now']['changes'],
-        );
-        self::assertStringContainsString('+', (string) shell_exec('cd ' . escapeshellarg($this->root) . " && git diff {$base} -- .agent-loop/init.json"));
+        self::assertSame(['Changed in the working tree. Show it: ' . self::SHOWS_WORKING_TREE], $decision['card']['why_now']['changes']);
         // A host offers what the owner reports: no acknowledgement or Learning form beside this question.
         $decisions = new WorkflowHumanDecisionService($this->root);
         self::assertSame([], $decisions->availableActions('T-1')->actions);
@@ -295,28 +291,105 @@ final class ApprovalAuthorityTest extends TestCase
         }
     }
 
-    /** @return array<string, array{string, list<string>, bool}> what the file holds after the approval, and what the card says about looking at it */
-    public static function configsEditedBeforeTheApproval(): array
+    /**
+     * What happens to the file before and after the approval; the lines of the card, where %s is the base commit; and
+     * what the commands on it print, all together.
+     *
+     * @return array<string, array{callable(self): void, callable(self): void, list<string>, list<string>}>
+     */
+    public static function changesAndWhatTheCardShows(): array
     {
+        $nothing = static function (self $test): void {
+        };
+        $write = static fn (string $content): callable => static fn (self $test) => $test->write(ProjectLayout::CONFIG_RELATIVE, $content);
+        $commit = 'Changed in a commit. Show it: git diff --text %s HEAD -- .agent-loop/init.json';
+        $show = 'git show HEAD:./.agent-loop/init.json';
+        $earlier = 'The comparison can also show what was changed before the approval.';
+        $workingTree = 'Changed in the working tree. Show it: ' . self::SHOWS_WORKING_TREE;
+        $harmless = '{"contract":{"approval":"human"},"x":1}';
+
         return [
-            'put back to the commit' => [self::HUMAN, ['The file is back to what it was when the task started; at the approval it was different.'], false],
-            'edited again' => ['{"contract":{"approval":"human","interview":"required"}}', ['That also shows what was changed before the approval.'], true],
+            'committed, and the working tree looks harmless' => [$nothing, static function (self $test) use ($harmless): void {
+                $test->commit(self::DELEGATED);
+                $test->write(ProjectLayout::CONFIG_RELATIVE, $harmless);
+            }, [$commit, $workingTree], ['+' . self::DELEGATED, '+' . $harmless]],
+            'committed and put back in the working tree' => [$nothing, static function (self $test): void {
+                $test->commit(self::DELEGATED);
+                $test->write(ProjectLayout::CONFIG_RELATIVE, self::HUMAN);
+            }, [$commit], ['+' . self::DELEGATED]],
+            'committed only' => [$nothing, static fn (self $test) => $test->commit(self::DELEGATED), [$commit], ['+' . self::DELEGATED]],
+            'edited before the approval, then committed and put back' => [$write($harmless), static function (self $test): void {
+                $test->commit(self::DELEGATED);
+                $test->write(ProjectLayout::CONFIG_RELATIVE, self::HUMAN);
+            }, [$commit, $workingTree, $earlier], ['+' . self::DELEGATED, '+' . self::HUMAN]],
+            'edited before the approval and committed with another edit' => [$write($harmless), static fn (self $test) => $test->commit(self::DELEGATED), [$commit, $earlier], ['+' . self::DELEGATED]],
+            'edited before the approval and put back' => [$write($harmless), $write(self::HUMAN), [
+                'Changed in the working tree. The file is again as in the current commit; at the approval it was different. It holds now: ' . $show,
+            ], [self::HUMAN]],
+            'edited before the approval and again after it' => [$write($harmless), $write(self::DELEGATED), [
+                $workingTree, $earlier,
+            ], ['+' . self::DELEGATED]],
+            'hidden from git status' => [$nothing, static function (self $test): void {
+                $test->git('update-index', '--skip-worktree', ProjectLayout::CONFIG_RELATIVE);
+                $test->write(ProjectLayout::CONFIG_RELATIVE, self::DELEGATED);
+            }, [$workingTree], ['+' . self::DELEGATED]],
+            'deleted, and hidden from git status' => [$nothing, static function (self $test): void {
+                $test->git('update-index', '--skip-worktree', ProjectLayout::CONFIG_RELATIVE);
+                unlink($test->root . '/' . ProjectLayout::CONFIG_RELATIVE);
+            }, ['Changed in the working tree. The file is deleted. The current commit holds: ' . $show], [self::HUMAN]],
+            'a committed link whose target changed again' => [$nothing, static function (self $test): void {
+                $test->replaceByLink(ProjectLayout::CONFIG_RELATIVE, '../src/data.json');
+                $test->commitAll();
+                $test->write('src/data.json', self::DELEGATED);
+            }, [$commit, 'Changed in the working tree. The file is a link to ../src/data.json: look at that file, too.'], ['+../src/data.json']],
+            'no diff for JSON files' => [static function (self $test): void {
+                $test->write('.gitattributes', "*.json -diff\n");
+                $test->commitAll();
+            }, $write(self::DELEGATED), [$workingTree], ['+' . self::DELEGATED]],
+            'removed from Git, but still there' => [$nothing, static function (self $test): void {
+                $test->git('rm', '-q', '--cached', ProjectLayout::CONFIG_RELATIVE);
+                $test->git('commit', '-qm', 'remove');
+                $test->write(ProjectLayout::CONFIG_RELATIVE, self::DELEGATED);
+            }, [$commit, 'Changed in the working tree. Git cannot show it: the current commit does not have the file.'], ['-' . self::HUMAN]],
         ];
     }
 
-    /** @param list<string> $said */
-    #[DataProvider('configsEditedBeforeTheApproval')]
-    public function testTheCardSaysWhenGitCannotShowExactlyTheChange(string $after, array $said, bool $shown): void
+    /**
+     * @param callable(self): void $before
+     * @param callable(self): void $after
+     * @param list<string> $lines
+     * @param list<string> $printed
+     */
+    #[DataProvider('changesAndWhatTheCardShows')]
+    public function testTheCardShowsEveryPlaceThatChanged(callable $before, callable $after, array $lines, array $printed): void
     {
         $this->commit(self::HUMAN);
-        $this->write(ProjectLayout::CONFIG_RELATIVE, self::DELEGATED_WITHOUT_REVIEW);
+        $before($this);
         $this->startRunApprovedBy('quick', commit: false);
-        $this->write(ProjectLayout::CONFIG_RELATIVE, $after);
+        $after($this);
 
-        $changes = $this->finish('--details')[1]['human_decision']['card']['why_now']['changes'];
+        $decision = $this->finish('--details')[1]['human_decision'];
 
-        $command = 'Show the change: git diff ' . $this->contract()['base_commit'] . ' -- .agent-loop/init.json';
-        self::assertSame(['Changed in: the working tree', ...($shown ? [$command] : []), ...$said], $changes);
+        $base = $this->contract()['base_commit'];
+        self::assertSame(str_replace('%s', $base, $lines), $decision['card']['why_now']['changes']);
+        self::assertStringContainsString('no longer runs as a quick task', $decision['card']['choices'][1]['effect']);
+        $output = '';
+        foreach (array_filter(array_column($decision['subject']['project_config_change']['views'], 'command')) as $command) {
+            $output .= shell_exec('cd ' . escapeshellarg($this->root) . ' && ' . $command . ' 2>&1');
+        }
+        foreach ($printed as $line) {
+            self::assertMatchesRegularExpression('/^' . preg_quote($line, '/') . '$/m', $output);
+        }
+        self::assertStringNotContainsString('fatal', $output);
+    }
+
+    public function testTheConfigQuestionStaysWhileTheRecallFilesAreMissing(): void
+    {
+        $this->startRunApprovedBy('delegated');
+        $this->write(ProjectLayout::CONFIG_RELATIVE, self::DELEGATED_WITHOUT_REVIEW);
+        rename($this->root . '/.agent-loop/recall', $this->root . '/recall-moved');
+
+        self::assertSame('Undo the change of .agent-loop/init.json, or keep it?', $this->finish('--details')[1]['human_decision']['card']['question']);
     }
 
     public function testTheConfigQuestionComesBeforeAFailedReview(): void
@@ -331,23 +404,6 @@ final class ApprovalAuthorityTest extends TestCase
 
         self::assertSame('verification.approval_authority', $answer['blockers'][0]['code']);
         self::assertSame('Undo the change of .agent-loop/init.json, or keep it?', $answer['human_decision']['card']['question']);
-    }
-
-    public function testTheCardShowsACommittedChangeThatTheWorkingTreeHides(): void
-    {
-        $this->startRunApprovedBy('quick');
-        $before = (string) file_get_contents($this->root . '/' . ProjectLayout::CONFIG_RELATIVE);
-        $this->commit(self::DELEGATED_WITHOUT_REVIEW);
-        $this->write(ProjectLayout::CONFIG_RELATIVE, $before);
-
-        $card = $this->finish('--details')[1]['human_decision']['card'];
-
-        $base = $this->contract()['base_commit'];
-        self::assertSame(
-            ['Changed in: a commit', "Show the change: git diff {$base} HEAD -- .agent-loop/init.json"],
-            $card['why_now']['changes'],
-        );
-        self::assertStringContainsString('no longer runs as a quick task', $card['choices'][1]['effect']);
     }
 
     #[DataProvider('approvalsWithoutAHuman')]
@@ -475,6 +531,12 @@ final class ApprovalAuthorityTest extends TestCase
         self::assertNotSame(0, $exit, 'the base commit is gone');
 
         self::assertStringNotContainsString('.agent-loop/init.json changed', $this->finish()[1]['next_action']);
+
+        $this->commit(self::DELEGATED_WITHOUT_REVIEW);
+        self::assertSame(
+            ['Changed in a commit. The commit the task started from is not available. The file holds now: git show HEAD:./.agent-loop/init.json'],
+            $this->finish('--details')[1]['human_decision']['card']['why_now']['changes'],
+        );
     }
 
     public function testAClosedRunStaysClosedWhenTheConfigChangesLater(): void
