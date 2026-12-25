@@ -155,8 +155,8 @@ final readonly class WorkflowPlanCommand
                 if (!$options['scopeOnly']) {
                     $preReviewValidation = $this->resolvePreReviewValidation($options['preReviewValidation'], $options['noPreReviewValidation'], $existing, $baseCommit, $planNotes);
                 }
-                $nonGoals = $preserve && $options['nonGoals'] === [] ? $existing->nonGoals : $options['nonGoals'];
                 $tags = $preserve && $options['tags'] === [] ? TaskContract::tagsKeptOnRevision($existing->tags) : $options['tags'];
+                $nonGoals = $preserve && $options['nonGoals'] === [] ? $existing->nonGoalsKeptOnRevision($tags) : $options['nonGoals'];
                 $behaviorAnchors = $preserve && $options['behaviorAnchors'] === [] ? $existing->behaviorAnchors : $options['behaviorAnchors'];
                 $operatingPromptManifest = $preserveOperatingPrompts ? $existing->operatingPromptManifest : $options['operatingPromptManifest'];
                 $operatingPrompts = $preserveOperatingPrompts ? $existing->operatingPrompts : $options['operatingPrompts'];
