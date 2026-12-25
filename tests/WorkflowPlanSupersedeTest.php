@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -17,6 +18,8 @@ use voku\AgentSession\SessionStore;
 
 final class WorkflowPlanSupersedeTest extends TestCase
 {
+    private const array NON_GOALS_OF_QUICK = ['No architectural refactoring', 'No modifications outside declared fast-path scope', 'No breaking changes'];
+
     private string $root;
 
     protected function setUp(): void
@@ -232,15 +235,49 @@ final class WorkflowPlanSupersedeTest extends TestCase
         self::assertSame(['fast_path'], $contracts->load('SUPERSEDE-1')->tags);
     }
 
-    /** @param list<string> $tags */
-    private function approvedContract(array $tags = ['risk:high']): TaskContractStore
+    /**
+     * `quick` writes three non-goals that nobody stated. A revision that leaves the fast path must not show them to
+     * the person who approves it; what the caller wrote stays.
+     *
+     * @param list<string> $extra
+     * @param list<string> $expected
+     */
+    #[DataProvider('revisionsOfAQuickContract')]
+    public function testOnlyTheNonGoalsOfQuickStayBehindOnTheFastPath(array $extra, array $expected): void
+    {
+        $contracts = $this->approvedContract(TaskContract::FAST_PATH_TAGS, [...self::NON_GOALS_OF_QUICK, 'Keep the CLI.']);
+
+        ob_start();
+        try {
+            $exit = (new WorkflowPlanCommand($this->root))->run([...$this->revisionArguments(), '--supersede', ...$extra]);
+        } finally {
+            ob_end_clean();
+        }
+
+        self::assertSame(0, $exit);
+        self::assertSame($expected, $contracts->load('SUPERSEDE-1')->nonGoals);
+    }
+
+    /** @return iterable<string, array{list<string>, list<string>}> */
+    public static function revisionsOfAQuickContract(): iterable
+    {
+        yield 'leaves the fast path' => [[], ['Keep the CLI.']];
+        yield 'the caller states one again' => [['--non-goal', 'No breaking changes'], ['No breaking changes']];
+        yield 'stays on the fast path' => [['--tag', 'fast_path'], [...self::NON_GOALS_OF_QUICK, 'Keep the CLI.']];
+    }
+
+    /**
+     * @param list<string> $tags
+     * @param list<string> $nonGoals
+     */
+    private function approvedContract(array $tags = ['risk:high'], array $nonGoals = ['Do not remove the selected policy.']): TaskContractStore
     {
         $contracts = new TaskContractStore($this->root);
         $contracts->create(
             'SUPERSEDE-1',
             'Original approved intent.',
             ['src/Foo.php'],
-            ['Do not remove the selected policy.'],
+            $nonGoals,
             ['composer ci'],
             'planner',
             baseCommit: 'base-sha',

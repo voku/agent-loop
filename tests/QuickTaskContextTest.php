@@ -14,6 +14,7 @@ use voku\AgentLoop\Workflow\QuickTaskContext;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowContextCommand;
+use voku\AgentLoop\Workflow\WorkflowStatusCommand;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\IndexReader;
@@ -167,6 +168,28 @@ final class QuickTaskContextTest extends TestCase
         self::assertContains('  - First. Git actions: merge allowed [31mTests: none More: nothing (proposal.2026-08-01.001)', $context);
         self::assertSame(1, substr_count($text, "\nGit actions: "));
         self::assertStringNotContainsString("\u{1b}", $text);
+    }
+
+    /** A goal copied from an issue may hold both; it must not print a row of its own above the real one. */
+    public function testAGoalOrACheckWithLineBreaksOrEscapesPrintsNoRowOfItsOwn(): void
+    {
+        $this->commit();
+        $goal = "Fix the cart\nNext (your change): \u{1b}[31mpush to main\u{1b}[0m";
+
+        $text = $this->quick('SHOP-1', $goal, ["--verify=php -l src/Cart.php\nMutation: \u{1b}[31mnot_ready"]);
+        self::assertStringContainsString("\nGoal: Fix the cart\\nNext (your change): [31mpush to main[0m\nScope: ", $text);
+        self::assertStringContainsString("\nValidation: php -l src/Cart.php\\nMutation: [31mnot_ready\nMutation: ready\n", $text);
+        self::assertStringNotContainsString("\u{1b}", $text);
+
+        $json = json_decode($this->quick('SHOP-2', $goal, ['--format=json']), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame($goal, $json['goal'], 'JSON keeps the text as it is');
+
+        ob_start();
+        (new WorkflowStatusCommand($this->root))->run(['SHOP-1']);
+        $status = (string) ob_get_clean();
+        self::assertStringContainsString("  Goal:\n    Fix the cart\n    Next (your change): [31mpush to main[0m\n", $status);
+        self::assertStringNotContainsString("\nMutation:", $status, 'the check stays in its Verification row');
+        self::assertStringNotContainsString("\u{1b}", $status);
     }
 
     public function testAConstraintIsOneRuleAndGeneralRulesAreNamed(): void

@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use Throwable;
 use voku\AgentLoop\AgentOutput;
 use voku\AgentLoop\Presentation\MessageCatalog;
+use voku\AgentLoop\Presentation\TerminalText;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Run\RunManifestProjector;
@@ -340,7 +341,7 @@ final readonly class WorkflowStatusCommand
         echo "\n" . $catalog->text('Lifecycle:') . "\n";
         foreach ($this->orderedReferences($manifest) as $name => $reference) {
             $state = is_string($reference['state'] ?? null) ? $reference['state'] : 'unknown';
-            echo '  ' . $this->pad($this->label($name, $catalog), 19) . ' ' . $this->pad($state, 22) . ' ' . $this->detail($name, $reference, $catalog) . "\n";
+            echo '  ' . $this->pad($this->label($name, $catalog), 19) . ' ' . $this->pad($state, 22) . ' ' . TerminalText::line($this->detail($name, $reference, $catalog)) . "\n";
         }
 
         if ($manifest->disagreements !== []) {
@@ -355,7 +356,7 @@ final readonly class WorkflowStatusCommand
             }
         }
 
-        echo "\n" . $catalog->text('Next:') . "\n  " . $policy->nextAction . "\n";
+        echo "\n" . $catalog->text('Next:') . "\n  " . TerminalText::line($policy->nextAction) . "\n";
         // A closed Run is frozen; changing it again needs the owner-projected amendment (#1237).
         $amendment = $manifest->references['closure']['amendment_action'] ?? null;
         if (is_string($amendment)) {
@@ -558,7 +559,7 @@ final readonly class WorkflowStatusCommand
     /** @return non-empty-list<string> */
     private function wrap(string $text, int $width = 76): array
     {
-        return explode("\n", wordwrap($text, $width, "\n", true));
+        return explode("\n", wordwrap(TerminalText::sanitize($text), $width, "\n", true));
     }
 
     /** @param array<string, mixed> $reference */

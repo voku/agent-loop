@@ -21,6 +21,7 @@ use voku\AgentLoop\RecallOutputRoot;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Workflow\Transparency\ContextCoverage;
 use voku\AgentLoop\Workflow\Transparency\ContextFutureWorkPolicy;
 use voku\AgentLoop\Workflow\Transparency\ContextInteractionPolicy;
@@ -176,6 +177,7 @@ final readonly class WorkflowContextCommand
     }
 
     /**
+     * @param RunPolicyEvaluation|null $shown the next step that the caller shows, when it is another one than the manifest names
      * @return array{
      *     schema_version: string,
      *     task_id: string,
@@ -201,7 +203,7 @@ final readonly class WorkflowContextCommand
      *     skipped: list<string>
      * }
      */
-    public function build(string $taskId, int $maxLines, int $maxBytes): array
+    public function build(string $taskId, int $maxLines, int $maxBytes, ?RunPolicyEvaluation $shown = null): array
     {
         $report = (new WorkflowReportCommand($this->rootPath))->buildReport($taskId);
         $repositoryPolicy = $this->repositoryPolicy();
@@ -222,7 +224,7 @@ final readonly class WorkflowContextCommand
         }
         $question = $hostSession['preference'] === 'unknown' ? $this->interactionQuestion((string) $hostSession['session_id']) : null;
 
-        $this->addLifecycleAuthority($budget, $manifest);
+        $this->addLifecycleAuthority($budget, $shown ?? $manifest);
 
         $contract = $report['contract'];
         if ($contract['status'] === 'missing') {
@@ -590,12 +592,12 @@ final readonly class WorkflowContextCommand
         }
     }
 
-    private function addLifecycleAuthority(WorkflowContextBudget $budget, RunManifest $manifest): void
+    private function addLifecycleAuthority(WorkflowContextBudget $budget, RunManifest|RunPolicyEvaluation $step): void
     {
         $budget->section('Lifecycle authority (agent-loop)');
-        $budget->add('authority', '  State: ' . $manifest->state);
-        $budget->add('authority', '  Next kind: ' . $manifest->nextActionKind);
-        $budget->add('authority', '  Next: ' . $manifest->nextAction);
+        $budget->add('authority', '  State: ' . $step->state);
+        $budget->add('authority', '  Next kind: ' . $step->nextActionKind);
+        $budget->add('authority', '  Next: ' . $step->nextAction);
     }
 
     private function session(string $taskId, mixed $id): ?Session
