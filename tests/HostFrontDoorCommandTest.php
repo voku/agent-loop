@@ -489,7 +489,8 @@ final class HostFrontDoorCommandTest extends TestCase
             'that the developer asked for in this conversation. Nobody approves or reviews it.',
             'at most 2 existing files, 60 lines added plus removed',
             'nothing left to decide',
-            'no change to a public interface, a dependency, persisted data or what a safeguard enforces',
+            'no change, even if requested, to a public interface (names, parameters, types), dependency,',
+            'If a point above does not hold or is unclear, do not edit:',
             'before you read the code',
             'agent-loop workflow plan <task-id> --supersede',
             'agent-loop finish <task-id>',
@@ -500,6 +501,29 @@ final class HostFrontDoorCommandTest extends TestCase
             self::assertStringContainsString($rule, $result['stdout']);
         }
         self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/contracts');
+    }
+
+    /**
+     * An unchanged signature alone does not keep a public contract, so both places that state the rule say what else
+     * stays. "unrelated" stands only before results, exceptions and side effects, because the request may correct those;
+     * security and compatibility requirements stay without an exception. Two wordings failed with real agents: "beyond
+     * the requested correction: signatures, ..." let one change a requested signature, and "documented behavior ...
+     * stay" stopped plain corrections.
+     */
+    public function testTheHelpAndTheSkillStateTheSameBoundaryForACorrectionInAPublicInterface(): void
+    {
+        $help = $this->runBinary(['quick', '--help'])['stdout'];
+        $skill = file_get_contents(dirname(__DIR__) . '/resources/skills/agent-loop-task-start/SKILL.md');
+        self::assertIsString($skill);
+
+        foreach ([
+            'no change, even if requested, to a public interface (names, parameters, types), dependency, persisted data '
+                . 'or what a safeguard enforces',
+            'the fix keeps security, compatibility requirements and unrelated results, exceptions and side effects',
+        ] as $rule) {
+            self::assertStringContainsString($rule, (string) preg_replace('/\s+/', ' ', $help));
+            self::assertStringContainsString($rule, $skill);
+        }
     }
 
     public function testQuickCreatesApprovedContractPreparesRunAndEnters(): void
@@ -564,6 +588,16 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertTrue($finishPayload['complete'], $finishResult['stdout']);
         self::assertSame('complete', $finishPayload['manifest']['state']);
         self::assertSame('none', $finishPayload['next_action']);
+
+        // The reason stands below the warning, so nobody searches the report for a review that quick never planned.
+        $summary = $finishPayload['review_presentation']['summary'];
+        self::assertSame('warn', $summary['audit_status']);
+        $audit = array_search('Blind-spot audit: warn', $summary['lines'], true);
+        self::assertIsInt($audit, $finishResult['stdout']);
+        self::assertSame([
+            '  missing_review_checkpoint: this Run plans no review stage.',
+            'The acknowledged digest covers the blind-spot audit only, not the reviewer results.',
+        ], array_slice($summary['lines'], $audit + 1, 2));
     }
 
     public function testQuickFinishDoesNotAutoCloseWithoutDiffEvidence(): void

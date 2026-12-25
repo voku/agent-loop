@@ -2321,19 +2321,21 @@ final readonly class HostFrontDoorCommand
                 Usage: agent-loop quick "<goal>" --file=<path> [--file=<path2>] [--verify="<command>"]
 
                 For one small fix that the developer asked for in this conversation. Nobody approves or reviews it.
-                Use it only if all of this holds, otherwise use agent-loop workflow plan:
+                Only if all this holds, else use agent-loop workflow plan:
                   - at most 2 existing files, 60 lines added plus removed
                   - nothing left to decide
-                  - no change to a public interface, a dependency, persisted data or what a safeguard enforces
+                  - no change, even if requested, to a public interface (names, parameters, types), dependency,
+                    persisted data or what a safeguard enforces
+                  - the fix keeps security, compatibility requirements and unrelated results, exceptions and side effects
 
-                1. Run quick as soon as you know the file, before you read the code. It prints the project rules and, for a
-                   method that the goal names as Class::method, its location and tests. You need no agent-loop skill for this.
+                1. Run quick as soon as you know the file, before you read the code. It prints project rules and, for
+                   Class::method in the goal, location and tests. You need no agent-loop skill.
                 2. Read the code. If a point above does not hold or is unclear, do not edit:
                    use agent-loop workflow plan <task-id> --supersede.
                 3. Edit, then run agent-loop finish <task-id>.
 
-                  --verify   What finish runs, for example the tests. Default for PHP files: only php -l.
-                  --details  Prints the full context.
+                  --verify   What finish runs, like tests. PHP default: php -l.
+                  --details  Full context.
                 Also: [task-id] before the goal, --format text|json, --max-lines N, --max-bytes N, --recorded-by=<name>,
                 --actor=<name> (leave it out: nobody approved anything).
 

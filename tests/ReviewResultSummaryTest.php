@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Run\GovernedRunStore;
@@ -21,6 +22,8 @@ use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
 use voku\AgentLoop\Workflow\WorkflowHumanReviewCommand;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
+use voku\AgentLoop\Workflow\WorkflowReviewPreparer;
+use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 
 /**
  * What the pipeline's reviewers recorded reaches the developer at the review step: as data and a short text block
@@ -232,6 +235,114 @@ final class ReviewResultSummaryTest extends TestCase
         self::assertStringStartsWith('  - The reviewer wrote a long sentence', $stage[5]);
         self::assertMatchesRegularExpression('/ … \(\+\d+ characters\)$/', $stage[6]);
         foreach ($lines as $line) {
+            self::assertLessThanOrEqual(ReviewResultSummary::WIDTH, mb_strwidth($line), $line);
+        }
+    }
+
+    /** This Run plans two reviews and none ran: the reason is the audit's own, never that no review is planned. */
+    public function testAMissingReviewThatTheRunPlansIsNotReportedAsUnplanned(): void
+    {
+        (new WorkflowReviewPreparer($this->root))->prepare((new TaskContractStore($this->root))->load('RVW-1'));
+
+        $summary = (new ReviewResultSummary($this->root, MessageCatalog::forLanguage('en')))->forFinish('RVW-1', ReviewResultSummary::ROUTED_ACKNOWLEDGEMENT);
+        $text = implode("\n", $summary['lines']);
+
+        self::assertStringContainsString("Blind-spot audit: warn\n  missing_", $text);
+        self::assertMatchesRegularExpression('/^  missing_review_checkpoint: \S/m', $text);
+        self::assertStringNotContainsString('plans no review stage', $text);
+        self::assertStringNotContainsString('review_policy_loaded', $text);
+        self::assertArrayNotHasKey('audit_reasons', $summary);
+    }
+
+    /** Only the missing review is explained by the plan; every other warning of a quick Run keeps its own message. */
+    public function testAnotherWarningOfARunWithoutReviewStagesKeepsItsMessage(): void
+    {
+        file_put_contents($this->root . '/src/Auth.php', "<?php\nfinal class Auth {}\n");
+        $git = 'git -C ' . escapeshellarg($this->root);
+        exec("$git add . && $git commit -qm auth", $output, $exit);
+        self::assertSame(0, $exit);
+        ob_start();
+        try {
+            self::assertSame(0, (new HostFrontDoorCommand($this->root))->run('quick', ['QCK-2', 'Name the class', '--file=src/Auth.php', '--verify=php -l src/Auth.php', '--format=json']));
+            self::assertSame(0, (new HostFrontDoorCommand($this->root))->run('finish', ['QCK-2', '--format=json']));
+        } finally {
+            ob_end_clean();
+        }
+
+        $text = implode("\n", (new ReviewResultSummary($this->root, MessageCatalog::forLanguage('en')))->forFinish('QCK-2', ReviewResultSummary::ROUTED_NOTHING)['lines']);
+        self::assertStringContainsString('  missing_review_checkpoint: this Run plans no review stage.', $text);
+        self::assertMatchesRegularExpression('/^  security_sensitive_context: Task files/m', $text);
+    }
+
+    /** After `workflow plan --supersede` the plan and the report of the quick Run stay on disk; they say nothing about the new revision. */
+    public function testThePlanOfASupersededQuickRunDoesNotExplainTheNextRevision(): void
+    {
+        $git = 'git -C ' . escapeshellarg($this->root);
+        ob_start();
+        try {
+            self::assertSame(0, (new HostFrontDoorCommand($this->root))->run('quick', ['QCK-1', 'Name the class', '--file=src/Foo.php', '--verify=php -l src/Foo.php', '--format=json']));
+            self::assertSame(0, (new HostFrontDoorCommand($this->root))->run('finish', ['QCK-1', '--format=json']));
+        } finally {
+            ob_end_clean();
+        }
+        $summary = new ReviewResultSummary($this->root, MessageCatalog::forLanguage('en'));
+        self::assertContains('  missing_review_checkpoint: this Run plans no review stage.', $summary->forFinish('QCK-1', ReviewResultSummary::ROUTED_NOTHING)['lines']);
+
+        ob_start();
+        try {
+            self::assertSame(0, (new WorkflowPlanCommand($this->root))->run([
+                'QCK-1', '--supersede', '--by', 'lars', '--file', 'src/Foo.php', '--goal', 'Name the class with a review.',
+                '--validation', 'php -l src/Foo.php', '--base-commit', trim((string) shell_exec("$git rev-parse HEAD")),
+            ]));
+        } finally {
+            ob_end_clean();
+        }
+        $text = implode("\n", $summary->forFinish('QCK-1', ReviewResultSummary::ROUTED_HUMAN_DECISION)['lines']);
+        self::assertStringContainsString('missing_review_checkpoint: ', $text);
+        self::assertStringNotContainsString('plans no review stage', $text);
+    }
+
+    /** Without a plan nothing proves that no review was planned, and a failure is a reason like a warning. */
+    public function testAReportWithoutAnExecutionPlanKeepsEveryAuditMessage(): void
+    {
+        (new WorkflowReviewPreparer($this->root))->prepare((new TaskContractStore($this->root))->load('RVW-1'));
+        self::assertTrue(unlink((new ExecutionPlanStore($this->root))->path('RVW-1')));
+        $path = (new WorkflowReviewReportReader($this->root))->absolutePath('RVW-1');
+        $report = json_decode((string) file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($report);
+        self::assertIsArray($report['findings']);
+        $report['status'] = 'fail';
+        $report['findings'][] = ['severity' => 'FAIL', 'id' => 'broken_scope', 'message' => 'A file is outside the scope.', 'evidence' => []];
+        file_put_contents($path, json_encode($report, JSON_THROW_ON_ERROR));
+
+        $text = implode("\n", (new ReviewResultSummary($this->root, MessageCatalog::forLanguage('en')))->forFinish('RVW-1', ReviewResultSummary::ROUTED_ACKNOWLEDGEMENT)['lines']);
+        self::assertStringContainsString("Blind-spot audit: fail\n", $text);
+        self::assertMatchesRegularExpression('/^  missing_review_checkpoint: \S/m', $text);
+        self::assertStringNotContainsString('plans no review stage', $text);
+        self::assertStringContainsString("\n  broken_scope: A file is outside the scope.\n", $text);
+    }
+
+    public function testTheTextBlockNamesAtMostFiveAuditReasonsAndCountsTheRest(): void
+    {
+        $summary = new ReviewResultSummary($this->root, MessageCatalog::forLanguage('en'));
+        $projected = $summary->project(
+            ['review' => ['status' => 'unacknowledged', 'report_status' => 'warn', 'acknowledged_by' => null]],
+            new HumanReviewDiff(true, str_repeat('c', 40), [], [], ''),
+            [],
+            ReviewResultSummary::ROUTED_ACKNOWLEDGEMENT,
+        );
+        $without = $summary->lines('RVW-1', $projected);
+
+        $lines = $summary->lines('RVW-1', $projected, ['first: ' . str_repeat('long reason ', 40), "second: line\nbreak", 'third: x', 'fourth: x', 'fifth: x', 'sixth: x', 'seventh: x']);
+        self::assertStringNotContainsString('more findings', implode("\n", $summary->lines('RVW-1', $projected, ['1: x', '2: x', '3: x', '4: x', '5: x'])));
+        $audit = array_search('Blind-spot audit: warn', $lines, true);
+        self::assertIsInt($audit);
+        $added = array_slice($lines, $audit + 1, count($lines) - count($without));
+        self::assertCount(2 + 4 + 1, $added);
+        self::assertStringStartsWith('  first: long reason', $added[0]);
+        self::assertMatchesRegularExpression('/ … \(\+\d+ characters\)$/', $added[1]);
+        self::assertSame(['  second: line break', '  third: x', '  fourth: x', '  fifth: x', '  … (+2 more findings; the full report lists them)'], array_slice($added, 2));
+        foreach ($added as $line) {
             self::assertLessThanOrEqual(ReviewResultSummary::WIDTH, mb_strwidth($line), $line);
         }
     }
