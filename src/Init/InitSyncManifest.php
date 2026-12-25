@@ -11,6 +11,7 @@ use RecursiveIteratorIterator;
 use SplFileInfo;
 use voku\AgentLoop\PathResolver;
 
+/** @SuppressWarnings("PHPMD.StaticAccess") */
 final class InitSyncManifest
 {
     private const string FILE_NAME = '.agent-loop-manifest.json';
@@ -347,14 +348,14 @@ final class InitSyncManifest
             return $source->path;
         }
 
-        $from = explode('/', $targetRoot);
-        $to = explode('/', $source->path);
+        $targetSegments = explode('/', $targetRoot);
+        $sourceSegments = explode('/', $source->path);
         $shared = 0;
-        while (isset($from[$shared], $to[$shared]) && $from[$shared] === $to[$shared]) {
+        while (isset($targetSegments[$shared], $sourceSegments[$shared]) && $targetSegments[$shared] === $sourceSegments[$shared]) {
             ++$shared;
         }
 
-        return implode('/', [...array_fill(0, count($from) - $shared, '..'), ...array_slice($to, $shared)]);
+        return implode('/', [...array_fill(0, count($targetSegments) - $shared, '..'), ...array_slice($sourceSegments, $shared)]);
     }
 
     /**
