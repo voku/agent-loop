@@ -1,11 +1,15 @@
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-25
+
 ### Changed
 
 - `agent-loop finish` names the reasons below a `Blind-spot audit:` that is not `ok`, at most five. It printed only the status, so agents searched the full report for them. After `agent-loop quick` it says that the Run plans no review stage. The status, the exit code, the acknowledgement and its digest are as before. In the JSON answer only `review_presentation.summary.lines` changes, by these rows.
 - `agent-loop quick --help` and the `agent-loop-task-start` skill say what "no change to a public interface" means: names, parameters and types stay, even if their change is requested. A requested correction of behavior is allowed if it keeps security, compatibility requirements and all unrelated results, exceptions and side effects.
 - The managed `AGENTS.md` block says to read `quick --help` before the code "or any skill". Projects get it with their next `setup install-assets`.
 - Require `voku/agent-recall-compiler` `^0.31.5`. `agent-loop recall compile`, `recall log-outcome`, `recall prompt future-work`, `recall prompt approval-queue`, `review code` and `review blindspots` refuse an option that they do not know and name it. `recall compile` also refuses an extra argument. The version before ignored both, so a mistyped option with a value went unnoticed. A project that sets `paths.learning_root` in `.agent-loop/init.json` now gets its `MEMORY.md` and the PHP constraint of its `composer.json` in the briefing of `recall compile`. The `agent-recall-consumer` skill names this setting, not only `.agent-loop/learning`.
+- Lock `voku/agent-map` 0.26.19 → 0.26.20 and `voku/agent-skills` v0.3.6 → v0.3.7; the constraints are unchanged. `agent-loop map context` shows the constructor of a type that the target signature references, if the type declares one itself. The header of the skill `code-slop` is valid YAML again.
+- The packaged agent-ui image (`docker/agent-ui`) contains voku/agent-ui 0.34.0 and agent-loop 0.24.0 (was 0.33.2 and 0.23.4).
 
 ### Fixed
 
