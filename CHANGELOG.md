@@ -3,6 +3,7 @@
 ### Fixed
 
 - `agent-loop setup host-status` says what `setup sync-policy` changes when it names this command as the next action. It named the bare command, so agents stopped there and asked. `next_action_effects` was `null` there; it now names the commands that the rules block and the files that the step writes, and says that tasks also work without it.
+- The warning about a missing Search index names at most three files of the map and then the number of the others, such as `and 3 more`. After `agent-loop quick` on a project without a map it listed the files of all earlier tasks, so it grew with each task.
 
 ## [0.24.1] - 2026-12-25
 
