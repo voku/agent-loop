@@ -487,6 +487,7 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertLessThan(1200, strlen($result['stdout']));
         foreach ([
             'that the developer asked for in this conversation. Nobody approves or reviews it.',
+            'Only if all this holds, else use agent-loop workflow plan:',
             'at most 2 existing files, 60 lines added plus removed',
             'nothing left to decide',
             'no change, even if requested, to a public interface (names, parameters, types), dependency,',
