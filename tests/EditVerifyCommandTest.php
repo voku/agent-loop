@@ -184,6 +184,17 @@ final class EditVerifyCommandTest extends TestCase
         self::assertSame('passed', $gates['target_resolvable']);
     }
 
+    /** Closing a task reads the verdict of its bundle, without asking which edit it is about. */
+    public function testAnEditRemovesTheVerdictOfTheEditBeforeIt(): void
+    {
+        $this->runEdit('--runner=mechanical', '--replace-old=!$active', '--replace-new=$active === false');
+        $this->verify();
+        self::assertFileExists($this->bundle . '/verification-result.json');
+
+        $this->runEdit('--runner=mechanical', '--replace-old=$active === false', '--replace-new=!$active');
+        self::assertFileDoesNotExist($this->bundle . '/verification-result.json');
+    }
+
     public function testDeclaredCommandsAreNotExecutedWithoutOptInAndDoNotCountAsPassed(): void
     {
         $this->runEdit();

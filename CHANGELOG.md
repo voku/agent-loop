@@ -6,8 +6,8 @@
 
 ### Fixed
 
-- `agent-loop edit verify` finds the target of the edit. Its `target_resolvable` check failed after every edit, with "Method target not found" and the same method as candidate, because it looked for the symbol ID `method:Class::method` as a class name. It still fails when the edit removed or renamed the method.
-- `agent-loop edit` keeps the paths and excludes of a stale map unless you name `--map-paths`, `--map-exclude` or `--rebuild-map`. It rebuilt the map for the whole project without excludes, so an excluded copy of a class made the edit fail with "Cannot use conflicted map symbol as edit target". An edit of a class outside the recorded paths is now refused for a stale map as it was for a fresh one, and the message names the options that add its directory. A map of single files is still replaced by one of the whole project.
+- `agent-loop edit verify` finds the target of the edit. Its `target_resolvable` check failed after every edit, with "Method target not found" and the same method as candidate, because it looked for the symbol ID `method:Class::method` as a class name. It still fails when the edit removed or renamed the method. An edit now removes the `verification-result.json` of the edit before it, so that closing a task does not count a verdict about an earlier edit.
+- `agent-loop edit` keeps the paths and excludes of a stale map unless you name `--map-paths`, `--map-exclude` or `--rebuild-map`. It rebuilt the map for the whole project without excludes, so an excluded copy of a class made the edit fail with "Cannot use conflicted map symbol as edit target". An edit of a class outside the recorded paths is now refused for a stale map as it was for a fresh one, and the message says how to add its directory. A map of single files is still replaced by one of the whole project.
 
 ## [0.24.1] - 2026-12-25
 

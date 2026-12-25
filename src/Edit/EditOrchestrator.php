@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Edit;
 use JsonException;
 use RuntimeException;
 use voku\AgentEdit\Apply\WorkingTreeSnapshotter;
+use voku\AgentLoop\Edit\Verify\EditVerifyCommand;
 use voku\AgentMap\Index\SemanticScope;
 
 final readonly class EditOrchestrator
@@ -34,6 +35,12 @@ final readonly class EditOrchestrator
         $requestPath = $request->outputDirectory . '/request.json';
         $promptPath = $request->outputDirectory . '/prompt.md';
         $executionPath = $request->outputDirectory . '/execution.json';
+
+        // Closing a task reads this verdict, and an earlier one is not about this edit.
+        $verdictPath = $request->outputDirectory . '/' . EditVerifyCommand::FILE_NAME;
+        if (is_file($verdictPath) && !unlink($verdictPath)) {
+            throw new RuntimeException('Unable to remove the verdict of an earlier edit: ' . $verdictPath);
+        }
 
         // `edit verify` refreshes the map within this scope, so it has to be the one of the map that this edit uses,
         // also when that map holds only the files of a task.
