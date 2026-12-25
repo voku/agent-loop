@@ -159,7 +159,7 @@ final readonly class WorkflowDecisionCardFactory
                 'focused_test_paths' => $this->focusedTestPaths($presentation),
                 'validation_guidance' => (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit, $contract->preReviewValidation),
                 'review_budget' => $reviewPolicy,
-            ] + $this->validationPolicy($contract) + $this->externalCi($contract) + $this->workspacePolicy($contract) + ($contract->surfaces === [] ? [] : ['surfaces' => $contract->surfaces]) + $developerInterview + $presentation->delegatedApproval,
+            ] + $this->validationPolicy($contract) + $this->externalCi($contract) + $this->workspacePolicy($contract) + ($contract->surfaces === [] ? [] : ['surfaces' => $contract->surfaces]) + $developerInterview + $presentation->approvalPolicyFields(),
             $whyNow,
             $contract->scope,
             $contract->nonGoals,

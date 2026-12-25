@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
+use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
 use voku\AgentLoop\Process\CommandProcessRunner;
 use voku\AgentLoop\Process\GitLocationEnvironment;
 use voku\AgentLoop\ProjectLayout;
@@ -133,7 +134,9 @@ final readonly class HumanReviewDiffCollector
      * the review projection observe itself on a second render. A Contract can
      * still explicitly review a state-root path by naming that path directly;
      * broad scope such as `.` does not promote generated workflow state into
-     * implementation content.
+     * implementation content. The repository configuration below the state root
+     * is no generated state: a change to it is always shown
+     * ({@see CandidateWorkspaceIdentity::REPOSITORY_CONFIGURATION}).
      *
      * The task-transparency scope coverage applies the same rule, so both views
      * count the same changed files against the Contract scope.
@@ -146,7 +149,8 @@ final readonly class HumanReviewDiffCollector
     {
         return array_values(array_filter(
             $paths,
-            static fn (string $path): bool => !self::inside($path, $stateRoot)
+            static fn (string $path): bool => in_array($path, CandidateWorkspaceIdentity::REPOSITORY_CONFIGURATION, true)
+                || !self::inside($path, $stateRoot)
                 || self::explicitStateScopeContains($path, $scope, $stateRoot),
         ));
     }
