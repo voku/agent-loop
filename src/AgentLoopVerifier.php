@@ -507,7 +507,7 @@ final class AgentLoopVerifier
         } catch (RuntimeException $exception) {
             // A quick task that already started without learning, and said so, can also finish without it.
             $staleProof = $taskId !== null && $this->startedWithoutLearning($taskId, $recallRoot)
-                ? StaleLearningProof::onlyCauseOf($exception, $this->rootPath, $learningRoot)
+                ? StaleLearningProof::causeOf($exception, $this->rootPath, $learningRoot)
                 : null;
             echo $staleProof === null
                 ? "[FAIL] learning root: {$exception->getMessage()}\n"

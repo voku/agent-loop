@@ -4,18 +4,10 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
-use FilesystemIterator;
 use RuntimeException;
-use SplFileInfo;
 use voku\AgentLearning\AppliedGuidanceTargetValidator;
-use voku\AgentLearning\DecisionHistoryValidator;
-use voku\AgentLearning\GuidanceOutcomeEventRepository;
-use voku\AgentLearning\GuidanceUsageProjector;
 use voku\AgentLearning\LearningRepositoryValidator;
-use voku\AgentLearning\OutcomeRepository;
-use voku\AgentLearning\ProposalLifecycle;
 use voku\AgentLearning\ProposalValidator;
-use voku\AgentLearning\RecallSelectionEventRepository;
 use voku\AgentLearning\ValidationException;
 use voku\AgentLoop\Init\RepositoryActivation;
 use voku\AgentLoop\PathResolver;
@@ -39,60 +31,37 @@ final readonly class StaleLearningProof
     }
 
     /**
-     * Null when the exception has another reason, or when learning has another error too. Only a reference to an unknown
-     * finding or proposal cannot be seen here: agent-learning checks it after the hash, and has no call for it alone.
+     * Null when the exception has another reason. agent-learning reports an old hash only when all its findings and
+     * proposals are valid otherwise. What it or Recall checks later, such as the history, shows up after the repair.
      */
-    public static function onlyCauseOf(RuntimeException $exception, string $rootPath, string $learningRoot): ?self
+    public static function causeOf(RuntimeException $exception, string $rootPath, string $learningRoot): ?self
     {
         $layout = new ProjectLayout($rootPath);
+        $directory = $learningRoot . '/proposals/applied';
         // Recall accepts only documents of the project, so the notice cannot be recorded for a Run outside of it.
-        if (!$exception instanceof ValidationException || PathResolver::isAbsolute($layout->display($layout->runsRoot()))) {
+        if (!$exception instanceof ValidationException || !is_dir($directory) || PathResolver::isAbsolute($layout->display($layout->runsRoot()))) {
             return null;
         }
 
-        $targets = [];
+        $counts = [];
         try {
             $findings = (new LearningRepositoryValidator())->validateFindings($learningRoot);
-            $lifecycle = new ProposalLifecycle();
-            $proposals = [];
-            foreach ($lifecycle->directories() as $status) {
-                $directory = $learningRoot . '/proposals/' . $status;
-                /** @var SplFileInfo $file */
-                foreach (is_dir($directory) ? new FilesystemIterator($directory) : [] as $file) {
-                    if ($file->getExtension() !== 'json') {
-                        continue;
-                    }
-                    $path = $file->getPathname();
-                    $proposal = (new ProposalValidator())->validateFile($path, $findings);
-                    $lifecycle->assertPathMatchesStatus($proposal, $path, $learningRoot);
-                    $target = (new AppliedGuidanceTargetValidator())->staleTarget($proposal, $learningRoot, $path);
-                    if ($target !== null) {
-                        $targets[(string) realpath($path)] = $target;
-                    }
-                    if (isset($proposals[$proposal->id])) {
-                        return null;
-                    }
-                    $proposals[$proposal->id] = $proposal;
+            foreach (preg_grep('/\.json$/', scandir($directory) ?: []) ?: [] as $name) {
+                $path = $directory . '/' . $name;
+                $target = (new AppliedGuidanceTargetValidator())->staleTarget((new ProposalValidator())->validateFile($path, $findings), $learningRoot, $path);
+                if ($target !== null) {
+                    $counts[$target] = ($counts[$target] ?? 0) + 1;
                 }
             }
-            // agent-learning reads these only after the proposals, so an error in them hides behind the old hash.
-            (new DecisionHistoryValidator())->validateHistory($learningRoot, $proposals);
-            (new OutcomeRepository())->loadAll($learningRoot, $proposals);
-            (new GuidanceUsageProjector())->project(
-                (new RecallSelectionEventRepository())->load($learningRoot),
-                (new GuidanceOutcomeEventRepository())->load($learningRoot),
-            );
         } catch (RuntimeException) {
+            $counts = []; // Another record is invalid too, so the exception is about that one.
+        }
+        if ($counts === [] || !str_ends_with($exception->getMessage(), AppliedGuidanceTargetValidator::staleTargetReason($counts))) {
             return null;
         }
+        ksort($counts);
 
-        if (!isset($targets[(string) realpath($exception->filePath)])) {
-            return null;
-        }
-        $targets = array_values(array_unique($targets));
-        sort($targets);
-
-        return new self($rootPath, $targets);
+        return new self($rootPath, array_keys($counts));
     }
 
     public function warning(): string

@@ -280,7 +280,7 @@ final readonly class WorkflowRunPreparer
         } catch (ValidationException $exception) {
             // Only a quick task goes on without learning, and only for this reason.
             $staleProof = in_array('fast_path', $contract->tags, true)
-                ? StaleLearningProof::onlyCauseOf($exception, $this->rootPath, $learningRoot)
+                ? StaleLearningProof::causeOf($exception, $this->rootPath, $learningRoot)
                 : null;
             if ($staleProof === null) {
                 throw $exception;

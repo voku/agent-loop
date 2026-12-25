@@ -462,7 +462,7 @@ final class QuickTaskContextTest extends TestCase
 
     /** @param Closure(self): void $damage */
     #[DataProvider('otherLearningErrors')]
-    public function testEveryOtherLearningErrorStillStopsQuick(Closure $damage, string $reason): void
+    public function testAnotherLearningErrorStillStopsQuick(Closure $damage, string $reason): void
     {
         $this->writeLearningWithAnOutOfDateProof();
         $damage($this);
@@ -475,7 +475,7 @@ final class QuickTaskContextTest extends TestCase
         self::assertStringContainsString('Task SHOP-1 has an approved Contract.', $message);
     }
 
-    /** @return iterable<string, array{Closure(self): void, string}> the reason is what quick prints; a proof error is printed first */
+    /** @return iterable<string, array{Closure(self): void, string}> the reason is what quick prints */
     public static function otherLearningErrors(): iterable
     {
         yield 'broken JSON' => [static fn (self $test) => $test->write('.agent-loop/learning/proposals/applied/proposal.2026-12-21.001.json', '{'), 'proposal.2026-12-21.001.json'];
@@ -487,9 +487,6 @@ final class QuickTaskContextTest extends TestCase
             $test->write('.agent-loop/learning/proposals/applied/copy.json', (string) file_get_contents($test->root . '/.agent-loop/learning/proposals/applied/proposal.2026-12-20.001.json'));
         }, 'duplicate proposal ID'];
         yield 'a broken note' => [static fn (self $test) => $test->write('.agent-loop/learning/notes/active/learning-note.2026-09-17.000009.json', '{'), 'invalid LearningNote JSON'];
-        yield 'a broken history' => [static fn (self $test) => $test->write('.agent-loop/learning/history/decisions.jsonl', "{\n"), 'target_content_hash'];
-        yield 'an invalid outcome' => [static fn (self $test) => $test->write('.agent-loop/learning/history/outcomes.jsonl', "{\"id\":\"other\"}\n"), 'target_content_hash'];
-        yield 'a broken selection' => [static fn (self $test) => $test->write('.agent-loop/learning/history/recall-selections.jsonl', "{\n"), 'target_content_hash'];
     }
 
     public function testALargerTaskStillStopsAtAnOutOfDateProof(): void
@@ -531,9 +528,9 @@ final class QuickTaskContextTest extends TestCase
     public function testEnterOfAQuickTaskWarnsToo(): void
     {
         $this->writeLearningWithAnOutOfDateProof();
-        $this->write('.agent-loop/learning/history/outcomes.jsonl', "{\n");
+        $this->write('.agent-loop/learning/notes/active/broken.json', '{');
         self::assertSame(1, $this->frontDoor('quick', ['SHOP-1', self::NAMED, '--file=src/Cart.php', '--format=json'])[0]);
-        unlink($this->root . '/.agent-loop/learning/history/outcomes.jsonl');
+        unlink($this->root . '/.agent-loop/learning/notes/active/broken.json');
 
         [$exit, $output] = $this->frontDoor('enter', ['SHOP-1', '--format=json']);
         self::assertSame(0, $exit, $output);
