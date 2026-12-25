@@ -192,6 +192,24 @@ final readonly class ContractValidationGuidance
         }, $findings);
     }
 
+    /**
+     * Whether an unquoted `|` stands inside a word, as in `--filter Nth|Split` (#2064). The shell reads it as a pipe and
+     * takes the exit code of the last command only, so such a check never passes, or passes although the tests fail.
+     *
+     * A `|` with a space beside it, `||`, `>|`, and a quoted or escaped `|` are not meant. A command with `$(` or a
+     * backtick is not judged, because quotes start anew inside it. This is no shell parser: a `|` that is no pipe, as in
+     * a `case` pattern, a comment or `${…}`, is reported too, and the quoted command of `sh -c "…"` is not looked into.
+     */
+    public static function hasPipeInsideAWord(string $command): bool
+    {
+        if (str_contains($command, '$(') || str_contains($command, '`')) {
+            return false;
+        }
+        $unquoted = preg_replace('/\\\\.|\'[^\']*+\'|"(?:[^"\\\\]++|\\\\.)*+"/s', 'x', $command) ?? $command;
+
+        return preg_match('/[^\s|>]\|[^\s|]/', $unquoted) === 1;
+    }
+
     private function executableFinding(string $executable, bool $prepareDeclared, bool $preparedSoFar): ?string
     {
         if (DIRECTORY_SEPARATOR === '\\') {

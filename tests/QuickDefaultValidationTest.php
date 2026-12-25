@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
@@ -288,6 +290,74 @@ final class QuickDefaultValidationTest extends TestCase
         self::assertSame('agent-map', $warning['owner'] ?? null);
         self::assertStringContainsString('is not indexed: resources/de.php.', (string) ($warning['message'] ?? ''));
         self::assertStringContainsString('add its directory to map.paths', (string) ($warning['message'] ?? ''));
+    }
+
+    /**
+     * #2064: the shell reads the `|` as a pipe, so the check could never pass, or passed whatever the tests said. Once
+     * the Contract exists its validation stays, so the call is refused before it does.
+     */
+    #[DataProvider('unquotedPatterns')]
+    public function testAnUnquotedPatternInVerifyLeavesNoContractAndTheSameCallWorksOnceItIsQuoted(string $verify): void
+    {
+        $this->commit('{}');
+
+        $refusal = $this->quick('QUICK-PIPE', 'src/Foo.php', ['--verify=' . $verify]);
+        self::assertStringContainsString($verify, $refusal['error']['message']);
+        self::assertStringContainsString('quick created no Contract', $refusal['error']['message']);
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/contracts/QUICK-PIPE');
+
+        $quoted = "php -r 'exit(0);' -- 'Nth|Split'";
+        self::assertSame([$quoted], $this->quick('QUICK-PIPE', 'src/Foo.php', ['--verify=' . $quoted])['validation']);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function unquotedPatterns(): iterable
+    {
+        yield 'first observed run' => ['php vendor/bin/phpunit --no-coverage --filter Nth|Split'];
+        yield 'second observed run' => ['php vendor/bin/phpunit --no-coverage --filter=/nth|split/i'];
+        yield 'an existing command after it hides every failure' => ['php vendor/bin/phpunit --filter Split|sort'];
+        yield 'between two anchors' => ['php vendor/bin/phpunit --filter ^testNth$|^testSplit$'];
+        yield 'in a group' => ['php vendor/bin/phpunit --filter (Nth|Split)'];
+        yield 'after a quoted pattern' => ["php vendor/bin/phpunit --filter 'a|b' --group x|y"];
+        yield 'between two quoted words' => ['php vendor/bin/phpunit --filter "Nth"|"Split"'];
+    }
+
+    /** Other uses of the character keep working, also a pipe that is meant. */
+    public function testAQuotedPatternAndAPipeWithASpaceAreAccepted(): void
+    {
+        $this->commit('{}');
+
+        $commands = [
+            "phpunit --filter 'Nth|Split'", 'phpunit --filter "Nth|Split"', 'phpunit --filter "a\\"b|c"', "phpunit --filter \"\\\nNth|Split\"",
+            'phpunit --filter Nth\\|Split', 'phpunit --filter "' . str_repeat('a', 20_000) . '|b"',
+            'php -l src/Foo.php | grep -q syntax', 'php -l src/Foo.php |grep -q syntax', 'php -l src/Foo.php| grep -q syntax',
+            'php -l src/Foo.php||exit 1', 'php -l src/Foo.php >|out.txt',
+            'test "$(grep -cE "TODO|FIXME" src/Foo.php)" = 0', 'test "`grep -cE "TODO|FIXME" src/Foo.php`" = 0',
+        ];
+        self::assertSame($commands, $this->quick('QUICK-PIPE', 'src/Foo.php', array_map(static fn (string $command): string => '--verify=' . $command, $commands))['validation']);
+    }
+
+    public function testEveryVerifyValueIsChecked(): void
+    {
+        $this->commit('{}');
+
+        $refusal = $this->quick('QUICK-PIPE', 'src/Foo.php', ['--verify=php -l src/Foo.php', '--verify=phpunit --filter a|b']);
+        self::assertStringContainsString('phpunit --filter a|b', $refusal['error']['message']);
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/contracts/QUICK-PIPE');
+    }
+
+    /** The way out is the refusal before the approval. An approved validation cannot be exchanged for another one. */
+    public function testTheValidationOfAnApprovedQuickTaskCannotBeReplaced(): void
+    {
+        $this->commit('{}');
+        $this->quick('QUICK-PIPE', 'src/Foo.php', ['--verify=php -r "exit(1);"']);
+
+        // The second value is refused for the Contract, too: correcting the pattern would not help here.
+        foreach (['php -l src/Foo.php', 'phpunit --filter a|b'] as $other) {
+            $refusal = $this->quick('QUICK-PIPE', 'src/Foo.php', ['--verify=' . $other]);
+            self::assertStringContainsString('already has a Contract', $refusal['error']['message']);
+        }
+        self::assertSame(['php -r "exit(1);"'], (new TaskContractStore($this->root))->load('QUICK-PIPE')->validation);
     }
 
     public function testExplicitVerifyStillWins(): void

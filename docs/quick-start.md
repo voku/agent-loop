@@ -521,6 +521,13 @@ whitespace rules switched off, which fails on left-over conflict markers. An
 untracked file is scanned for an opening or closing conflict-marker line. These are minimal checks; declare the project's
 real checks, or pass `--verify`, for anything stronger.
 
+`quick` refuses a `--verify` value with an unquoted `|` inside a word, such as
+`--filter A|B`, and creates no Contract. The shell reads it as a pipe, and only
+the exit code of the last command counts, so the check would never pass, or pass
+although the tests fail. Quote the pattern (`--filter 'A|B'`), or write a pipe
+that you mean with spaces. Not checked for this are a command with `$(…)` or
+backticks, and the quoted command of a nested shell, such as `sh -c "…"`.
+
 `quick` prints only what the fix needs to start. The `Context:` block holds:
 
 - the location, callers and tests of up to three methods that the goal names as `Class::method`, or as `name()`
