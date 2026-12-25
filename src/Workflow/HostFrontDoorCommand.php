@@ -2397,6 +2397,17 @@ final readonly class HostFrontDoorCommand
         $recordedBy = WorkflowActorAttribution::recorder(OptionTokens::value($tokens, 'recorded-by'));
 
         $validations = OptionTokens::values($tokens, 'verify');
+        foreach ($validations as $command) {
+            // Refused before the Contract exists, because nobody reviews this command and it cannot be exchanged later.
+            if (ContractValidationGuidance::hasPipeInsideAWord($command)) {
+                throw new InvalidArgumentException(sprintf(
+                    "The shell reads the unquoted | in --verify as a pipe, and only the last command of a pipe decides the result: %s\n"
+                    . "Quote a pattern: --verify=\"phpunit --filter 'A|B'\". Write a pipe that you mean with spaces: a | b.\n"
+                    . 'quick created no Contract. Correct --verify, then run the same command again.',
+                    $command,
+                ));
+            }
+        }
         if ($validations === []) {
             $validations = $this->defaultQuickValidations($resolvedFiles);
         }
