@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `agent-loop workflow <command> --help` shows the usage and the description of that command only. It printed the whole help of `agent-loop workflow help`, about 11,000 bytes, for every command.
+
 ## [0.24.1] - 2026-12-25
 
 ### Changed
