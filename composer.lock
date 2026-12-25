@@ -1121,16 +1121,16 @@
         },
         {
             "name": "voku/agent-learning",
-            "version": "0.27.2",
+            "version": "0.27.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-learning.git",
-                "reference": "b2387aace22f521aac093a2c84f26399d8fc6ace"
+                "reference": "cb1634d9047d62df8c1e4ada21fa326558539634"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-learning/zipball/b2387aace22f521aac093a2c84f26399d8fc6ace",
-                "reference": "b2387aace22f521aac093a2c84f26399d8fc6ace",
+                "url": "https://api.github.com/repos/voku/agent-learning/zipball/cb1634d9047d62df8c1e4ada21fa326558539634",
+                "reference": "cb1634d9047d62df8c1e4ada21fa326558539634",
                 "shasum": ""
             },
             "require": {
@@ -1188,8 +1188,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-23T18:07:49+00:00",
-            "published-time": "2026-12-23T18:56:17+00:00"
+            "time": "2026-12-25T19:55:27+00:00",
+            "published-time": "2026-12-25T20:21:58+00:00"
         },
         {
             "name": "voku/agent-map",
