@@ -51,6 +51,9 @@ final readonly class WorkflowLearningPrecedentProjector
             if ($source === 'compiled_recall') {
                 $output = (new CompiledRecallOutputReader())->readForTask((new ProjectLayout($this->rootPath))->recallRoot(), $taskId);
                 if ($output !== null) {
+                    if (StaleLearningProof::leftLearningOutOf($output)) {
+                        return $this->withoutPrecedents($source, 'unavailable', 'Learning was not read for this task.');
+                    }
                     $rendered = $output->renderedLearningPrecedents();
                     if ($rendered === []) {
                         return null;

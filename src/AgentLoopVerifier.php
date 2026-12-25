@@ -12,6 +12,7 @@ use voku\AgentKanban\Verification\BoardVerifier;
 use voku\AgentLearning\Cli as LearningCli;
 use voku\AgentLearning\LearningRepositoryValidator;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Workflow\StaleLearningProof;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowCli;
@@ -65,7 +66,7 @@ final class AgentLoopVerifier
             $this->checkTasks($options['tasks-root'], $strict, $taskId),
             $this->checkBoard($boardRoot, $taskId),
             $this->checkSessionsAndRecall($options['sessions-root'], $options['recall-root'], $strict, $taskId),
-            $this->checkLearningRoot($options['learning-root']) && ($taskId === null || $this->checkTaskScopeIdentity($taskId)),
+            $this->checkLearningRoot($options['learning-root'], $taskId, $options['recall-root']) && ($taskId === null || $this->checkTaskScopeIdentity($taskId)),
         ];
 
         $passed = !in_array(false, $results, true);
@@ -493,7 +494,7 @@ final class AgentLoopVerifier
         return true;
     }
 
-    private function checkLearningRoot(?string $learningRoot): bool
+    private function checkLearningRoot(?string $learningRoot, ?string $taskId, string $recallRoot): bool
     {
         if ($learningRoot === null || !is_dir($learningRoot)) {
             echo '[SKIP] learning root: no configured or detected directory found' . "\n";
@@ -504,15 +505,32 @@ final class AgentLoopVerifier
         try {
             $result = (new LearningRepositoryValidator())->validate($learningRoot);
         } catch (RuntimeException $exception) {
-            echo "[FAIL] learning root: {$exception->getMessage()}\n";
+            // A quick task that already started without learning, and said so, can also finish without it.
+            $staleProof = $taskId !== null && $this->startedWithoutLearning($taskId, $recallRoot)
+                ? StaleLearningProof::onlyCauseOf($exception, $this->rootPath, $learningRoot)
+                : null;
+            echo $staleProof === null
+                ? "[FAIL] learning root: {$exception->getMessage()}\n"
+                : "[WARN] learning root: {$staleProof->warning()}\n";
 
-            return false;
+            return $staleProof !== null;
         }
 
         echo '[OK] learning root: validated ' . $learningRoot
             . ' (' . count($result->findingsById) . ' finding(s), ' . count($result->proposalsById) . " proposal(s), outcome/decision history parsed)\n";
 
         return true;
+    }
+
+    private function startedWithoutLearning(string $taskId, string $recallRoot): bool
+    {
+        try {
+            $output = (new CompiledRecallOutputReader())->readForTask($recallRoot, $taskId);
+        } catch (RuntimeException) {
+            return false;
+        }
+
+        return $output !== null && StaleLearningProof::leftLearningOutOf($output);
     }
 
     private function usage(): string

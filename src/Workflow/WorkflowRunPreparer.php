@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Workflow;
 
 use Closure;
 use RuntimeException;
+use voku\AgentLearning\ValidationException;
 use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Map\ProjectMapBuilder;
@@ -262,17 +263,32 @@ final readonly class WorkflowRunPreparer
             }
         }
 
-        ($this->recallCompiler)(new CompileRequest(
+        $compile = fn (string $learningRoot, string $noticeManifest = ''): CompileResult => ($this->recallCompiler)(new CompileRequest(
             learningRoot: $learningRoot,
             taskBrief: $recallInput,
             outputDirectory: $recallOutputDir,
             operatingPromptManifests: $operatingPromptManifests,
-            documentManifests: $documentManifests,
+            documentManifests: $noticeManifest === '' ? $documentManifests : [...$documentManifests, $noticeManifest],
             kanbanContextProjection: $kanbanContext,
             mapIndex: $mapIndex,
             mapRoot: $mapRoot,
             mapSearchIndex: $mapSearchIndex,
         ));
+        $learningWarning = null;
+        try {
+            $compile($learningRoot);
+        } catch (ValidationException $exception) {
+            // Only a quick task goes on without learning, and only for this reason.
+            $staleProof = in_array('fast_path', $contract->tags, true)
+                ? StaleLearningProof::onlyCauseOf($exception, $this->rootPath, $learningRoot)
+                : null;
+            if ($staleProof === null) {
+                throw $exception;
+            }
+            $withoutLearning = $staleProof->recallInput($contract->taskId);
+            $compile($withoutLearning['learningRoot'], $withoutLearning['noticeManifest']);
+            $learningWarning = $staleProof->warning();
+        }
 
         $compiledManifestPath = (new RunManifestTransitionWriter($this->rootPath))->write($contract->taskId);
 
@@ -286,6 +302,7 @@ final readonly class WorkflowRunPreparer
             $kanbanWarning,
             $transition,
             $unindexedScopeWarning,
+            $learningWarning,
         );
     }
 
