@@ -15,7 +15,7 @@
     "target": "Runtime dependency boundary",
     "scope": [
         "composer.json",
-        "docs/agents/dogfood/real-issue-acceptance.md"
+        "docs/dogfood/real-issue-acceptance.md"
     ],
     "old": null,
     "new": "A package cannot be dev-only while a class agent-loop publishes depends on it. Loading a shipped class is not the same as running a command, so a CLI smoke test cannot decide a dependency boundary. When a follow-up names two possible wrong sides, falsify the cheaper one before changing it.",

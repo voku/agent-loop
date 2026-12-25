@@ -23,6 +23,9 @@ use SplFileInfo;
  *
  * `vendor/bin/...` homes describe the installed-consumer contract, not this checkout.
  *
+ * The same move broke the scopes of two applied learning records: a record that names a
+ * missing file never matches the file at its new place.
+ *
  * @internal
  */
 final class MemoryCanonicalHomesResolveTest extends TestCase
@@ -59,6 +62,25 @@ final class MemoryCanonicalHomesResolveTest extends TestCase
         self::assertNotNull(self::unresolvedReason('WorkflowCloseCommand::noSuchGate()', $root, $files));
         self::assertNull(self::unresolvedReason('WorkflowCloseReadinessInspector::checkReviewGate()', $root, $files));
         self::assertNull(self::unresolvedReason('tests/MemoryTableCellTest.php', $root, $files));
+    }
+
+    public function testEveryFileInTheScopeOfAnAppliedLearningRecordExists(): void
+    {
+        $root = dirname(__DIR__);
+        $records = glob($root . '/.agent-loop/learning/proposals/applied/*.json') ?: [];
+        self::assertNotEmpty($records);
+
+        $missing = [];
+        foreach ($records as $record) {
+            $proposal = json_decode((string) file_get_contents($record), true, 512, JSON_THROW_ON_ERROR);
+            foreach ($proposal['scope'] as $path) {
+                if (strpbrk($path, '*?[') === false && !file_exists($root . '/' . $path)) {
+                    $missing[] = basename($record, '.json') . ': ' . $path;
+                }
+            }
+        }
+
+        self::assertSame([], $missing, "Applied learning records name files that no longer exist. Move the path in their scope with the file:\n" . implode("\n", $missing));
     }
 
     /**

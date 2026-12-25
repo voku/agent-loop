@@ -16,7 +16,7 @@
     "scope": [
         ".github/workflows/ci.yml",
         "composer.json",
-        "docs/agents/PROMPT_PRIMITIVES.md"
+        "docs/reference/prompt-primitives.md"
     ],
     "old": null,
     "new": "Machine-readable instruction assets coupled to a tool's CLI, schema or output contract ship from the repository that owns the tool and are tested with it. A general skill collection may reference or install tool-owned assets but must not keep a second canonical copy.",
