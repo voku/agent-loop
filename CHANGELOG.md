@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `workflow plan --supersede` drops the three non-goals that `quick` writes into its Contract when the new revision leaves the fast path. The approval card said "No breaking changes" and "No modifications outside declared fast-path scope" although nobody had stated it, also for a requested breaking change. All other non-goals stay. A non-goal with exactly the same text as one of the three goes too, even if you stated it before; give it again with `--non-goal` to keep it. As before, `--non-goal` replaces the whole list. Contracts of `quick` itself are as before. `TaskContractStore::reviseKeeping()` follows the same rule.
+
 ## [0.24.1] - 2026-12-25
 
 ### Changed

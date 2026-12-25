@@ -228,7 +228,8 @@ final class TaskContractStore
      * Revise a Contract while keeping what the caller does not restate, mostly by the rules of
      * `workflow plan --supersede`, so an embedding host (agent-ui) that edits only the plan fields
      * cannot drop the rest. The current revision is read under the same mutation lock that writes the
-     * new one. A null $nonGoals or $acceptanceCriteria keeps the current list. The new revision always
+     * new one. A null $nonGoals or $acceptanceCriteria keeps the current list, without the non-goals that
+     * `quick` wrote (TaskContract::nonGoalsKeptOnRevision()). The new revision always
      * keeps the tags (without a `quick` task's fast-path tags, see TaskContract::tagsKeptOnRevision()),
      * behaviour anchors, operating prompts, base commit, pre-review list and surfaces.
      *
@@ -312,15 +313,17 @@ final class TaskContractStore
                 );
             }
 
+            $tags = TaskContract::tagsKeptOnRevision($current->tags);
+
             return $this->revise(
                 $taskId,
                 $goal,
                 $scope,
-                $nonGoals ?? $current->nonGoals,
+                $nonGoals ?? $current->nonGoalsKeptOnRevision($tags),
                 $validation,
                 $plannedBy,
                 $current->baseCommit,
-                TaskContract::tagsKeptOnRevision($current->tags),
+                $tags,
                 $current->behaviorAnchors,
                 $current->operatingPromptManifest,
                 $current->operatingPrompts,

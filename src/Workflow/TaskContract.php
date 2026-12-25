@@ -32,6 +32,13 @@ final readonly class TaskContract
     /** Tags `quick` writes; `fast_path` turns on the micro-task ceilings at finish. */
     public const array FAST_PATH_TAGS = ['fast_path', 'micro_task', 'surgical'];
 
+    /** Non-goals `quick` writes; they state the limits of the fast path, and nobody asked for them. */
+    public const array FAST_PATH_NON_GOALS = [
+        'No architectural refactoring',
+        'No modifications outside declared fast-path scope',
+        'No breaking changes',
+    ];
+
     /**
      * @param list<string> $scope
      * @param list<string> $nonGoals
@@ -188,6 +195,22 @@ final readonly class TaskContract
         }
 
         return array_values(array_diff($tags, self::FAST_PATH_TAGS));
+    }
+
+    /**
+     * The non-goals a revision keeps when it does not restate them: all of them, except those `quick` wrote once the
+     * revision leaves the fast path. A person would otherwise approve limits that nobody stated.
+     *
+     * @param list<string> $revisionTags the tags of the new revision
+     * @return list<string>
+     */
+    public function nonGoalsKeptOnRevision(array $revisionTags): array
+    {
+        if (!in_array('fast_path', $this->tags, true) || in_array('fast_path', $revisionTags, true)) {
+            return $this->nonGoals;
+        }
+
+        return array_values(array_diff($this->nonGoals, self::FAST_PATH_NON_GOALS));
     }
 
     /** Whether a human retired this rejected revision; a retired revision cannot be re-planned. */

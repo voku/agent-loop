@@ -2459,11 +2459,7 @@ final readonly class HostFrontDoorCommand
             taskId: $taskId->value,
             goal: $goal,
             scope: $resolvedFiles,
-            nonGoals: [
-                'No architectural refactoring',
-                'No modifications outside declared fast-path scope',
-                'No breaking changes',
-            ],
+            nonGoals: TaskContract::FAST_PATH_NON_GOALS,
             validation: $validations,
             plannedBy: $actor,
             baseCommit: $baseCommit,

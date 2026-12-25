@@ -57,6 +57,13 @@ final class TaskContractReviseKeepingTest extends TestCase
         self::assertSame(['public_api'], $revised->surfaces);
     }
 
+    public function testTheNonGoalsThatQuickWroteStayBehindWithItsTags(): void
+    {
+        $contracts = $this->storeWithContract(['fast_path', 'micro_task', 'surgical'], ['No breaking changes', 'Do not change the CLI.']);
+
+        self::assertSame(['Do not change the CLI.'], $contracts->reviseKeeping('GH-1', 'Change the interface.', ['src/Foo.php'], ['composer ci'], 'lars')->nonGoals);
+    }
+
     public function testRestatedListsReplaceTheCurrentOnesAndOrphanedObservationsAreDropped(): void
     {
         $contracts = $this->storeWithContract(['docs']);
@@ -139,15 +146,16 @@ final class TaskContractReviseKeepingTest extends TestCase
 
     /**
      * @param list<string> $tags
+     * @param list<string> $nonGoals
      */
-    private function storeWithContract(array $tags): TaskContractStore
+    private function storeWithContract(array $tags, array $nonGoals = ['Do not change the CLI.']): TaskContractStore
     {
         $contracts = new TaskContractStore($this->root);
         $contracts->create(
             'GH-1',
             'Fix the defect.',
             ['src/Foo.php'],
-            ['Do not change the CLI.'],
+            $nonGoals,
             ['composer test', 'composer ci'],
             'lars',
             'abc1234',

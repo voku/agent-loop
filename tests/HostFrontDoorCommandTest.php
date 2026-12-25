@@ -754,6 +754,7 @@ final class HostFrontDoorCommandTest extends TestCase
         ]);
         self::assertSame(0, $plan['exit'], $plan['stdout'] . $plan['stderr']);
         self::assertNotContains('fast_path', (new TaskContractStore($this->root))->load('QUICK-ESCALATE-1')->tags);
+        self::assertSame([], (new TaskContractStore($this->root))->load('QUICK-ESCALATE-1')->nonGoals, 'quick wrote them, nobody stated them');
 
         $escalated = $this->runBinary(['finish', 'QUICK-ESCALATE-1', '--format=json']);
         self::assertStringNotContainsString('Fast-path', $escalated['stdout'] . $escalated['stderr']);
