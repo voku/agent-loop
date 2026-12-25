@@ -10,6 +10,8 @@ use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\Edit\EditCommand;
 use voku\AgentLoop\Edit\Verify\VerificationBundle;
+use voku\AgentLoop\Tests\Support\CachedAgentMapBuilder;
+use voku\AgentMap\Index\IndexWriter;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -132,6 +134,40 @@ final class EditVerifyCommandTest extends TestCase
 
         file_put_contents($this->root . '/src/UserService.php', str_replace('function save(', 'function store(', $source));
         self::assertSame('failed', $this->resultAfterVerify()['gates']['target_resolvable'], 'A target that is gone still fails.');
+    }
+
+    /** The second UserService is a conflict in every map that holds both. */
+    public function testAnEditAndItsVerificationKeepTheScopeOfAStaleMap(): void
+    {
+        mkdir($this->root . '/src/legacy');
+        copy($this->root . '/src/UserService.php', $this->root . '/src/legacy/UserService.php');
+        $this->runEdit('--map-exclude=~^src/legacy/~', '--dry-run');
+        file_put_contents($this->root . '/src/UserController.php', "\n// one more line\n", FILE_APPEND);
+
+        $request = $this->requestOfAnEditWithoutMapOptions();
+
+        self::assertSame(['src'], $request['map_paths']);
+        self::assertSame(['~^src/legacy/~'], $request['map_excludes']);
+        self::assertSame('passed', $this->resultAfterVerify()['gates']['target_resolvable']);
+    }
+
+    /** `quick` builds such a map in a project without one. */
+    public function testTheVerificationKeepsTheScopeOfAMapOfTaskFiles(): void
+    {
+        mkdir($this->root . '/src/legacy');
+        copy($this->root . '/src/UserService.php', $this->root . '/src/legacy/UserService.php');
+        (new IndexWriter())->write(
+            CachedAgentMapBuilder::build($this->root, ['src/UserService.php']),
+            $this->root . '/.agent-loop/map/php-symbols.json',
+        );
+
+        $request = $this->requestOfAnEditWithoutMapOptions();
+
+        self::assertSame(['src/UserService.php'], $request['map_paths']);
+        self::assertSame([], $request['map_excludes']);
+        $gates = $this->resultAfterVerify()['gates'];
+        self::assertSame('passed', $gates['post_edit_map_fresh']);
+        self::assertSame('passed', $gates['target_resolvable']);
     }
 
     public function testDeclaredCommandsAreNotExecutedWithoutOptInAndDoNotCountAsPassed(): void
@@ -262,6 +298,29 @@ final class EditVerifyCommandTest extends TestCase
 
         self::assertSame(0, $exit);
         self::assertFileExists($this->bundle . '/agent-result.json');
+    }
+
+    /** @return array<string, mixed> */
+    private function requestOfAnEditWithoutMapOptions(): array
+    {
+        ob_start();
+        $exit = (new EditCommand($this->root))->run([
+            'Demo\\UserService::save',
+            '--task=EDIT-VERIFY',
+            '--runner=mechanical',
+            '--replace-old=!$active',
+            '--replace-new=$active === false',
+            '--',
+            'Compare with false.',
+        ]);
+        ob_end_clean();
+
+        self::assertSame(0, $exit);
+        $request = json_decode((string) file_get_contents($this->bundle . '/request.json'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($request);
+
+        /** @var array<string, mixed> $request */
+        return $request;
     }
 
     /** @param callable(string): list<string> $answerFor */

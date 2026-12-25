@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Edit;
 use JsonException;
 use RuntimeException;
 use voku\AgentEdit\Apply\WorkingTreeSnapshotter;
+use voku\AgentMap\Index\SemanticScope;
 
 final readonly class EditOrchestrator
 {
@@ -34,7 +35,14 @@ final readonly class EditOrchestrator
         $promptPath = $request->outputDirectory . '/prompt.md';
         $executionPath = $request->outputDirectory . '/execution.json';
 
-        $this->write($requestPath, $this->json($request->toArray()));
+        // `edit verify` refreshes the map within this scope, so it has to be the one of the map that this edit uses,
+        // also when that map holds only the files of a task.
+        $scope = ($map->fingerprint->semanticScope->paths ?? []) === [] ? null : SemanticScope::ofMap($map);
+        $this->write($requestPath, $this->json([
+            ...$request->toArray(),
+            'map_paths' => $scope->paths ?? $request->mapPaths,
+            'map_excludes' => $scope->excludes ?? $request->mapExcludes,
+        ]));
         $this->write($promptPath, $prompt);
 
         $resolvedTarget = $map->resolveMethod($request->target);

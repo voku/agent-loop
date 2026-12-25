@@ -85,6 +85,43 @@ final class EditMapPreparerTest extends TestCase
         self::assertSame([], (new IndexReader())->read($this->index)->staleEntries(), 'the rebuilt map is published');
     }
 
+    public function testAStaleMapKeepsItsPathsAndExcludesUnlessTheEditNamesOthers(): void
+    {
+        mkdir($this->root . '/src/legacy');
+        mkdir($this->root . '/lib');
+        $this->write('src/legacy/Alpha.php', 'Alpha', 'run');
+        $this->write('lib/Gamma.php', 'Gamma', 'fire');
+        (new IndexWriter())->write(CachedAgentMapBuilder::build($this->root, ['src'], ['~^src/legacy/~']), $this->index);
+        $this->write('src/Beta.php', 'Beta', 'goRenamed');
+
+        $map = (new EditMapPreparer())->prepare($this->request(mapPaths: null));
+
+        self::assertSame('src/Alpha.php', $map->resolveMethod('Demo\Alpha::run')->file->path);
+        $published = (new IndexReader())->read($this->index);
+        self::assertSame([], $published->staleEntries());
+        self::assertSame(['src/Alpha.php', 'src/Beta.php'], $this->paths($published));
+        self::assertSame(['src'], $published->fingerprint?->semanticScope?->paths);
+        self::assertSame(['~^src/legacy/~'], $published->fingerprint->semanticScope->excludes);
+
+        unlink($this->root . '/src/legacy/Alpha.php');
+        $this->write('src/Beta.php', 'Beta', 'go');
+        self::assertSame(
+            ['lib/Gamma.php', 'src/Alpha.php', 'src/Beta.php'],
+            $this->paths((new EditMapPreparer())->prepare($this->request(mapPaths: ['.']))),
+            'An explicit --map-paths=. is no default.',
+        );
+    }
+
+    public function testAStaleMapOfTaskFilesIsStillReplacedByOneOfTheProject(): void
+    {
+        (new IndexWriter())->write(CachedAgentMapBuilder::build($this->root, ['src/Beta.php']), $this->index);
+        $this->write('src/Beta.php', 'Beta', 'goRenamed');
+
+        $map = (new EditMapPreparer())->prepare($this->request(target: 'Demo\Beta::goRenamed', mapPaths: null));
+
+        self::assertSame(['src/Alpha.php', 'src/Beta.php'], $this->paths($map));
+    }
+
     public function testStaleIndexIsRefusedAndLeftUntouchedWhenRebuildingIsForbidden(): void
     {
         $this->seedCurrentIndex();
@@ -267,11 +304,13 @@ final class EditMapPreparerTest extends TestCase
         (new IndexWriter())->write(CachedAgentMapBuilder::build($this->root, ['src']), $this->index);
     }
 
+    /** @param list<string>|null $mapPaths null when the edit names no map options */
     private function request(
         bool $forceRebuild = false,
         bool $allowRebuild = true,
         ?string $mapRoot = null,
         string $target = 'Demo\Alpha::run',
+        ?array $mapPaths = ['src'],
     ): EditRequest {
         return new EditRequest(
             taskId: 'MAP-PREP',
@@ -282,9 +321,10 @@ final class EditMapPreparerTest extends TestCase
             mapIndex: $this->index,
             mapRoot: $mapRoot ?? $this->root,
             outputDirectory: $this->root . '/.agent-loop/edit/MAP-PREP',
-            mapPaths: ['src'],
+            mapPaths: $mapPaths ?? ['.'],
             forceMapRebuild: $forceRebuild,
             allowMapRebuild: $allowRebuild,
+            mapScopeProvided: $mapPaths !== null,
         );
     }
 

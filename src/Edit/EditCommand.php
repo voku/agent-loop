@@ -98,6 +98,7 @@ final readonly class EditCommand
           --map-index PATH          JSON or TOON map path. Default: the agent-map project index.
           --map-root PATH           Runtime source root for map freshness checks. Default: project root.
           --map-paths PATHS         Comma-separated map build paths. Default: .
+                                    Without map paths and excludes, a stale map keeps its own.
           --map-exclude REGEX       Additional agent-map exclude regex. Repeatable.
           --focus TEXT              Narrow target source context around this literal. Repeatable.
           --phpstan-config PATH     Explicit PHPStan configuration used while rebuilding the map.

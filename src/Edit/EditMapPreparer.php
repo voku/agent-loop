@@ -50,7 +50,8 @@ final readonly class EditMapPreparer implements EditMapProvider
             if (!$request->allowMapRebuild) {
                 throw new RuntimeException($this->staleMessage('Agent map is stale and automatic rebuilding is disabled.', $stale));
             }
-            $runtimeMap = $this->withRuntimeRoot($this->build($request), $request->mapRoot);
+            $scope = $request->mapScopeProvided ? null : ProjectMapBuilder::scopeOfDirectories($runtimeMap);
+            $runtimeMap = $this->withRuntimeRoot($this->build($request, $scope), $request->mapRoot);
             $stale = $runtimeMap->staleEntries();
             if ($stale !== []) {
                 throw new RuntimeException($this->staleMessage('Agent map remains stale after rebuilding.', $stale));
@@ -122,13 +123,13 @@ final readonly class EditMapPreparer implements EditMapProvider
     }
 
     /**
-     * Full rebuild of the requested scope through the Map owner; the shared index is only replaced
-     * after the new map was built completely.
+     * Full rebuild of the given scope, else of the requested one, through the Map owner; the shared
+     * index is only replaced after the new map was built completely.
      *
      * Without a selected configuration (--phpstan-config or `map.phpstan_config`) a map built on an
      * explicit PHPStan configuration is refused instead of being rebuilt on the default one.
      */
-    private function build(EditRequest $request): AgentMapIndex
+    private function build(EditRequest $request, ?SemanticScope $scope = null): AgentMapIndex
     {
         if ($request->phpStanConfiguration === null) {
             $this->assertDefaultConfigurationRebuildAllowed($request->mapIndex);
@@ -140,11 +141,11 @@ final readonly class EditMapPreparer implements EditMapProvider
                 indexPath: $request->mapIndex,
                 outputPath: $request->mapIndex,
                 format: str_ends_with(strtolower($request->mapIndex), '.toon') ? 'toon' : 'json',
-                paths: $request->mapPaths,
+                paths: $scope->paths ?? $request->mapPaths,
                 pathsProvided: true,
-                scanPaths: [],
-                scanPathsProvided: false,
-                excludes: $request->mapExcludes,
+                scanPaths: $scope->scanDirectories ?? [],
+                scanPathsProvided: $scope !== null,
+                excludes: $scope->excludes ?? $request->mapExcludes,
                 excludesProvided: true,
                 backend: 'auto',
                 phpStanConfig: $request->phpStanConfiguration,
