@@ -6,12 +6,16 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\ContractApprovalPolicy;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
+use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowCli;
+use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
+use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 
 /**
  * `.agent-loop/init.json` decides who approves a Contract. So an approval that no human gave (`quick`, `--delegated`)
@@ -219,17 +223,131 @@ final class ApprovalAuthorityTest extends TestCase
         $this->startRunApprovedBy($approval);
         $this->write('src/data.json', "{\"a\": 1}\n");
         $this->write(ProjectLayout::CONFIG_RELATIVE, self::DELEGATED_WITHOUT_REVIEW);
-        self::assertStringContainsString('Or keep it, for example when a merge brought it in, and let a named human approve', (string) preg_replace('/\s+/', ' ', $this->frontDoor('finish', self::TASK)[1]));
+        self::assertStringContainsString('Keep the change: For example when a merge brought it in. Plan a revision that has the file in its scope. A named human then approves it.', (string) preg_replace('/\s+/', ' ', $this->frontDoor('finish', self::TASK)[1]));
         $answer = $this->finish()[1];
         self::assertSame(['blocked', 'decision_required'], [$answer['state'], $answer['next_action_kind']]);
         self::assertStringEndsWith('let a named human approve a revision with that file: agent-loop workflow plan T-1 --supersede --add-scope .agent-loop/init.json --by <actor>.', $answer['next_action']);
 
         $this->addScope(ProjectLayout::CONFIG_RELATIVE);
         self::assertSame('candidate', $this->contract()['status'], 'no earlier approval covers the file');
-        self::assertStringContainsString('.agent-loop/init.json changed after the previous revision was approved. It decides who approves a Contract. Your approval accepts the file as it is now.', (string) preg_replace('/\s+/', ' ', $this->frontDoor('enter', self::TASK)[1]));
+        self::assertStringContainsString('.agent-loop/init.json changed after the previous revision was approved. It decides who approves a Contract. Your approval accepts the file as it is now. Show the change: git diff ', (string) preg_replace('/\s+/', ' ', $this->frontDoor('enter', self::TASK)[1]));
+        [$exit] = $this->workflow('explain', self::TASK, '--card');
+        self::assertSame(0, $exit);
+        $pages = glob($this->root . '/.agent-loop/explanations/T-1/*.html') ?: [];
+        self::assertCount(1, $pages);
+        $page = html_entity_decode((string) file_get_contents($pages[0]));
+        self::assertStringContainsString('Your approval accepts the file as it is now.', $page);
+        self::assertStringContainsString('Show the change: git diff ', $page);
         $this->approve('--by', 'lars', revision: '2');
 
         self::assertSame('complete', $this->finishWithReviewAndLearning()['state']);
+    }
+
+    #[DataProvider('approvalsWithoutAHuman')]
+    public function testAStoredReviewReportDoesNotHideTheQuestionAboutTheConfig(string $approval): void
+    {
+        $this->startRunApprovedBy($approval);
+        $this->write('src/data.json', "{\"a\": 1}\n");
+        // Not ready yet, so finish stores a review report that a person could acknowledge.
+        $this->write('src/other.json', "{}\n");
+        self::assertSame('incomplete', $this->finish()[1]['state']);
+        $this->write(ProjectLayout::CONFIG_RELATIVE, self::DELEGATED_WITHOUT_REVIEW);
+
+        $decision = $this->finish('--details')[1]['human_decision'];
+
+        self::assertSame('human_authority', $decision['type']);
+        self::assertSame('Undo the change of .agent-loop/init.json, or keep it?', $decision['card']['question']);
+        self::assertSame(
+            [
+                'undo_config_change' => null,
+                'supersede' => 'agent-loop workflow plan T-1 --supersede --add-scope .agent-loop/init.json --by <actor>',
+                'stop' => null,
+            ],
+            array_column($decision['card']['choices'], 'command', 'id'),
+        );
+        $base = $this->contract()['base_commit'];
+        self::assertSame(
+            ['Changed in: the working tree', "Show the change: git diff {$base} -- .agent-loop/init.json"],
+            $decision['card']['why_now']['changes'],
+        );
+        self::assertStringContainsString('+', (string) shell_exec('cd ' . escapeshellarg($this->root) . " && git diff {$base} -- .agent-loop/init.json"));
+        // A host offers what the owner reports: no acknowledgement or Learning form beside this question.
+        $decisions = new WorkflowHumanDecisionService($this->root);
+        self::assertSame([], $decisions->availableActions('T-1')->actions);
+
+        // Whoever answers the earlier question anyway gets the open one, and nothing is recorded.
+        $report = (new WorkflowReviewReportReader($this->root))->read('T-1')['sha256'];
+        self::assertIsString($report);
+        foreach ([
+            ['--reviewed-report-sha256', $report, '--learning', 'no_durable_learning', '--by', 'lars'],
+            ['--finding', 'finding.1', '--by', 'lars'],
+        ] as $answer) {
+            $refused = $this->finish('--details', ...$answer)[1];
+            self::assertSame($decision['card']['question'], $refused['human_decision']['card']['question']);
+            self::assertSame($decision['card']['choices'], $refused['human_decision']['card']['choices']);
+        }
+        self::assertNull((new ReviewAcknowledgementStore($this->root))->find('T-1'));
+        try {
+            $decisions->acknowledgeReview('T-1', $report, 'lars');
+            self::fail('The acknowledgement was recorded.');
+        } catch (RuntimeException $exception) {
+            self::assertStringStartsWith('Another decision comes first; nothing was written. .agent-loop/init.json changed', $exception->getMessage());
+        }
+    }
+
+    /** @return array<string, array{string, list<string>, bool}> what the file holds after the approval, and what the card says about looking at it */
+    public static function configsEditedBeforeTheApproval(): array
+    {
+        return [
+            'put back to the commit' => [self::HUMAN, ['The file is back to what it was when the task started; at the approval it was different.'], false],
+            'edited again' => ['{"contract":{"approval":"human","interview":"required"}}', ['That also shows what was changed before the approval.'], true],
+        ];
+    }
+
+    /** @param list<string> $said */
+    #[DataProvider('configsEditedBeforeTheApproval')]
+    public function testTheCardSaysWhenGitCannotShowExactlyTheChange(string $after, array $said, bool $shown): void
+    {
+        $this->commit(self::HUMAN);
+        $this->write(ProjectLayout::CONFIG_RELATIVE, self::DELEGATED_WITHOUT_REVIEW);
+        $this->startRunApprovedBy('quick', commit: false);
+        $this->write(ProjectLayout::CONFIG_RELATIVE, $after);
+
+        $changes = $this->finish('--details')[1]['human_decision']['card']['why_now']['changes'];
+
+        $command = 'Show the change: git diff ' . $this->contract()['base_commit'] . ' -- .agent-loop/init.json';
+        self::assertSame(['Changed in: the working tree', ...($shown ? [$command] : []), ...$said], $changes);
+    }
+
+    public function testTheConfigQuestionComesBeforeAFailedReview(): void
+    {
+        $this->startRunApprovedBy('delegated');
+        $this->write('src/data.json', "{\"a\": 1}\n");
+        unlink($this->root . '/.agent-loop/recall/T-1/validation-plan.md');
+        self::assertSame('review.failed', $this->finish()[1]['blockers'][0]['code']);
+        $this->write(ProjectLayout::CONFIG_RELATIVE, self::DELEGATED_WITHOUT_REVIEW);
+
+        $answer = $this->finish('--details')[1];
+
+        self::assertSame('verification.approval_authority', $answer['blockers'][0]['code']);
+        self::assertSame('Undo the change of .agent-loop/init.json, or keep it?', $answer['human_decision']['card']['question']);
+    }
+
+    public function testTheCardShowsACommittedChangeThatTheWorkingTreeHides(): void
+    {
+        $this->startRunApprovedBy('quick');
+        $before = (string) file_get_contents($this->root . '/' . ProjectLayout::CONFIG_RELATIVE);
+        $this->commit(self::DELEGATED_WITHOUT_REVIEW);
+        $this->write(ProjectLayout::CONFIG_RELATIVE, $before);
+
+        $card = $this->finish('--details')[1]['human_decision']['card'];
+
+        $base = $this->contract()['base_commit'];
+        self::assertSame(
+            ['Changed in: a commit', "Show the change: git diff {$base} HEAD -- .agent-loop/init.json"],
+            $card['why_now']['changes'],
+        );
+        self::assertStringContainsString('no longer runs as a quick task', $card['choices'][1]['effect']);
     }
 
     #[DataProvider('approvalsWithoutAHuman')]

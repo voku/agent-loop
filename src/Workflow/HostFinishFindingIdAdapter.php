@@ -86,9 +86,11 @@ final readonly class HostFinishFindingIdAdapter
                 // A retired Run is terminal (#1406: the preparing finish may just have settled a board archive).
                 $manifest->state === 'retired'
                 || TaskValidity::blocks($manifest->disagreements)
+                || ContractApprovalPolicy::waitsForConfigDecision($manifest->references)
                 || ($provider !== null && (new TaskValidity($this->rootPath, $provider, $this->externalIssueQuery))->remote($manifest) !== null)
             ) {
-                // The preparing finish already stopped at the task-validity decision; no Learning is recorded for it.
+                // The preparing finish already stopped at the decision about the task or about the changed project
+                // config; no Learning is recorded for it.
                 echo $preparation['stdout'];
 
                 return $preparation['exit'];

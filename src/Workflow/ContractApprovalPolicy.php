@@ -186,6 +186,41 @@ final readonly class ContractApprovalPolicy
      */
     public function unapprovedConfigChange(TaskContract $contract): ?string
     {
+        $change = $this->configChange($contract);
+
+        return $change === null ? null : sprintf(
+            '%1$s changed after Contract revision %2$d was approved (%3$s%4$s). That file decides who approves a Contract, and this approval does not cover it. Undo the change. Or keep it, for example when a merge brought it in, and let a named human approve a revision with that file: agent-loop workflow plan %5$s --supersede --add-scope %1$s --by <actor>.%6$s',
+            ProjectLayout::CONFIG_RELATIVE,
+            $contract->approvalCarriedFromRevision ?? $contract->revision,
+            $change['in_working_tree'] ? 'in the working tree' : 'in a commit',
+            $change['checkout'] === null ? '' : ' of ' . $change['checkout'],
+            $contract->taskId,
+            $change['new_worktree'] ? ' That revision starts in a new worktree; take your changes there.' : '',
+        );
+    }
+
+    /**
+     * Whether a human decides about that change before anything else about the Run: the RunManifest reports it as the
+     * verification gate. Until then neither a review acknowledgement nor a Learning decision would let the Run close.
+     *
+     * @param array<string, array<string, mixed>> $references RunManifest::$references
+     */
+    public static function waitsForConfigDecision(array $references): bool
+    {
+        return ($references['verification']['state'] ?? null) === 'blocked'
+            && ($references['verification']['gate'] ?? null) === 'approval_authority';
+    }
+
+    /**
+     * The same change as facts, for the card of the human who decides about it. `checkout` is null for the owner
+     * checkout. `view` prints the difference to the Contract base commit. `view_shows` says what that is: the change,
+     * the change together with an edit from before the approval, or nothing (then `view` is null), because the file is
+     * back to its content at the base commit or because Git has no version of it.
+     *
+     * @return array{in_working_tree: bool, in_commit: bool, checkout: ?string, new_worktree: bool, view: ?string, view_shows: 'change'|'change_and_earlier_edit'|'same_as_base'|'not_in_git'}|null
+     */
+    public function configChange(TaskContract $contract): ?array
+    {
         $approved = $contract->approvedProjectConfig;
         if ($approved === null) {
             return null;
@@ -198,21 +233,35 @@ final readonly class ContractApprovalPolicy
                 continue;
             }
             $isOwner = realpath($checkout) === realpath($this->rootPath);
-            $where = match (true) {
-                !in_array(self::configOnDisk($checkout), $isOwner ? [$approved['working_tree']] : $known, true) => 'in the working tree',
-                !in_array(self::configInCommit($checkout, GitWorkTree::headCommit($checkout)), $known, true) => 'in a commit',
-                default => null,
-            };
-            if ($where !== null) {
-                return sprintf(
-                    '%1$s changed after Contract revision %2$d was approved (%3$s%4$s). That file decides who approves a Contract, and this approval does not cover it. Undo the change. Or keep it, for example when a merge brought it in, and let a named human approve a revision with that file: agent-loop workflow plan %5$s --supersede --add-scope %1$s --by <actor>.%6$s',
-                    ProjectLayout::CONFIG_RELATIVE,
-                    $contract->approvalCarriedFromRevision ?? $contract->revision,
-                    $where,
-                    $isOwner ? '' : ' of ' . $checkout,
-                    $contract->taskId,
-                    !$isOwner && $checkout === $own ? ' That revision starts in a new worktree; take your changes there.' : '',
-                );
+            $onDisk = self::configOnDisk($checkout);
+            $committed = self::configInCommit($checkout, GitWorkTree::headCommit($checkout));
+            $inWorkingTree = !in_array($onDisk, $isOwner ? [$approved['working_tree']] : $known, true);
+            $inCommit = !in_array($committed, $known, true);
+            if ($inWorkingTree || $inCommit) {
+                $base = $contract->baseCommit;
+                $atBase = self::configInCommit($checkout, $base);
+                $shows = match (true) {
+                    // `git diff` says nothing about a file that neither commit has.
+                    $base === null || ($committed === null && $atBase === null) => 'not_in_git',
+                    ($inWorkingTree ? $onDisk : $committed) === $atBase => 'same_as_base',
+                    $isOwner && $approved[$inWorkingTree ? 'working_tree' : 'committed'] !== $atBase => 'change_and_earlier_edit',
+                    default => 'change',
+                };
+
+                return [
+                    'in_working_tree' => $inWorkingTree,
+                    'in_commit' => $inCommit,
+                    'checkout' => $isOwner ? null : $checkout,
+                    'new_worktree' => !$isOwner && $checkout === $own,
+                    'view' => in_array($shows, ['not_in_git', 'same_as_base'], true) ? null : sprintf(
+                        'git %sdiff %s %s-- %s',
+                        $isOwner ? '' : '-C ' . escapeshellarg($checkout) . ' ',
+                        $base,
+                        $inWorkingTree ? '' : 'HEAD ',
+                        ProjectLayout::CONFIG_RELATIVE,
+                    ),
+                    'view_shows' => $shows,
+                ];
             }
         }
 

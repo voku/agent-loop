@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Fixed
+
+- When a changed `.agent-loop/init.json` stops a task, the decision asks whether to undo the change or to keep it. It names where the file changed and, when Git can show it, the command that shows the change; the approval of the revision that keeps it shows the same command. When a review report was already stored, 0.24.2 asked for the acknowledgement of that report instead, and that answer did not let the task go on. Without a report it offered only to perform the reported action.
+- While that question is open, `finish` records no review acknowledgement or Learning decision and shows the question instead, and a host offers no form for them.
+- The card page of `agent-loop workflow explain --card` says that approving a revision also accepts a changed `.agent-loop/init.json`. Only the text output said it before.
+- JSON: `human_decision.subject` of this decision has `project_config_changed`, `project_config_change` (`in_working_tree`, `in_commit`, `checkout`, `new_worktree`, `view`, `view_shows`) and `fast_path`; the subject of the approval has `project_config_view`. New choice id: `undo_config_change`.
+
 ## [0.24.2] - 2026-12-25
 
 ### Security

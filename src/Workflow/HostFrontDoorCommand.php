@@ -1165,9 +1165,14 @@ final readonly class HostFrontDoorCommand
                 }
 
                 // A card dropped while validation ran blocks the refreshed manifest (#1479): no judgment is
-                // recorded, and finish reports the task-validity decision instead.
+                // recorded, and finish reports the task-validity decision instead. The same holds while a human
+                // decides about the changed project config.
                 $decisions = new WorkflowHumanDecisionService($this->rootPath);
-                if (!TaskValidity::blocks($manifest->disagreements) && $this->hasCurrentFinishBoundary($manifest)) {
+                if (
+                    !TaskValidity::blocks($manifest->disagreements)
+                    && !ContractApprovalPolicy::waitsForConfigDecision($manifest->references)
+                    && $this->hasCurrentFinishBoundary($manifest)
+                ) {
                     [$contract, $run, $session] = $this->currentRunContext($taskId->value);
                     // The stored report can be older than the passed pipeline review. It stays when this call confirms
                     // it, when a Learning decision names it, and while a human decision or an Attention is pending.
@@ -1186,8 +1191,7 @@ final readonly class HostFrontDoorCommand
                     $reviewSha256 = $boundary->reviewEvidenceSha256();
                     $review = (new WorkflowReviewReportReader($this->rootPath))->read($taskId->value);
 
-                    // A changed project config needs a human decision first; the refusal below would name another way out.
-                    if (in_array('fast_path', $contract->tags, true) && ($manifest->references['verification']['gate'] ?? null) !== 'approval_authority') {
+                    if (in_array('fast_path', $contract->tags, true)) {
                         $refusal = $this->fastPathRefusal($contract);
                         if ($refusal !== null) {
                             throw new RuntimeException($refusal);

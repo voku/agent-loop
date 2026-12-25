@@ -126,6 +126,19 @@ final readonly class WorkflowHumanDecisionProjector
             ]);
         }
 
+        // ContractApprovalPolicy::unapprovedConfigChange(): undoing or keeping that change is a question of its own.
+        if (in_array('verification.approval_authority', array_column($blockers, 'code'), true)) {
+            $contract = (new TaskContractStore($this->rootPath))->load($taskId);
+
+            return $this->decision('human_authority', $taskId, $nextAction, [
+                'blockers' => $blockers,
+                'completed_without_governance_evidence' => false,
+                'project_config_changed' => true,
+                'project_config_change' => (new ContractApprovalPolicy($this->rootPath))->configChange($contract),
+                'fast_path' => in_array('fast_path', $contract->tags, true),
+            ]);
+        }
+
         $available = (new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId, $this->board);
         if ($available->allows(WorkflowHumanDecisionProjection::ACKNOWLEDGE_REVIEW)) {
             return $this->reviewAcknowledgement($taskId, $nextAction);
@@ -166,6 +179,7 @@ final readonly class WorkflowHumanDecisionProjector
             : ($this->headCommitReader)();
 
         $policy = new ContractApprovalPolicy($this->rootPath);
+        $configChange = $previous === null ? null : $policy->configChange($previous);
 
         return new WorkflowContractApprovalPresentation(
             $contract,
@@ -173,7 +187,8 @@ final readonly class WorkflowHumanDecisionProjector
             $nextAction,
             $headCommit,
             $contract->status === TaskContract::CANDIDATE ? ContractApprovalPolicy::fields($policy->evaluate($contract)) : [],
-            $previous !== null && $policy->unapprovedConfigChange($previous) !== null,
+            $configChange !== null,
+            $configChange['view'] ?? null,
         );
     }
 

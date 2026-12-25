@@ -17,6 +17,7 @@ final readonly class WorkflowContractApprovalPresentation
      *        ContractApprovalPolicy::fields() of this candidate: empty under the plain human policy
      * @param bool $projectConfigChanged whether the project config changed after the previous revision was approved, so
      *        that approving this one also accepts that change
+     * @param string|null $projectConfigView the command that prints that change
      */
     public function __construct(
         public TaskContract $contract,
@@ -25,17 +26,20 @@ final readonly class WorkflowContractApprovalPresentation
         public ?string $headCommit = null,
         public array $delegatedApproval = [],
         public bool $projectConfigChanged = false,
+        public ?string $projectConfigView = null,
     ) {
     }
 
     /**
      * What the card says about who may approve; both the subject and the card carry it.
      *
-     * @return array{delegated_approval?: string, delegated_approval_reason?: string, project_config_changed?: true}
+     * @return array{delegated_approval?: string, delegated_approval_reason?: string, project_config_changed?: true, project_config_view?: string}
      */
     public function approvalPolicyFields(): array
     {
-        return $this->delegatedApproval + ($this->projectConfigChanged ? ['project_config_changed' => true] : []);
+        return $this->delegatedApproval
+            + ($this->projectConfigChanged ? ['project_config_changed' => true] : [])
+            + ($this->projectConfigView === null ? [] : ['project_config_view' => $this->projectConfigView]);
     }
 
     /** @return array<string, mixed> */
