@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "f1cf585bd205cb63168d4db5cf61f187",
+    "content-hash": "63644c0efa5a51381fd33c4c5c114551",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1271,16 +1271,16 @@
         },
         {
             "name": "voku/agent-recall-compiler",
-            "version": "0.31.4",
+            "version": "0.31.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-recall-compiler.git",
-                "reference": "6e890235909578b785b0737ee87e3af4796208cb"
+                "reference": "57a5e58132a81800dc8e928d27f89987b3486be9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-recall-compiler/zipball/6e890235909578b785b0737ee87e3af4796208cb",
-                "reference": "6e890235909578b785b0737ee87e3af4796208cb",
+                "url": "https://api.github.com/repos/voku/agent-recall-compiler/zipball/57a5e58132a81800dc8e928d27f89987b3486be9",
+                "reference": "57a5e58132a81800dc8e928d27f89987b3486be9",
                 "shasum": ""
             },
             "require": {
@@ -1291,6 +1291,9 @@
                 "phpstan/phpstan": "^2.1",
                 "phpunit/phpunit": "^11.5 || ^12.0",
                 "voku/agent-learning": "^0.27.0"
+            },
+            "suggest": {
+                "voku/agent-learning": "Adds LearningNotes as task precedents and writes one history record per compilation (^0.27)"
             },
             "bin": [
                 "bin/agent-recall-compiler"
@@ -1337,8 +1340,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-23T18:07:44+00:00",
-            "published-time": "2026-12-23T18:55:51+00:00"
+            "time": "2026-12-25T04:52:47+00:00",
+            "published-time": "2026-12-25T05:07:02+00:00"
         },
         {
             "name": "voku/agent-session",
