@@ -119,6 +119,26 @@ final class ReviewObservationCaptureTest extends TestCase
         self::assertStringContainsString(',"validation_references":[],"observations":[],"findings":[]}', $review->prompt);
     }
 
+    public function testARemarkNextToABlockingFindingIsRecordedTyped(): void
+    {
+        $this->start();
+        $this->advanceToReview();
+        self::assertStringContainsString(
+            'For CHANGES_REQUIRED leave observations empty and record each non-blocking finding typed, with INFO or WARN, next to the blocking ones',
+            (new ExecutionGateway($this->root))->prepareStage('ABC-123', 'review')->prompt,
+        );
+
+        ob_start();
+        $exit = (new WorkflowPipelineCommand($this->root))->run([
+            'submit', 'ABC-123', '--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'One blocking finding.', '--context-id', 'ctx:review', '--observation', 'Budget 0 admits one target.', '--format=json',
+        ]);
+        $answer = (string) ob_get_clean();
+
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('with --outcome changes_required, record a non-blocking finding as --finding with severity INFO or WARN.', $answer);
+        self::assertSame('review', (new ExecutionGateway($this->root))->projection('ABC-123')->currentStageId);
+    }
+
     public function testNonReviewPromptMarkerOffersNoObservations(): void
     {
         $this->start();

@@ -492,9 +492,19 @@ observations for the Learning gate, also on `changes_required`: the rework
 resolves the FAIL findings, and a re-review of the same stage gets the earlier
 result back as data (see "What a review prompt carries" below). After
 `changes_required` the repair stage, and a re-review of a disputed finding, get
-the findings with the summary, within a byte budget: the first finding that does
-not fit is shortened and marked `truncated`, the rest are counted as omitted. Plain `observations` strings stay accepted
-unchanged, and state written before typed findings existed reads as having none.
+the findings with the summary, the `FAIL` ones first, within a byte budget: the
+first finding that does not fit is shortened and marked `truncated`, the rest are
+counted as omitted. The repair stage also gets the observations and the INFO and
+WARN findings of every review that passed the same candidate. The prompt asks
+it to decide on each of these remarks: fix what this diff causes and a small
+change inside the approved scope removes, and give a short reason for every
+other one in its summary. A repair that only disputes the blocking findings
+leaves the candidate unchanged, so it fixes no remark; if the finding is upheld,
+the next repair gets the remarks of the reviews that passed once more, and an INFO
+or WARN finding of the rejecting review only when its re-review records it again.
+Plain `observations` strings stay
+accepted with `pass` only; next to a blocking finding a remark is an INFO or WARN
+finding. State written before typed findings existed reads as having none.
 
 ### The review round
 
@@ -524,9 +534,9 @@ round.
   least one is `changes_required`. Build is never current while a round stage is
   open, so a host cannot start the rework on half of the findings.
 - **What the rework receives.** Every `changes_required` submission of the
-  round, each as its own `<review-finding-json>` block with its stage id; after a
-  round with one such submission the prompt is the same as for a single review.
-  The rule against an unchanged rework applies when any `changes_required` of
+  round, each as its own `<review-finding-json>` block with its stage id, and the
+  remarks of each review that passed the same candidate, each as its own
+  `<review-remarks-json>` block. The rule against an unchanged rework applies when any `changes_required` of
   the round rejected the candidate, also when the round's last result was a
   pass.
 - **Independence.** A round stage's result is refused when its context id is the
@@ -682,7 +692,7 @@ A stage outside the catalog gets no lens line.
 `code-review-type-safety` lenses. Their focus line only activates the
 perspective; the skill carries the guidance. Each may be required, and each
 submits `changes_required` only for a Contract defect, recording style or
-preference points as observations.
+preference points as non-blocking.
 
 `simulated-user` runs only when `review.reviewers` names it; installing its
 `simulated-user-testing` skill (a default voku/agent-skills export) does not

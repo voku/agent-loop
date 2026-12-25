@@ -1062,8 +1062,10 @@ reviews that still take a result as `open_review_stages`, and
 `pipeline stage <task-id> --stage <id>` and `pipeline submit <task-id> --stage <id>`
 address one of them. The Run moves on only when every review of the round has
 its result: to `verify` when all passed, otherwise to one rework at build, whose
-prompt carries every `changes_required` submission of the round. A round with
-findings counts once toward the review budget. A Run whose plan was prepared
+prompt carries every `changes_required` submission of the round and the remarks
+(observations, INFO and WARN findings) of a review that passed. The rework is
+asked to fix a remark that this change causes and a small change in the approved
+scope removes, and to name a reason for each one it leaves. A round with findings counts once toward the review budget. A Run whose plan was prepared
 before the round existed reviews one after the other as before. The
 [execution boundary](../execution-runner-boundary.md#the-review-round) has the
 rules.

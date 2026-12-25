@@ -1147,7 +1147,7 @@ final readonly class WorkflowPipelineCommand
             throw new InvalidArgumentException('--observation is only accepted on review stages; stage ' . $bundle->stageId . ' is not one.');
         }
         if ($outcome !== StageOutcome::PASS) {
-            throw new InvalidArgumentException('--observation records non-blocking findings of a passing review; use --outcome pass, or changes_required for a blocking finding.');
+            throw new InvalidArgumentException('--observation records non-blocking findings of a passing review; with --outcome changes_required, record a non-blocking finding as --finding with severity INFO or WARN.');
         }
     }
 
