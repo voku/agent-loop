@@ -24,7 +24,7 @@ final readonly class HostDecisionVisual
     public function project(string $taskId, array $decision, bool $requested): array
     {
         $store = new DecisionExplanationStore($this->rootPath);
-        $saved = $this->currentDocument($store, $taskId, $decision);
+        $saved = $store->findCurrent($taskId, $decision);
         $approval = ($decision['type'] ?? null) === 'contract_approval';
         $result = ['human_decision' => $decision, 'decision_visual' => ['status' => 'unavailable']];
         if ($saved !== null && $approval) {
@@ -86,21 +86,6 @@ final readonly class HostDecisionVisual
         }
 
         return $result;
-    }
-
-    /** @param array<string, mixed> $decision */
-    private function currentDocument(DecisionExplanationStore $store, string $taskId, array $decision): ?DecisionExplanation
-    {
-        try {
-            $saved = $store->find($taskId);
-            if ($saved !== null && DecisionBinding::resolve($saved->decision, $decision)->isCurrent()) {
-                return $saved;
-            }
-        } catch (Throwable) {
-            // A damaged saved document cannot supply the basis of a new presentation.
-        }
-
-        return null;
     }
 
     /**

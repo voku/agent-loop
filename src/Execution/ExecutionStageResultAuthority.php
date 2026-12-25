@@ -282,7 +282,7 @@ final readonly class ExecutionStageResultAuthority
                 throw new StageResultRejected('EVIDENCE_MISMATCH: only review stages may record observations.');
             }
             if ($result->outcome !== StageOutcome::PASS) {
-                throw new StageResultRejected('EVIDENCE_MISMATCH: observations record non-blocking findings of a passing review; a blocking finding is changes_required.');
+                throw new StageResultRejected('EVIDENCE_MISMATCH: observations record non-blocking findings of a passing review; a blocking finding is changes_required, and a non-blocking one next to it is an INFO or WARN entry of findings.');
             }
         }
         if ($result->findings === []) {

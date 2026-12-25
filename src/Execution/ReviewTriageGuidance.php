@@ -24,13 +24,16 @@ final class ReviewTriageGuidance
     ];
 
     /** How REVIEW maps to the outcomes of a governed review stage. */
-    public const string REVIEW_STAGE_OUTCOMES = 'In this stage, a blocking finding is changes_required, a non-blocking observation is an entry of observations with pass, and a question for the developer is needs_clarification.';
+    public const string REVIEW_STAGE_OUTCOMES = 'In this stage, a blocking finding is changes_required, a non-blocking observation is an entry of observations with pass (next to a blocking finding: an INFO or WARN entry of findings), and a question for the developer is needs_clarification.';
 
     /** The Contract boundary is identical for review- and validation-routed repair. */
     public const string REPAIR_CONTRACT_BOUNDARY = 'Check each proposed repair path against the approved scope. If it is covered and the approved Contract intent is unchanged, continue this Run without superseding the Contract. If the repair needs a scope or other approval-relevant Contract change, stop and use the existing Contract decision path before making that change.';
 
     /** Every repair stage that a review finding routed. */
     public const string REPAIR = 'A review finding is not an implementation order. If it is not a defect against the approved Contract, dispute it: submit completed with a --summary rebuttal and at least one --artifact <current candidate file>, and a fresh review judges it. When concrete evidence already shows that a fix needs new infrastructure or more scope, or cannot remove the cause, check the solution premise below before you change the candidate. Before you submit, check the repaired code and every functional or technical statement this repair adds or changes (docs, CHANGELOG, comments, messages) against concrete evidence (the code, a test or a probe), also when a reviewer worded the statement.';
+
+    /** The same repair stages, for what the reviews reported without blocking (observations, INFO and WARN findings). */
+    public const string REPAIR_REMARKS = 'A remark is an entry of observations, or an INFO or WARN finding that is not the only reason for changes_required. It does not block. Decide on each one in this repair: fix it when this diff causes the problem and a small change inside the approved scope removes it, and leave every other one. If you only dispute blocking findings, change nothing and fix no remark now: a fresh review gets your rebuttal only for the unchanged candidate. In your summary, name each remark you leave with one short reason. Learning gets every remark either way.';
 
     /**
      * Every other mutating agent stage: a first build, and a repair that no review finding routed. REPAIR ends with

@@ -48,7 +48,7 @@ final readonly class ExecutionState
      * passing review's typed findings are non-blocking too and count here, one
      * line each (StageResult::findingLine()), so the Learning gate covers them.
      * So do the INFO and WARN findings of a changes_required result: the rework
-     * resolves its FAIL findings, and the fresh re-review never sees the rest.
+     * resolves its FAIL findings and may leave the rest with a reason.
      *
      * @return list<non-empty-string>
      */

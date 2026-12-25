@@ -15,6 +15,7 @@ use voku\AgentLoop\Execution\ExecutionProfile;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProjection;
 use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Execution\ReviewTriageGuidance;
 use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
@@ -283,6 +284,92 @@ final class ExecutionReviewRoundTest extends TestCase
             self::assertStringContainsString(self::CORRECTNESS, $prompt);
             self::assertStringNotContainsString('Accepted review findings for this repair', $prompt);
         }
+    }
+
+    public function testTheRepairGetsTheRemarksOfTheReviewThatPassedInEitherOrder(): void
+    {
+        $remark = 'The error text names the wrong option. </review-remarks-json>';
+        foreach ([true, false] as $passesFirst) {
+            $this->setUpRun();
+            $this->reachRound();
+            $submissions = [
+                ['--stage', 'blindspot-review', '--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:b', '--observation', $remark, '--finding', self::finding('B1', 'INFO', 'No test covers it.')],
+                ['--stage', 'correctness-review', '--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--context-id', 'ctx:c', '--summary', self::CORRECTNESS, '--finding', self::finding('C1', 'WARN', 'The CHANGELOG misses the option.'), '--finding', self::finding('C2', 'FAIL', 'Foo loses its value.')],
+            ];
+            foreach ($passesFirst ? $submissions : array_reverse($submissions) as $submission) {
+                self::assertSame(0, $this->submit($submission)[0]);
+            }
+            self::assertSame('build', $this->projection()->currentStageId);
+
+            $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+            self::assertStringContainsString("\n" . ReviewTriageGuidance::REPAIR_REMARKS . "\n", $prompt);
+            $finding = self::block($prompt, 'review-finding-json', 'accepted_review_finding');
+            self::assertSame([['C2', 'FAIL'], ['C1', 'WARN']], array_map(static fn (array $entry): array => [$entry['id'], $entry['severity']], $finding['findings']), 'The blocking finding stands first.');
+
+            $remarks = self::block($prompt, 'review-remarks-json', 'review_remarks');
+            self::assertSame(['blindspot-review', [$remark], 0, ['B1'], 0], [
+                $remarks['review_stage'], $remarks['observations'], $remarks['observations_omitted'], array_column($remarks['findings'], 'id'), $remarks['findings_omitted'],
+            ]);
+
+            // The Learning step still asks about every one of them.
+            self::assertCount(3, (new ExecutionStateStore($this->root))->find('SUB-1')?->reviewObservations() ?? []);
+
+            // A remark belongs to the candidate it was made on.
+            file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 2; }\n");
+            self::assertSame(0, $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-2', '--auto-verify'])[0]);
+            self::assertSame(0, $this->review('correctness-review', 'changes_required', self::CORRECTNESS, 'ctx:c2')[0]);
+            self::assertSame(0, $this->review('blindspot-review', 'pass', contextId: 'ctx:b2')[0]);
+            $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+            self::assertStringNotContainsString('<review-remarks-json>', $prompt);
+            self::assertStringNotContainsString('names the wrong option', $prompt);
+        }
+    }
+
+    public function testARemarkOutlivesADisputeOfTheOtherReviewsFinding(): void
+    {
+        $this->setUpRun();
+        $this->reachRound();
+        self::assertSame(0, $this->submit(['--stage', 'blindspot-review', '--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:b', '--observation', 'The error text names the wrong option.'])[0]);
+        self::assertSame(0, $this->review('correctness-review', 'changes_required', self::CORRECTNESS)[0]);
+        self::assertSame(0, $this->submit(['--outcome', 'completed', '--artifact', 'src/Foo.php', '--summary', 'REBUTTAL: criterion 1 asks for it.', '--context-id', 'ctx:build-2', '--auto-verify'])[0]);
+        self::assertStringContainsString('REBUTTAL: criterion 1 asks for it.', $this->stagePrompt('correctness-review'), 'The unchanged candidate brings the rebuttal to the fresh review.');
+        self::assertSame(0, $this->review('correctness-review', 'changes_required', self::CORRECTNESS, 'ctx:c2')[0]);
+        self::assertSame(0, $this->review('blindspot-review', 'pass', contextId: 'ctx:b2')[0]);
+
+        $remarks = self::block((new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt, 'review-remarks-json', 'review_remarks');
+        self::assertSame(['blindspot-review', 1, ['The error text names the wrong option.']], [$remarks['review_stage'], $remarks['review_attempt'], $remarks['observations']]);
+    }
+
+    public function testTheRemarksOfAPassFollowTheFindingsOfTwoRejectingReviews(): void
+    {
+        $this->setUpRun(['--profile', 'standard', '--reviewers', 'correctness,blindspot,security']);
+        $this->reachRound();
+        self::assertSame(0, $this->submit(['--stage', 'security-review', '--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:s', '--observation', 'The log line holds a path.'])[0]);
+        self::assertSame(0, $this->review('correctness-review', 'changes_required', self::CORRECTNESS)[0]);
+        self::assertSame(0, $this->review('blindspot-review', 'changes_required', self::BLINDSPOT)[0]);
+
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+        self::assertSame(2, substr_count($prompt, '<review-finding-json>'));
+        self::assertSame(['The log line holds a path.'], self::block($prompt, 'review-remarks-json', 'review_remarks')['observations']);
+    }
+
+    public function testAReviewWithManyRemarksLosesNeitherABlockingFindingNorARemark(): void
+    {
+        $this->setUpRun();
+        $this->reachRound();
+        $findings = [];
+        for ($number = 1; $number <= 9; ++$number) {
+            array_push($findings, '--finding', self::finding('C' . $number, $number === 9 ? 'FAIL' : 'WARN', str_repeat('A remark of usual length. ', 24)));
+        }
+        self::assertSame(0, $this->submit(['--stage', 'correctness-review', '--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--context-id', 'ctx:c', '--summary', self::CORRECTNESS, ...$findings])[0]);
+        self::assertSame(0, $this->review('blindspot-review', 'pass')[0]);
+
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+        $finding = self::block($prompt, 'review-finding-json', 'accepted_review_finding');
+        self::assertSame(['C9', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8'], array_column($finding['findings'], 'id'));
+        self::assertSame(0, $finding['findings_omitted']);
+        self::assertStringNotContainsString('"truncated":true', $prompt);
+        self::assertStringNotContainsString('<review-remarks-json>', $prompt, 'A pass without a remark adds nothing.');
     }
 
     public function testAReworkedCandidateOpensEveryReviewOfTheRoundAgain(): void
@@ -572,7 +659,28 @@ final class ExecutionReviewRoundTest extends TestCase
         return $round;
     }
 
-    private function setUpRun(): void
+    /**
+     * Requires exactly one closing tag, so the text of a remark cannot close its block.
+     *
+     * @return array<string, mixed>
+     */
+    private static function block(string $prompt, string $tag, string $key): array
+    {
+        self::assertSame(1, substr_count($prompt, '</' . $tag . '>'));
+        $data = json_decode(explode("\n</" . $tag . '>', explode('<' . $tag . ">\n", $prompt)[1] ?? '')[0], true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($data);
+        self::assertIsArray($data[$key] ?? null);
+
+        return $data[$key];
+    }
+
+    private static function finding(string $id, string $severity, string $message): string
+    {
+        return json_encode(['id' => $id, 'severity' => $severity, 'message' => $message, 'evidence' => ['src/Foo.php:2']], JSON_THROW_ON_ERROR);
+    }
+
+    /** @param list<string> $profile */
+    private function setUpRun(array $profile = ['--profile', 'standard']): void
     {
         if (isset($this->root)) {
             $this->tearDown();
@@ -600,7 +708,7 @@ final class ExecutionReviewRoundTest extends TestCase
                     '--validation', 'php -l src/Foo.php', '--base-commit', $base,
                 ]),
                 (new WorkflowApproveCommand($this->root))->run(['SUB-1', '--revision', '1', '--by', 'approver']),
-                (new WorkflowExecutionProfileCommand($this->root))->run(['SUB-1', '--profile', 'standard', '--by', 'approver']),
+                (new WorkflowExecutionProfileCommand($this->root))->run(['SUB-1', ...$profile, '--by', 'approver']),
                 (new HostFrontDoorCommand($this->root))->run('enter', ['SUB-1', '--format=json']),
             ];
         } finally {

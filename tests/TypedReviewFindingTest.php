@@ -309,7 +309,7 @@ final class TypedReviewFindingTest extends TestCase
         file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 1; }\n");
         $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-1', '--auto-verify']);
         $this->submit(['--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:correctness-1']);
-        // Quotes expand six times under the prompt's escape flags: this finding alone exceeds the 4096-byte budget.
+        // Quotes expand six times under the prompt's escape flags: this finding alone exceeds the budget.
         $oversized = json_encode(['id' => 'B1', 'severity' => 'FAIL', 'message' => 'x must be 2 ' . str_repeat('"', 1500), 'evidence' => array_fill(0, 16, 'src/Foo.php:2 ' . str_repeat('"', 400))], JSON_THROW_ON_ERROR);
         $this->submit(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--context-id', 'ctx:blindspot-1', '--summary', 'Blind spot: x must be 2.',
             '--finding', $oversized, '--finding', '{"id":"B2","severity":"WARN","message":"Name the constant.","evidence":[]}']);
