@@ -2,10 +2,15 @@
 
 ### Fixed
 
-- When a changed `.agent-loop/init.json` stops a task, the decision asks whether to undo the change or to keep it. It names every place that changed, a commit and the working tree each on its own, with the command that shows the change there. When Git cannot compare, it says why and, if a commit has the file, shows what it holds. The approval of the revision that keeps the change shows the same. When a review report was already stored, 0.24.2 asked for the acknowledgement of that report instead, and that answer did not let the task go on. Without a report it offered only to perform the reported action.
+- When a changed `.agent-loop/init.json` stops a task, the decision asks whether to undo the change or to keep it. It names every place that changed, a commit and the working tree each on its own, with the command that shows the change there. When Git cannot compare, it says why. For a link it names the target; otherwise, if a commit has the file, it names the command that prints that version. The approval of the revision that keeps the change shows the same. When a review report was already stored, 0.24.2 asked for the acknowledgement of that report instead, and that answer did not let the task go on. Without a report it offered only to perform the reported action.
 - While that question is open, `finish` records no review acknowledgement or Learning decision and shows the question instead, and a host offers no form for them.
-- The card page of `agent-loop workflow explain --card` says that approving a revision also accepts a changed `.agent-loop/init.json`. Only the text output said it before.
-- JSON: `human_decision.subject` of this decision has `project_config_changed`, `project_config_change` (`in_working_tree`, `in_commit`, `checkout`, `new_worktree`, `edited_before`, `views` with `place`, `shows`, `command` and `link`) and `fast_path`; the subject of the approval has the first two. New choice id: `undo_config_change`.
+- `workflow status` reports `blocked` with exit code 2 for that question also while the generated Recall files are missing. It reported `incomplete` with exit code 0, although `enter` and `finish` already stopped.
+- The card page of `agent-loop workflow explain --card` says that approving a revision also accepts a changed `.agent-loop/init.json`. Before, only the text output and `human_decision.brief` said it.
+- JSON: `human_decision.subject` of this decision has `project_config_changed`, `project_config_change` (`in_working_tree`, `in_commit`, `checkout`, `new_worktree`, `edited_before`, `views` with `place`, `shows`, `command` and `link`) and `fast_path`; the subject of the approval, which already had `project_config_changed`, now has `project_config_change` too. New choice id: `undo_config_change`.
+
+### Changed
+
+- Lock `voku/agent-map` 0.26.20 → 0.26.21; the constraint is unchanged. `agent-loop map tests` suggests `--filter` only for methods that PHPUnit runs as tests; it also suggested data providers and helpers, with which PHPUnit ran no test. On a map without call data (built without PHPStan), it says `Tested: Unknown` with the reason instead of `No tests found`. When `map query` finds nothing on a map of single paths, it names these paths. In the JSON of `map file`, `map query` and `map context`, `native_return_type` holds only the declared type; a type from PHPDoc is in `phpdoc_return_type`, parameters likewise. This concerns maps built without PHPStan, and plain functions in every map. A stored map keeps the old values until you run `agent-loop map build` once.
 
 ## [0.24.2] - 2026-12-25
 
