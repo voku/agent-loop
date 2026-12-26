@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 env:
-  LOOP_RELEASE: '0.24.2'
+  LOOP_RELEASE: '0.24.3'
 
 jobs:
   published-consumer-delegated-approval:
@@ -92,6 +92,21 @@ jobs:
           cp .agent-loop/contracts/ONBOARD-2/contract.json "$evidence/delegated-contract.json"
           "$loop" workflow history ONBOARD-2 --format json | tee "$evidence/delegated-history.json"
           jq -e '.revisions[0].outcome == "delegated" and .revisions[0].approval_policy == "delegated"' "$evidence/delegated-history.json"
+
+          # A changed project config under a delegated approval stops the task. The question is about that change.
+          "$loop" enter ONBOARD-2 --format=json > "$evidence/before-config-change.json"
+          jq -e '.mutation_ready == true' "$evidence/before-config-change.json"
+          policy human
+          code=0
+          "$loop" finish ONBOARD-2 --details --format=json > "$evidence/config-change.json" || code=$?
+          test "$code" -eq 2
+          jq -e '.next_action_kind == "decision_required" and .human_decision.subject.project_config_changed == true and ([.human_decision.card.choices[].id] == ["undo_config_change", "supersede", "stop"])' "$evidence/config-change.json"
+          show="$(jq -er '.human_decision.subject.project_config_change.views | if length == 1 then .[0].command else error("expected exactly one changed place") end' "$evidence/config-change.json")"
+          bash -c "$show" | tee "$evidence/config-change.diff"
+          grep -Eq '^\+.*"approval": "human"' "$evidence/config-change.diff"
+          policy delegated
+          "$loop" enter ONBOARD-2 --format=json > "$evidence/config-change-undone.json"
+          jq -e '.mutation_ready == true' "$evidence/config-change-undone.json"
 
           # A new revision after a recorded decision requires human authority.
           plan ONBOARD-2 'Update Cart differently' --supersede | tee "$evidence/superseded-plan.json"
