@@ -9,6 +9,7 @@ use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\Presentation\Mermaid\MermaidDiagram;
+use voku\AgentLoop\Presentation\Mermaid\MermaidRendererBundle;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\Explanation\DecisionExplanation;
@@ -438,8 +439,9 @@ final readonly class WorkflowDecisionBrief
             };
         }
         $this->labelled($section, $this->t('Evidence, diagrams and tables: '), 'agent-loop enter ' . $taskId . ' --visual', true);
-        // The page names a diagram outside the subset it can draw, but shows no picture of it.
-        $this->drawing($section, array_filter($explanation->diagrams, static fn (MermaidDiagram $diagram): bool => $diagram->isValid()) !== []);
+        // The page shows no picture of a diagram outside the subset it can draw, and none at all without its renderer.
+        $valid = array_filter($explanation->diagrams, static fn (MermaidDiagram $diagram): bool => $diagram->isValid());
+        $this->drawing($section, $valid !== [] && MermaidRendererBundle::verified() !== null);
     }
 
     /**
@@ -451,11 +453,12 @@ final readonly class WorkflowDecisionBrief
      */
     private function table(array &$section, ExplanationBlock $block, Closure $agent): void
     {
-        $table = ExplanationTable::of($block);
         // Cells can hold only characters that look blank.
-        if (implode('', array_map(self::clean(...), array_merge(...$table->rows))) === '') {
+        $rows = array_values(array_filter($block->rows(), static fn (array $row): bool => implode('', array_map(self::clean(...), $row)) !== ''));
+        if ($rows === []) {
             return;
         }
+        $table = new ExplanationTable($block->strings('columns'), $rows);
         if (!$table->fitsCard()) {
             $agent($block->optional('title'), 'Table', [sprintf($this->t('a table too large for this text (columns: %d, rows: %d); the page below shows it'), count($table->columns), count($table->rows))]);
 
