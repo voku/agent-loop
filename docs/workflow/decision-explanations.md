@@ -18,14 +18,47 @@ Text decisions show the decision brief and each choice's command; `--details` ad
 
 The snapshot uses the current goal, scope, planned checks, evidence status and unknowns. It needs no model, server, Node or agent-ui. The page and content-addressed explanation stay under the local workflow state. It preserves any saved agent explanation. Check the current decision before acting on an old page. File links are local to the machine that created them. Review sensitive task data before sharing. The doctor checks the effective presentation settings and offline assets without generating a file.
 
+## Before and after
+
+When it is known what will change, a small table says it faster than text:
+
+| Situation | Before | After |
+| --- | --- | --- |
+| Answer given while another question is open | dropped without a word | "Not recorded" with the reason |
+| The same answer again | accepted | accepted |
+| A draft given after the Run closed | dropped without a word | dropped without a word (stays open) |
+
+The Contract approval shows it as a table in Markdown. In a terminal the cells stand below each other, and cells that say the same are named once:
+
+```text
+According to the agent: What changes (3):
+  Answer given while another question is open
+    Before: dropped without a word
+    After: "Not recorded" with the reason
+  The same answer again
+    Before = After: accepted
+```
+
+Name behavior, not files, in at most about five rows. Include what stays the same, what stays open and what gets weaker: a table with only improvements argues for a yes. When the question is which way to go, put the ways side by side instead. agent-loop does not check the content.
+
+## Ask for a diagram
+
+A diagram helps when a flow, a dependency or an owner changes. Ask your agent in chat, at any decision and under every setting:
+
+> Draw this change as a diagram, before and after.
+
+You can name what you want to see, such as "the calls between these classes" or "the states of an order". The agent adds a [diagram](#diagram-subset) to its explanation and gives you the page that shows it. On a phone or in a remote session the page's local path does not open: ask the agent to send you the file, or to describe the arrows as text. Asking for a diagram approves nothing.
+
+To open the page yourself, run `agent-loop enter <task-id> --visual`. It shows the diagrams that the agent saved; without one it shows the card only.
+
 ## When to write one
 
 The project setting `interaction.human_explanations` in `.agent-loop/init.json` decides:
 
 | value | what the agent does |
 | --- | --- |
-| `ask` (default) | Write one with a before/after diagram for a Contract approval. For any other decision, offer one and write it only when the developer wants one. |
-| `always` | Write one for each pending human decision; a Contract approval's includes the before/after diagram. |
+| `ask` (default) | Write one with a before/after table for a Contract approval. For any other decision, offer one and write it only when the developer wants one. |
+| `always` | Write one for each pending human decision; a Contract approval's includes the before/after table. |
 | `never` | Do not write one unless the developer asks. |
 
 `--template` prints the current value under `_policy`.
@@ -53,10 +86,10 @@ With this setting, the ordinary `enter TASK-1 --format=json` and `finish TASK-1 
 At a Contract approval, unless the project chose `never`, the view also names what the agent still has to write, until a current explanation is saved:
 
 ```json
-"agent_explanation": {"status": "missing", "diagram": "before_after", "command": ["agent-loop", "workflow", "explain", "TASK-1", "--template"]}
+"agent_explanation": {"status": "missing", "table": "before_after", "diagram": "before_after", "command": ["agent-loop", "workflow", "explain", "TASK-1", "--template"]}
 ```
 
-It comes with `not_generated` as well as with `ready`. Asking writes no file and changes no choice command. The brief of the approval (`human_decision.brief.human`), which a terminal prints and an agent explains the decision from, says that the explanation is missing, and once it is saved opens with its title, summary, text, facts, assumptions, unknowns and alternatives, marked as the agent's own ([humans.md](humans.md#what-a-person-reads-before-a-contract-approval)). The explanation answers what happens today, why that needs a change, what is built, why this way and what stays open. It does not say what an approval covers: agent-loop states that from the Contract. The template for a Contract approval already holds a diagram block with two groups, before and after. The agent draws in it the code or behavior today and after the Contract, saves the explanation with `--from <file> --save`, runs `enter` again, and explains the decision from that brief, with the link to its page. Once a current explanation is saved, `agent_explanation` is gone and the choice commands carry its digest. The diagram is the agent's reading of the change, not a recorded fact; it approves nothing.
+It comes with `not_generated` as well as with `ready`. Asking writes no file and changes no choice command. The brief of the approval (`human_decision.brief.human`), which a terminal prints and an agent explains the decision from, says that the explanation is missing, and once it is saved opens with its title, summary, text, facts, assumptions, unknowns, alternatives and small tables, marked as the agent's own ([humans.md](humans.md#what-a-person-reads-before-a-contract-approval)). The explanation answers what happens today, why that needs a change, what is built, why this way and what stays open. It does not say what an approval covers: agent-loop states that from the Contract. The template for a Contract approval already holds a [before/after table](#before-and-after) and a diagram block with two groups, before and after. The agent fills in the table, draws the diagram when a flow or a structure changes or you ask for one and deletes it otherwise, saves the explanation with `--from <file> --save`, runs `enter` again, and explains the decision from that brief, with the link to its page. Once a current explanation is saved, `agent_explanation` is gone and the choice commands carry its digest. Table and diagram are the agent's reading of the change, not a recorded fact; they approve nothing.
 
 No decision means no visual handoff. A page may contain commands and private project details. Keep it local, and explain the decision without a link when the developer cannot open the file. Refresh the installed skills for each host (`--agent=codex` or `--agent=claude`) before starting a new session.
 
@@ -144,7 +177,7 @@ if ($surface !== null) {
 | `unknowns` | `items[]`: `statement`, `blocking` | Mark an unknown `blocking` when it must be answered before deciding. |
 | `diagram` | `title`, `mermaid`, optional `caption`, `evidence[]` | See the subset below. |
 | `alternatives` | `items[]` (2 to 8): `id`, `label`, `summary`, optional `consequences[]`, `evidence[]` | At most one block. `id` is lower-case, such as `copy-per-project`. |
-| `table` | `title`, `columns[]` (1 to 8), `rows[][]` (up to 50) | One cell per column. |
+| `table` | `title`, `columns[]` (1 to 8), `rows[][]` (up to 50) | One cell per column. A Contract approval shows a table of up to 3 columns and 8 rows itself; a larger one stays on the page. |
 | `preference` | `alternative`, `reason`, `evidence[]` (at least one) | At most one. It must name a declared alternative id. |
 
 Evidence is a short reference a developer can check: `path/to/File.php:42`, `#1440`, a commit, a command.

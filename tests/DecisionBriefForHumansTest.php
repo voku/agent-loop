@@ -98,7 +98,18 @@ final class DecisionBriefForHumansTest extends TestCase
             > - Method: One line in Foo. (No new file; Foo grows)
             > - Class: A new file.
             >
+            > **According to the agent: What changes:**
+            >
+            > | Situation | Before | After |
+            > | --- | --- | --- |
+            > | The page title | empty | the text of `bar` |
+            > | Pages without a title | &#96;a&#124;b&#96; | &#96;a&#124;b&#96; |
+            >
+            > **According to the agent: Sizes:** a table with 9 rows, too large for this text; the page below shows it
+            >
             > **Evidence, diagrams and tables:** `agent-loop enter DEMO-1 --visual`
+            >
+            > **As a diagram:** Tell your agent: "Draw this change as a diagram." It can show, for example, the flow before and after. Asking for it approves nothing.
 
             The Contract follows. You approve only the Contract: the text above explains it and changes nothing in it.
 
@@ -570,6 +581,27 @@ final class DecisionBriefForHumansTest extends TestCase
         self::assertStringContainsString("\nHier nicht gezeigt (8): Testdateien, die sich ändern dürfen (1) · ", $human);
     }
 
+    public function testATableReadsAsRowsWhereThereIsNoRoomForColumns(): void
+    {
+        $this->commit(self::CONFIG);
+        $this->cli(self::PLAN);
+        $this->explain();
+        $decision = $this->enter()['human_decision'];
+
+        self::assertStringContainsString(<<<'TEXT'
+            According to the agent: What changes (2):
+              The page title
+                Before: empty
+                After: the text of `bar`
+              Pages without a title
+                Before = After: `a|b`
+            According to the agent: Sizes: a table with 9 rows, too large for this text; the page below
+              shows it
+            TEXT, implode("\n", $decision['brief']['human']['lines']));
+        $terminal = implode("\n", (new WorkflowDecisionTerminalRenderer(40, 200, false))->rows($decision) ?? []);
+        self::assertMatchesRegularExpression('/^( *)• The page title\n\1  Before: empty\n\1  After: the text of `bar`\n\1• Pages without a title\n\1  Before = After: `a\|b`$/m', $terminal);
+    }
+
     /**
      * Saves an explanation of the pending decision, with one block of every kind, as an agent does.
      *
@@ -598,7 +630,8 @@ final class DecisionBriefForHumansTest extends TestCase
                     ['id' => 'method', 'label' => 'Method', 'summary' => 'One line in Foo.', 'consequences' => ['No new file.', 'Foo grows'], 'evidence' => []],
                     ['id' => 'class', 'label' => 'Class', 'summary' => 'A new file.', 'consequences' => [], 'evidence' => []],
                 ]],
-                ['kind' => 'table', 'title' => 'Sizes', 'columns' => ['Way', 'Files'], 'rows' => [['method', '1']]],
+                ['kind' => 'table', 'title' => 'What changes', 'columns' => ['Situation', 'Before', 'After'], 'rows' => [['The page title', 'empty', 'the text of `bar`'], ['Pages without a title', '`a|b`', '`a|b`']]],
+                ['kind' => 'table', 'title' => 'Sizes', 'columns' => ['Way', 'Files'], 'rows' => array_fill(0, 9, ['method', '1'])],
                 ['kind' => 'preference', 'alternative' => 'method', 'reason' => 'It is smaller.', 'evidence' => $evidence],
             ],
         ] + $template;

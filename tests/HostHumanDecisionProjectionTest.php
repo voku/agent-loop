@@ -241,6 +241,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame('not_generated', $before['decision_visual']['status']);
         self::assertSame([
             'status' => 'missing',
+            'table' => 'before_after',
             'diagram' => 'before_after',
             'command' => ['agent-loop', 'workflow', 'explain', 'VIEW-4', '--template'],
         ], $before['decision_visual']['agent_explanation']);
@@ -248,6 +249,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertArrayNotHasKey('explanation_digest', $before['human_decision'], 'Asking for the diagram changes no choice.');
 
         $template = $this->json($this->runBinary(['workflow', 'explain', 'VIEW-4', '--template'])['stdout']);
+        self::assertSame(['kind' => 'table', 'title' => 'What changes', 'columns' => ['Situation', 'Before', 'After'], 'rows' => [['', '', ''], ['', '', '']]], $template['blocks'][0]);
         $diagrams = array_values(array_filter($template['blocks'], static fn (array $block): bool => $block['kind'] === 'diagram'));
         self::assertCount(1, $diagrams);
         self::assertSame('Before and after this change', $diagrams[0]['title']);

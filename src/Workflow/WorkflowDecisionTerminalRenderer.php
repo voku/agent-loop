@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Workflow;
 
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Presentation\MessageCatalog;
+use voku\AgentLoop\Workflow\Explanation\ExplanationTable;
 
 /**
  * A pending decision as a person reads it at a terminal: the entries of the brief (brief.blocks) laid out for the
@@ -190,7 +191,7 @@ final readonly class WorkflowDecisionTerminalRenderer
      * it holds kept on one row (WorkflowTextRows::bound()). A stage's own message is model-written: as in the plain
      * rows, no span of it is kept whole.
      *
-     * @param array{kind: string, label: string|null, values: list<string>, literal: bool} $entry
+     * @param array{kind: string, label: string|null, values: list<string>, literal: bool, table?: non-empty-list<non-empty-list<string>>} $entry
      * @param list<string> $named the commands the brief's warnings name
      * @return list<string>
      */
@@ -215,7 +216,13 @@ final readonly class WorkflowDecisionTerminalRenderer
             $values = [explode(': ', $proof, 2)[1] ?? $proof];
         }
         $rows = [];
-        foreach ($values as $value) {
+        // A table: each row is its first cell, with the other cells below it.
+        foreach ($entry['table'] ?? [] as $cells) {
+            foreach ($cells as $index => $cell) {
+                array_push($rows, ...WorkflowTextRows::wrap(($index === 0 ? '• ' : '  ') . $cell, true, null, null, $this->available($column), '  '));
+            }
+        }
+        foreach (isset($entry['table']) ? [] : $values as $value) {
             if ($entry['literal']) {
                 $rows[] = $this->style($value, self::CYAN);
 
@@ -379,7 +386,7 @@ final readonly class WorkflowDecisionTerminalRenderer
      * terminal escape sequence, whoever built the brief.
      *
      * @param array<array-key, mixed> $blocks
-     * @return list<non-empty-list<array{kind: string, label: string|null, values: non-empty-list<string>, literal: bool}>>
+     * @return list<non-empty-list<array{kind: string, label: string|null, values: non-empty-list<string>, literal: bool, table?: non-empty-list<non-empty-list<string>>}>>
      */
     private static function sections(array $blocks): array
     {
@@ -391,7 +398,7 @@ final readonly class WorkflowDecisionTerminalRenderer
                 if (!is_array($entry) || $values === []) {
                     continue;
                 }
-                $section[] = [
+                $section[] = ExplanationTable::projected($entry) + [
                     'kind' => is_string($entry['kind'] ?? null) ? $entry['kind'] : 'field',
                     'label' => is_string($entry['label'] ?? null) ? InitConfigLoader::oneLine($entry['label']) : null,
                     'values' => $values,

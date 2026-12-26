@@ -191,14 +191,12 @@ final class DecisionExplanationTextRenderer
     /** @return list<string> */
     private function table(ExplanationBlock $block, int $width): array
     {
-        $columns = $block->strings('columns');
         $lines = [];
-        foreach ($block->rows() as $row) {
-            $cells = [];
-            foreach ($columns as $index => $column) {
-                $cells[] = TerminalText::line($column) . ': ' . TerminalText::line($row[$index] ?? '');
+        foreach (ExplanationTable::of($block)->stacked() as $row) {
+            array_push($lines, ...$this->item(TerminalText::line(array_shift($row)), $width));
+            foreach ($row as $cell) {
+                array_push($lines, ...TerminalText::wrap(TerminalText::line($cell), $width, self::HANG, self::HANG . '  '));
             }
-            array_push($lines, ...$this->item(implode(' | ', $cells), $width));
         }
 
         return $lines;
