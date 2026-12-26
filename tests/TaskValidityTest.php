@@ -1150,6 +1150,65 @@ final class TaskValidityTest extends TestCase
         self::assertCount($asked, $provider->queries(), 'a Run ready to close is not checked remotely');
     }
 
+    /** @return iterable<string, array{string, int, string}> what stops the task, the exit code and why nothing is recorded */
+    public static function statesInWhichFinishRecordsNoAnswer(): iterable
+    {
+        $first = 'Another step comes first. Give the answer again after it if it still applies.';
+        yield 'the card was dropped' => ['dropped', 2, $first];
+        yield 'the next revision is not approved' => ['superseded', 2, $first];
+        yield 'the Run is retired' => ['retired', 0, 'The Run is already retired.'];
+        yield 'the Run is closed' => ['closed', 0, 'The Run is already closed.'];
+    }
+
+    /** An answer that `finish` cannot record is named and refused; it was dropped without a word and reported as accepted. */
+    #[DataProvider('statesInWhichFinishRecordsNoAnswer')]
+    public function testFinishSaysWhichAnswerItDidNotRecord(string $state, int $expectedExit, string $reason): void
+    {
+        $finding = $this->reviewedRunWithFinding();
+        $review = $this->reviewSha256();
+        match ($state) {
+            'dropped' => $this->board(['archive', self::TASK, '--disposition=dropped']),
+            'superseded' => $this->supersedeWithoutApproval(),
+            'retired' => $this->board(['archive', self::TASK, '--disposition=completed', '--by=lars']),
+            default => self::assertTrue($this->frontDoor('finish', ['--learning', 'no_durable_learning', '--by', 'lars'])[1]['complete']),
+        };
+        self::assertSame('accepted', $this->frontDoor('finish')[1]['mutation_status'], 'without an answer nothing is refused');
+        $before = $this->stateSnapshot();
+
+        foreach ([
+            'your review acknowledgement, your Learning decision' => ['--reviewed-report-sha256', $review, '--learning', 'follow_up_required', '--follow-up-ref', 'GH-1', '--by', 'someone'],
+            'your Learning decision' => ['--learning', 'no_durable_learning', '--learning-reason', 'Another reason.', '--by', 'lars'],
+            // In the other states finish --finding was refused already, with the message of the owner.
+            ...(in_array($state, ['dropped', 'retired'], true) ? ['your Learning decision ' => ['--finding', $finding, '--by', 'lars']] : []),
+        ] as $answers => $arguments) {
+            [$exit, $finish] = $this->frontDoor('finish', $arguments);
+            $message = 'Not recorded: ' . trim($answers) . '. ' . $reason;
+            self::assertSame(
+                [$expectedExit, 'refused', ['code' => 'finish.answer_not_recorded', 'owner' => 'agent-loop', 'message' => $message]],
+                [$exit, $finish['mutation_status'], $finish['error'] ?? null],
+            );
+            self::assertStringContainsString($message . "\n", $this->textFrontDoor('finish', ...$arguments)[1]);
+        }
+        self::assertSame($before, $this->stateSnapshot());
+    }
+
+    /** The same answer again is recorded already, so `finish` refuses nothing, also when another question came up since. */
+    public function testFinishDoesNotRefuseAnAnswerThatIsRecordedAlready(): void
+    {
+        $this->reviewedRunWithFinding();
+        $answer = ['--reviewed-report-sha256', $this->reviewSha256(), '--by', 'lars'];
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+        self::assertSame('accepted', $this->frontDoor('finish', $answer)[1]['mutation_status']);
+        $this->board(['restore', self::TASK]);
+
+        $answer = [...$answer, '--learning', 'no_durable_learning'];
+        foreach (['closes the Run', 'again'] as $call) {
+            [$exit, $finish] = $this->frontDoor('finish', $answer);
+            self::assertSame([0, true, 'accepted'], [$exit, $finish['complete'], $finish['mutation_status']], $call . json_encode($finish, JSON_THROW_ON_ERROR));
+            self::assertArrayNotHasKey('error', $finish);
+        }
+    }
+
     /** @return iterable<string, array{bool, string, int, string}> */
     public static function refusedFindingFinishes(): iterable
     {

@@ -116,7 +116,12 @@ The structured lifecycle result exposes the facts needed for routing:
   A closeout or preparation failure while a human decision is pending exits 2,
   including a refused `finish --finding`; a usage or argument error and an
   unreadable Session still exit 1, because no decision can be read before the
-  Session is repaired. A retired task
+  Session is repaired. When `finish` gets a review acknowledgement or a
+  Learning decision that it cannot record, because another decision comes first
+  or the Run is over, it says so: the text names it as `Not recorded`, and the
+  JSON has `mutation_status: refused` and `error.code:
+  finish.answer_not_recorded`. The exit code stays the one of the state. An
+  answer that is recorded already is not refused. A retired task
   stays `retired` with next action `none`, and `finish` on it validates,
   drafts, records and closes nothing. Route on `next_action_kind`, not on the
   exit code;

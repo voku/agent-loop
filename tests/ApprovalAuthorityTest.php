@@ -275,10 +275,13 @@ final class ApprovalAuthorityTest extends TestCase
         $report = (new WorkflowReviewReportReader($this->root))->read('T-1')['sha256'];
         self::assertIsString($report);
         foreach ([
-            ['--reviewed-report-sha256', $report, '--learning', 'no_durable_learning', '--by', 'lars'],
-            ['--finding', 'finding.1', '--by', 'lars'],
-        ] as $answer) {
-            $refused = $this->finish('--details', ...$answer)[1];
+            'your review acknowledgement, your Learning decision' => ['--reviewed-report-sha256', $report, '--learning', 'no_durable_learning', '--by', 'lars'],
+            'your Learning decision' => ['--finding', 'finding.1', '--by', 'lars'],
+        ] as $answers => $answer) {
+            [$exit, $refused] = $this->finish('--details', ...$answer);
+            $message = 'Not recorded: ' . $answers . '. Another step comes first. Give the answer again after it if it still applies.';
+            self::assertSame([2, 'refused', $message], [$exit, $refused['mutation_status'], $refused['error']['message'] ?? null]);
+            self::assertStringContainsString($message, (string) preg_replace('/\s+/', ' ', $this->frontDoor('finish', self::TASK, ...$answer)[1]));
             self::assertSame($decision['card']['question'], $refused['human_decision']['card']['question']);
             self::assertSame($decision['card']['choices'], $refused['human_decision']['card']['choices']);
         }
