@@ -95,7 +95,10 @@ final readonly class HostFinishFindingIdAdapter
 
                 return $preparation['exit'];
             }
-            if (!in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)) {
+            if (
+                !in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)
+                || !$command->acceptsFinishOptions(array_slice($this->withoutLearningInput($args), 1))
+            ) {
                 echo $preparation['stdout'];
 
                 return $preparation['exit'];

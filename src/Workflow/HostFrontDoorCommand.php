@@ -2483,6 +2483,23 @@ final readonly class HostFrontDoorCommand
         $this->validateTokens($tokens, ['format', 'max-lines', 'max-bytes', 'request', 'target'], ['json', 'visual', 'details']);
     }
 
+    /**
+     * Whether `finish` takes these options; it refuses the others before it does anything.
+     *
+     * @param list<string> $tokens
+     */
+    public function acceptsFinishOptions(array $tokens): bool
+    {
+        try {
+            $this->validateFinishTokens($tokens);
+            $this->finishOptions($tokens);
+        } catch (InvalidArgumentException) {
+            return false;
+        }
+
+        return true;
+    }
+
     /** @param list<string> $tokens */
     private function validateFinishTokens(array $tokens): void
     {

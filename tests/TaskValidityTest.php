@@ -1235,6 +1235,14 @@ final class TaskValidityTest extends TestCase
         self::assertSame('The current review report is already acknowledged by lars.', $finish['error']['message']);
         self::assertSame($before, $this->stateSnapshot());
 
+        // A recorder names who wrote down an acknowledgement, so it is refused without one.
+        // A mistyped option is refused as well.
+        foreach (['--recorded-by', '--reviewed-report-sha'] as $option) {
+            [$exit, $finish] = $this->frontDoor('finish', ['--finding', $finding, '--by', 'lars', $option, 'claude']);
+            self::assertSame([1, 'refused'], [$exit, $finish['mutation_status']], json_encode($finish, JSON_THROW_ON_ERROR));
+            self::assertSame($before, $this->stateSnapshot());
+        }
+
         self::assertTrue($this->frontDoor('finish', [...$review, '--finding', $finding, '--by', 'lars'])[1]['complete']);
         $wrong = ['--reviewed-report-sha256', 'sha256:' . str_repeat('a', 64), '--finding', $finding, '--by', 'lars'];
         [$exit, $finish] = $this->frontDoor('finish', $wrong);
