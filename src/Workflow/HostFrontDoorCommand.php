@@ -13,12 +13,15 @@ use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
+use voku\AgentLearning\Finding;
+use voku\AgentLearning\FindingRepository;
 use voku\AgentLoop\AgentLoopVerifier;
 use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
+use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\GitWorkTree;
@@ -2088,17 +2091,7 @@ final readonly class HostFrontDoorCommand
         ) {
             return false;
         }
-        $findingIds = array_values(array_unique(array_map('trim', $findingIds)));
-        sort($findingIds, SORT_STRING);
-        $reason = $reason === null || trim($reason) === '' ? null : trim($reason);
-        if (
-            !$createsFindings
-            && $recorded->decision->value === $decision
-            && $recorded->decidedBy === trim($decidedBy)
-            && $recorded->reason === $reason
-            && $recorded->findingIds === $findingIds
-            && $recorded->followUpRef === ($followUpRef === null ? null : trim($followUpRef))
-        ) {
+        if (!$createsFindings && self::sameLearning($recorded, $decision, $decidedBy, $reason, $followUpRef, $findingIds)) {
             return true;
         }
 
@@ -2115,31 +2108,94 @@ final readonly class HostFrontDoorCommand
     private function answersNotRecorded(string $taskId, array $given, bool $acknowledged, bool $learned): array
     {
         $answers = [];
-        $by = trim(OptionTokens::value($given, 'by') ?? '');
-        $reviewSha256 = OptionTokens::value($given, 'reviewed-report-sha256');
-        if (!$acknowledged && $reviewSha256 !== null) {
-            $recorded = (new ReviewAcknowledgementStore($this->rootPath))->find($taskId);
-            if ($recorded === null || $recorded->reportSha256 !== $reviewSha256 || $recorded->acknowledgedBy !== $by) {
-                $answers[] = 'your review acknowledgement';
-            }
+        if (!$acknowledged && !$this->acknowledgementIsRecorded($taskId, $given)) {
+            $answers[] = 'your review acknowledgement';
         }
-
-        $findingIds = OptionTokens::values($given, 'finding');
-        $createsFindings = $this->findingInputs($given) !== [];
-        $followUpRef = OptionTokens::value($given, 'follow-up-ref');
-        $learning = WorkflowLearningRecorder::resolveDecision(OptionTokens::value($given, 'learning'), $findingIds !== [] || $createsFindings, $followUpRef);
-        if (!$learned && $learning !== null) {
-            try {
-                $recorded = $this->rerunsRecordedLearning($taskId, $learning, $by, OptionTokens::value($given, 'learning-reason'), $createsFindings, $followUpRef, $findingIds);
-            } catch (RuntimeException) {
-                $recorded = false;
-            }
-            if (!$recorded) {
-                $answers[] = 'your Learning decision';
-            }
+        if (!$learned && !$this->learningIsRecorded($taskId, $given)) {
+            $answers[] = 'your Learning decision';
         }
 
         return $answers;
+    }
+
+    /**
+     * Whether the review acknowledgement in these options is recorded; true when they have none.
+     *
+     * @param list<string> $given
+     */
+    public function acknowledgementIsRecorded(string $taskId, array $given): bool
+    {
+        $reviewSha256 = OptionTokens::value($given, 'reviewed-report-sha256');
+        if ($reviewSha256 === null) {
+            return true;
+        }
+        try {
+            $recorded = (new ReviewAcknowledgementStore($this->rootPath))->find($taskId);
+            $recordedBy = WorkflowActorAttribution::recorder(OptionTokens::value($given, 'recorded-by'));
+        } catch (RuntimeException) {
+            return false;
+        }
+
+        return $recorded !== null
+            && $recorded->reportSha256 === $reviewSha256
+            && $recorded->acknowledgedBy === trim(OptionTokens::value($given, 'by') ?? '')
+            && $recorded->recordedBy === $recordedBy;
+    }
+
+    /**
+     * Whether the Learning decision in these options is recorded for the Run; true when they have none. Inline Finding
+     * input is recorded when the Findings of the decision say the same.
+     *
+     * @param list<string> $given
+     */
+    private function learningIsRecorded(string $taskId, array $given): bool
+    {
+        $findingIds = OptionTokens::values($given, 'finding');
+        $inputs = $this->findingInputs($given);
+        $followUpRef = OptionTokens::value($given, 'follow-up-ref');
+        $learning = WorkflowLearningRecorder::resolveDecision(OptionTokens::value($given, 'learning'), $findingIds !== [] || $inputs !== [], $followUpRef);
+        if ($learning === null) {
+            return true;
+        }
+        try {
+            $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+            if ($run === null) {
+                return false;
+            }
+            $learningRoot = WorkflowLearningRoot::forRun($this->rootPath, $run);
+            $recorded = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
+            if ($recorded === null) {
+                return false;
+            }
+            if ($inputs !== []) {
+                $findings = array_intersect_key((new FindingRepository())->loadValidated($learningRoot), array_flip($recorded->findingIds));
+                $stored = array_map(static fn (Finding $finding): array => [$finding->observation, $finding->hypothesis, $finding->validatedConclusion, $finding->confidence, $finding->sensitivity], array_values($findings));
+                $asked = array_map(static fn (FinishFindingInput $input): array => array_map(trim(...), [$input->observation, $input->hypothesis, $input->validatedConclusion, $input->confidence, $input->sensitivity]), $inputs);
+                sort($stored);
+                sort($asked);
+                if ($stored !== $asked) {
+                    return false;
+                }
+                $findingIds = $recorded->findingIds;
+            }
+        } catch (RuntimeException) {
+            return false;
+        }
+
+        return self::sameLearning($recorded, $learning, OptionTokens::value($given, 'by') ?? '', OptionTokens::value($given, 'learning-reason'), $followUpRef, $findingIds);
+    }
+
+    /** @param list<string> $findingIds */
+    private static function sameLearning(RunLearningDecision $recorded, string $decision, string $decidedBy, ?string $reason, ?string $followUpRef, array $findingIds): bool
+    {
+        $findingIds = array_values(array_unique(array_map('trim', $findingIds)));
+        sort($findingIds, SORT_STRING);
+
+        return $recorded->decision->value === $decision
+            && $recorded->decidedBy === trim($decidedBy)
+            && $recorded->reason === ($reason === null || trim($reason) === '' ? null : trim($reason))
+            && $recorded->findingIds === $findingIds
+            && $recorded->followUpRef === ($followUpRef === null ? null : trim($followUpRef));
     }
 
     /** @param non-empty-list<string> $answers from {@see answersNotRecorded()} */

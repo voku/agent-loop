@@ -95,7 +95,11 @@ final readonly class HostFinishFindingIdAdapter
 
                 return $preparation['exit'];
             }
-            if (!in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)) {
+            if (
+                !in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)
+                // The preparing finish refused the acknowledgement of this call; its answer says why.
+                || !$command->acknowledgementIsRecorded($taskId->value, $tokens)
+            ) {
                 echo $preparation['stdout'];
 
                 return $preparation['exit'];

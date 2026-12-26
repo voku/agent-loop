@@ -121,7 +121,10 @@ The structured lifecycle result exposes the facts needed for routing:
   or the Run is over, it says so: the text names it as `Not recorded`, and the
   JSON has `mutation_status: refused` and `error.code:
   finish.answer_not_recorded`. The exit code stays the one of the state. An
-  answer that is recorded already is not refused. A retired task
+  answer that is recorded already is not refused. `finish --finding` that
+  contradicts the decision of a closed Run, or comes before a new revision is
+  approved, fails with `finish.closeout_failed` instead; both have
+  `mutation_status: refused`. A retired task
   stays `retired` with next action `none`, and `finish` on it validates,
   drafts, records and closes nothing. Route on `next_action_kind`, not on the
   exit code;
