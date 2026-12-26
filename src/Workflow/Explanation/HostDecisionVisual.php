@@ -35,10 +35,11 @@ final readonly class HostDecisionVisual
         try {
             $config = (new InitConfigLoader($this->rootPath))->load((new ProjectLayout($this->rootPath))->configPath());
             $policy = HumanExplanationPolicy::from($config['interaction']['human_explanations']);
-            // Until the agent saved one, a Contract approval asks it for an explanation with a before/after diagram,
+            // Until the agent saved one, a Contract approval asks it for an explanation with a before/after table,
             // unless the project turned explanations off. Asking writes nothing and changes no choice.
             $missing = $approval && $saved === null && $policy !== HumanExplanationPolicy::NEVER ? ['agent_explanation' => [
                 'status' => 'missing',
+                'table' => 'before_after',
                 'diagram' => 'before_after',
                 'command' => ['agent-loop', 'workflow', 'explain', $taskId, '--template'],
             ]] : [];

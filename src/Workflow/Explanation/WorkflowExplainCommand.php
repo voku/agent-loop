@@ -97,8 +97,15 @@ final readonly class WorkflowExplainCommand
         $language = $card?->optional('language') ?? 'en';
         $approval = $view->pendingView()?->text('type') === 'contract_approval';
         $diagram = ['kind' => 'diagram', 'title' => '', 'mermaid' => "flowchart LR\n  a[Before] --> b[After]", 'evidence' => []];
+        $table = [];
         if ($approval) {
             $catalog = MessageCatalog::forLanguage($language);
+            $table = [[
+                'kind' => 'table',
+                'title' => $catalog->text('What changes'),
+                'columns' => [$catalog->text('Situation'), $catalog->text('Before'), $catalog->text('After')],
+                'rows' => [['', '', ''], ['', '', '']],
+            ]];
             $diagram = [
                 'kind' => 'diagram',
                 'title' => $catalog->text('Before and after this change'),
@@ -117,10 +124,11 @@ final readonly class WorkflowExplainCommand
                 . ($approval ? ' Write in the language named in `language`, for a developer who has not followed your work: what happens today and to whom, why that needs a change, what you build or change, part by part, and why this way and not another. Name every gap that stays open. '
                     . 'Leave out test files, commands and agent-loop terms. The limits and what an approval covers follow from the Contract: do not restate them. Describe consequences without arguing for a yes; a no to this plan is not a no to the goal. '
                     . 'Keep title and summary to about ten lines of plain text; Markdown is not rendered. '
-                    . 'Keep the before/after diagram: draw the code or behavior today and after this Contract, with short labels and a label on every arrow.' : ''),
+                    . 'Keep the table when it is known what will change: one row per situation, the behavior today and after this Contract in short cells, at most about five rows. Include what stays the same (write the same text in both cells), what stays open and what gets weaker. When the question is which way to go, compare the ways instead. The approval itself shows a table of at most 3 columns and 8 rows: with more than two ways, give each way a row. '
+                    . 'Keep the before/after diagram when a flow or a structure changes or the developer asks for a picture: draw the code or behavior today and after this Contract, with short labels and a label on every arrow. Delete it otherwise.' : ''),
             '_policy' => [
                 'human_explanations' => $policy['interaction']['human_explanations'],
-                'meaning' => 'ask: write one with a before/after diagram for a Contract approval, offer one for other decisions and write it only when the developer wants one; always: write one for each decision; never: do not write one unless asked.',
+                'meaning' => 'ask: write one with a before/after table for a Contract approval, offer one for other decisions and write it only when the developer wants one; always: write one for each decision; never: do not write one unless asked.',
             ],
             '_pending' => $pending === null ? null : [
                 'type' => $view->pendingView()?->text('type'),
@@ -137,6 +145,7 @@ final readonly class WorkflowExplainCommand
                 'subject_digest' => DecisionBinding::subjectDigest($pending),
             ],
             'blocks' => [
+                ...$table,
                 ['kind' => 'facts', 'items' => [['statement' => '', 'basis' => 'code', 'evidence' => ['path/to/file.php:42']]]],
                 ['kind' => 'unknowns', 'items' => [['statement' => '', 'blocking' => false]]],
                 $diagram,

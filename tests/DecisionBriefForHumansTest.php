@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use voku\AgentLoop\Workflow\Explanation\ExplanationTable;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\WorkflowCli;
 use voku\AgentLoop\Workflow\WorkflowDecisionTerminalRenderer;
@@ -98,7 +99,18 @@ final class DecisionBriefForHumansTest extends TestCase
             > - Method: One line in Foo. (No new file; Foo grows)
             > - Class: A new file.
             >
+            > **According to the agent: What changes:**
+            >
+            > | Situation | Before | After |
+            > | --- | --- | --- |
+            > | The page title | empty | the text of `bar` |
+            > | Pages without a title | &#96;a&#124;b&#96; | &#96;a&#124;b&#96; |
+            >
+            > **According to the agent: Sizes:** a table too large for this text (columns: 2, rows: 9); the page below shows it
+            >
             > **Evidence, diagrams and tables:** `agent-loop enter DEMO-1 --visual`
+            >
+            > **As a diagram:** The page above already shows one. Your agent can change it, send it to you or describe it as text.
 
             The Contract follows. You approve only the Contract: the text above explains it and changes nothing in it.
 
@@ -570,6 +582,60 @@ final class DecisionBriefForHumansTest extends TestCase
         self::assertStringContainsString("\nHier nicht gezeigt (8): Testdateien, die sich ändern dürfen (1) · ", $human);
     }
 
+    public function testATableReadsAsRowsWhereThereIsNoRoomForColumns(): void
+    {
+        $this->commit(self::CONFIG);
+        $this->cli(self::PLAN);
+        $this->explain();
+        $decision = $this->enter()['human_decision'];
+
+        self::assertStringContainsString(<<<'TEXT'
+            According to the agent: What changes (2):
+              The page title
+                Before: empty
+                After: the text of `bar`
+              Pages without a title
+                Before = After: `a|b`
+            TEXT, implode("\n", $decision['brief']['human']['lines']));
+        $terminal = implode("\n", (new WorkflowDecisionTerminalRenderer(40, 200, false))->rows($decision) ?? []);
+        self::assertMatchesRegularExpression('/^( *)• The page title\n\1  Before: empty\n\1  After: the text of `bar`\n\1• Pages without a title\n\1  Before = After: `a\|b`$/m', $terminal);
+    }
+
+    public function testATableThatOnlyLooksFilledHidesNoOtherText(): void
+    {
+        $this->commit(self::CONFIG);
+        $this->cli(self::PLAN);
+        $this->explain(['blocks' => [
+            ['kind' => 'unknowns', 'items' => [['statement' => 'Will old invoices be deleted?', 'blocking' => true]]],
+            ['kind' => 'table', 'title' => 'What changes', 'columns' => ["\u{3164}"], 'rows' => [["\u{3164}"]]],
+        ]]);
+        $human = $this->enter()['human_decision']['brief']['human'];
+
+        self::assertStringContainsString('**According to the agent: Unknowns:** To be answered first: Will old invoices be deleted?', $human['markdown']);
+        self::assertStringContainsString('Will old invoices be deleted?', implode("\n", $human['lines']));
+        self::assertStringNotContainsString('What changes', $human['markdown']);
+        self::assertStringContainsString('Tell your agent: "Draw this change as a diagram."', $human['markdown']);
+    }
+
+    public function testADiagramThatThePageCannotDrawIsNotCalledShown(): void
+    {
+        $this->commit(self::CONFIG);
+        $this->cli(self::PLAN);
+        $this->explain(['blocks' => [['kind' => 'diagram', 'title' => 'Classes', 'mermaid' => "classDiagram\n  A <|-- B", 'evidence' => []]]]);
+        $markdown = $this->enter()['human_decision']['brief']['human']['markdown'];
+
+        self::assertStringContainsString('Tell your agent: "Draw this change as a diagram."', $markdown);
+        self::assertStringNotContainsString('The page above already shows one.', $markdown);
+    }
+
+    public function testATableOfTwoColumnsNamesBoth(): void
+    {
+        self::assertSame(
+            [['Before: any file', 'After: only images']],
+            (new ExplanationTable(['Before', 'After'], [['any file', 'only images']]))->stacked(),
+        );
+    }
+
     /**
      * Saves an explanation of the pending decision, with one block of every kind, as an agent does.
      *
@@ -598,7 +664,8 @@ final class DecisionBriefForHumansTest extends TestCase
                     ['id' => 'method', 'label' => 'Method', 'summary' => 'One line in Foo.', 'consequences' => ['No new file.', 'Foo grows'], 'evidence' => []],
                     ['id' => 'class', 'label' => 'Class', 'summary' => 'A new file.', 'consequences' => [], 'evidence' => []],
                 ]],
-                ['kind' => 'table', 'title' => 'Sizes', 'columns' => ['Way', 'Files'], 'rows' => [['method', '1']]],
+                ['kind' => 'table', 'title' => 'What changes', 'columns' => ['Situation', 'Before', 'After'], 'rows' => [['The page title', 'empty', 'the text of `bar`'], ['Pages without a title', '`a|b`', '`a|b`']]],
+                ['kind' => 'table', 'title' => 'Sizes', 'columns' => ['Way', 'Files'], 'rows' => array_fill(0, 9, ['method', '1'])],
                 ['kind' => 'preference', 'alternative' => 'method', 'reason' => 'It is smaller.', 'evidence' => $evidence],
             ],
         ] + $template;

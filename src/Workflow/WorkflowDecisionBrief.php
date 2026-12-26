@@ -8,10 +8,12 @@ use Closure;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
+use voku\AgentLoop\Presentation\Mermaid\MermaidDiagram;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\Explanation\DecisionExplanation;
 use voku\AgentLoop\Workflow\Explanation\ExplanationBlock;
+use voku\AgentLoop\Workflow\Explanation\ExplanationTable;
 
 /**
  * The short form of a decision card. A terminal prints it as it is. An agent gets it as context, together with
@@ -45,7 +47,7 @@ final readonly class WorkflowDecisionBrief
     private const string TEST_RUN = '~^(?:php )?(?:\S*/)?(?:phpunit|paratest|pest)(?: --(?:no-(?:progress|coverage|output)|testdox|compact|parallel|functional|random-order|ci|coverage|coverage-text|stop-on-(?:failure|error)|(?:fail|do-not-fail)-on-[a-z-]+|display-[a-z-]+|colors(?:=[a-z]+)?|(?:processes|order-by|min)(?:[ =][\w.,-]+)?))*$|^composer (?:run |run-script )?(?:tests?|ci)$~D';
 
     /** What a person who got the brief would answer: the agent explains the decision before it asks. */
-    private const string REWRITE = 'What? Explain this decision once more to the person who makes it, in your own words and with the developer-communication skill. The brief is your context, not your message. Start with what it is about, what happens today and why it needs an answer. Then say only what matters for the answer: what changes, what a yes allows, and every limit, warning, risk and open question that could change the answer. Leave out tests, experiments, checks, file lists and identifiers unless the answer depends on them. Add only facts you checked, and do not argue for a yes. Say in one sentence that these are your words and that the answer applies to the full card. End with the exact question, what each choice does, also a no, and the command of the full card. Where the skill says otherwise, this text wins.';
+    private const string REWRITE = 'What? Explain this decision once more to the person who makes it, in your own words and with the developer-communication skill. The brief is your context, not your message. Start with what it is about, what happens today and why it needs an answer. Then say only what matters for the answer: what changes, what a yes allows, and every limit, warning, risk and open question that could change the answer. When it is known what will change, show it as a small Markdown table with at most about five rows: the situation, how it is today, how it will be. Include what stays the same, what stays open and what gets weaker. When the question is which way to go, compare the ways instead. Leave out tests, experiments, checks, file lists and identifiers unless the answer depends on them. Add only facts you checked, and do not argue for a yes. Say in one sentence that these are your words and that the answer applies to the full card. Offer in one sentence to draw the change as a diagram, unless one is linked already. End with the exact question, what each choice does, also a no, and the command of the full card. Where the skill says otherwise, this text wins.';
 
     private function __construct(private MessageCatalog $catalog)
     {
@@ -216,10 +218,10 @@ final readonly class WorkflowDecisionBrief
      * `lines`, `markdown` and `blocks` are all rendered from the same entries, so they state the same facts in the
      * same order.
      *
-     * @param list<list<array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>}>> $sections
+     * @param list<list<array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>, table?: list<non-empty-list<string>>, markdown?: string}>> $sections
      * @param bool $quoted the second section is the agent's text: its Markdown is one quote, so no line of it can
      *        pass for a line of agent-loop's
-     * @return array{lines: list<string>, markdown: string, blocks: list<list<array{kind: string, label: string|null, values: list<string>, literal: bool}>>}
+     * @return array{lines: list<string>, markdown: string, blocks: list<list<array{kind: string, label: string|null, values: list<string>, literal: bool, table?: list<non-empty-list<string>>}>>}
      */
     private function rendered(array $sections, bool $quoted = false): array
     {
@@ -234,8 +236,8 @@ final readonly class WorkflowDecisionBrief
             $texts = [];
             foreach ($section as $entry) {
                 array_push($lines, ...$entry['rows']);
-                $texts[] = $this->markdown($entry);
-                unset($entry['rows']);
+                $texts[] = $entry['markdown'] ?? $this->markdown($entry);
+                unset($entry['rows'], $entry['markdown']);
                 $block[] = $entry;
             }
             $text = implode("\n\n", $texts);
@@ -298,6 +300,7 @@ final readonly class WorkflowDecisionBrief
             $goal = [...$contract, ...$goal];
         } elseif ($explanationMissing) {
             $this->entry($about, $this->t('About this change'), [sprintf($this->t('not written for the current state yet. The agent owes you this before you answer: `%s`'), 'agent-loop workflow explain ' . $taskId . ' --template')]);
+            $this->drawing($about);
         }
         if ($about === []) {
             $sections[0] = [...$sections[0], ...$goal];
@@ -407,9 +410,9 @@ final readonly class WorkflowDecisionBrief
 
     /**
      * What the change is about, from the agent's saved explanation: its title and summary, then its text, facts,
-     * assumptions, unknowns and alternatives. agent-loop checked none of it, so every label says whose text it is.
-     * Evidence, diagrams and tables stay on the explanation page, and the agent gives its preference as its own line
-     * below the brief.
+     * assumptions, unknowns, alternatives and small tables. agent-loop checked none of it, so every label says whose
+     * text it is. Evidence, diagrams and larger tables stay on the explanation page, and the agent gives its
+     * preference as its own line below the brief.
      *
      * @param list<array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>}> $section
      */
@@ -418,7 +421,7 @@ final readonly class WorkflowDecisionBrief
         $this->entry($section, $this->t('About this change (written by the agent, not checked by agent-loop)'), [$explanation->title], prose: true);
         $agent = function (?string $title, string $kind, array $entries) use (&$section): void {
             // Only a text goes by its title alone: an assumption or an unknown must not read like a fact.
-            $name = $title === null ? $this->t($kind) : ($kind === 'Details' ? '' : $this->t($kind) . ': ') . mb_strimwidth(self::clean($title), 0, 60, '…', 'UTF-8');
+            $name = $title === null ? $this->t($kind) : (in_array($kind, ['Details', 'Table'], true) ? '' : $this->t($kind) . ': ') . mb_strimwidth(self::clean($title), 0, 60, '…', 'UTF-8');
             $this->entry($section, sprintf($this->t('According to the agent: %s'), $name), $entries, prose: true);
         };
         $agent(null, 'Summary', self::paragraphs($explanation->summary ?? ''));
@@ -430,10 +433,71 @@ final readonly class WorkflowDecisionBrief
                 'assumptions' => $agent($block->optional('title'), 'Assumptions', $statements($block)),
                 'unknowns' => $agent($block->optional('title'), 'Unknowns', $this->unknowns($block)),
                 'alternatives' => $agent($block->optional('title'), 'Alternatives', array_map(self::alternative(...), $block->items())),
+                'table' => $this->table($section, $block, $agent),
                 default => null,
             };
         }
         $this->labelled($section, $this->t('Evidence, diagrams and tables: '), 'agent-loop enter ' . $taskId . ' --visual', true);
+        // The page names a diagram outside the subset it can draw, but shows no picture of it.
+        $this->drawing($section, array_filter($explanation->diagrams, static fn (MermaidDiagram $diagram): bool => $diagram->isValid()) !== []);
+    }
+
+    /**
+     * A small table, such as today's behavior beside the planned one: columns in Markdown, and rows of text where a
+     * terminal is too narrow for columns.
+     *
+     * @param list<array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>, table?: list<non-empty-list<string>>}> $section
+     * @param Closure(string|null, string, list<string>): void $agent
+     */
+    private function table(array &$section, ExplanationBlock $block, Closure $agent): void
+    {
+        $table = ExplanationTable::of($block);
+        // Cells can hold only characters that look blank.
+        if (implode('', array_map(self::clean(...), array_merge(...$table->rows))) === '') {
+            return;
+        }
+        if (!$table->fitsCard()) {
+            $agent($block->optional('title'), 'Table', [sprintf($this->t('a table too large for this text (columns: %d, rows: %d); the page below shows it'), count($table->columns), count($table->rows))]);
+
+            return;
+        }
+        $stacked = array_map(static fn (array $row): array => array_map(self::clean(...), $row), $table->stacked());
+        $agent($block->optional('title'), 'Table', array_map(static fn (array $row): string => implode(' · ', $row), $stacked));
+        $entry = array_pop($section);
+        if ($entry === null) {
+            return;
+        }
+        $entry['rows'] = [sprintf('%s (%d):', $entry['label'] ?? '', count($stacked))];
+        foreach ($stacked as $row) {
+            foreach ($row as $index => $cell) {
+                array_push($entry['rows'], ...WorkflowTextRows::wrap(($index === 0 ? '  ' : '    ') . $cell, true));
+            }
+        }
+        $line = static fn (array $cells): string => '| ' . implode(' | ', $cells) . ' |';
+        $entry['table'] = $stacked;
+        $entry['markdown'] = '**' . self::escape($entry['label'] ?? '') . ":**\n\n" . implode("\n", [
+            $line(array_map(self::column(...), $table->columns)),
+            $line(array_fill(0, count($table->columns), '---')),
+            ...array_map(static fn (array $row): string => $line(array_map(self::column(...), $row)), $table->rows),
+        ]);
+        $section[] = $entry;
+    }
+
+    /** One cell of a table as GFM text. A `quoted` span that holds a pipe would end the cell. */
+    private static function column(string $text): string
+    {
+        $text = self::clean($text);
+
+        return str_contains($text, '|') ? self::cell($text) : self::escape($text);
+    }
+
+    /** @param list<array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>}> $section */
+    private function drawing(array &$section, bool $drawn = false): void
+    {
+        $this->entry($section, $this->t('As a diagram'), [$drawn
+            ? $this->t('The page above already shows one. Your agent can change it, send it to you or describe it as text.')
+            : $this->t('Tell your agent: "Draw this change as a diagram." It can show, for example, the flow before and after. Asking for it approves nothing.'),
+        ]);
     }
 
     /**

@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Added
+
+- A Contract approval shows a small before/after table from the agent's explanation: the situation, how it is today and how it will be. It showed no table; one stood only on the HTML page. Markdown gets columns; in a terminal the cells stand below each other, and `Before = After` marks what stays the same. A table with more than 3 columns or 8 rows stays on the page, and the approval says so. `workflow explain --template` starts with such a table for a Contract approval, and `brief.rewrite` asks the agent for one when it explains a decision whose outcome is known. The agent writes the content and agent-loop does not check it. JSON, additive: `decision_visual.agent_explanation.table`, and `table` (its rows as text) on an entry of `brief.human.blocks`.
+- The approval says how to get a diagram: tell your agent "Draw this change as a diagram." When the page already draws one, it says that instead; with `interaction.human_explanations: never` and no saved explanation it says nothing. The agent offers one with other decisions too. [Decision explanations](docs/workflow/decision-explanations.md#ask-for-a-diagram) describes it.
+
+### Changed
+
+- The before/after diagram of a Contract approval is optional now: the agent draws it when a flow or a structure changes, or when you ask. `decision_visual.agent_explanation.diagram` stays. After the update, run `setup install-assets --agent=<agent>` and start a new agent session, so that the agent gets the new skill.
+
 ## [0.24.4] - 2026-12-26
 
 ### Fixed
