@@ -2,7 +2,7 @@
 
 ### Fixed
 
-- The approval of a revised Contract no longer asks you to clarify something when there is nothing to clarify. `Clarify before approval: Compare the self-asserted attribution text …` stood in every one of them; now it needs a revision that was approved before and whose acceptance criteria stay. The text for the person also leaves out who planned a revision when that is a full name such as `Ada Lovelace`; it did so only for one word, although the quick start plans with `git config user.name`. The JSON of the card is unchanged.
+- The short text of a Contract approval no longer asks you to clarify something when there is nothing to clarify. `Clarify before approval: Compare the self-asserted attribution text …` came with every revised Contract; now it comes only when a revision was approved before and this one keeps at least one of its acceptance criteria or behavior anchors. `human_decision.brief` leaves the note out in the same cases. The full card (`--details` and `human_decision.card`) still has it for every revised Contract.
 
 ## [0.24.5] - 2026-12-26
 

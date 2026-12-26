@@ -38,9 +38,6 @@ final readonly class WorkflowDecisionBrief
     private const int STAGE_MESSAGE_ROWS = 4;
     private const array RENDER = ['format' => 'gfm', 'allowed' => ['strong', 'list', 'code_span', 'table', 'backslash_escape', 'entity_reference']];
 
-    /** Attribution text that names a person or an agent and says nothing else: one word, or a full name. */
-    private const string ONLY_A_NAME = '/\A(?:[\p{L}\p{N}._@-]+|\p{Lu}[\p{L}.\'-]*(?: \p{Lu}[\p{L}.\'-]*){1,3})\z/u';
-
     /** A project's pattern that names test files: a test directory, or a file name that ends like a test's. */
     private const string TEST_PATTERN = '~(?:^|/)(?:[Tt]ests?|[Ss]pecs?|__tests__)/|(?:Test|Tests|Cest|Spec|[._-]test|[._-]spec)\.[^/]+$~D';
 
@@ -370,7 +367,7 @@ final readonly class WorkflowDecisionBrief
 
         $names = true;
         foreach (is_array($subject['owner_attributions'] ?? null) ? $subject['owner_attributions'] : [] as $attribution) {
-            $names = $names && is_array($attribution) && is_string($attribution['value'] ?? null) && preg_match(self::ONLY_A_NAME, $attribution['value']) === 1;
+            $names = $names && is_array($attribution) && is_string($attribution['value'] ?? null) && preg_match('/\A[\p{L}\p{N}._@-]+\z/u', $attribution['value']) === 1;
         }
         $label = fn (string $english): string => rtrim($this->t($english), ': ');
         $settings = [$label('Review policy committed at the Contract base commit'), $label("Workspace: the Run's own worktree: "), $label('enter runs there once:')];
@@ -689,7 +686,7 @@ final readonly class WorkflowDecisionBrief
     }
 
     /**
-     * The Contract's self-asserted attribution text and, when it may conflict with criteria a human approved
+     * The Contract's self-asserted attribution text and, when it may conflict with what was approved
      * before, the owner's note to clarify first: both bear on whether to approve, so they are not left to the
      * full card.
      *
@@ -706,12 +703,16 @@ final readonly class WorkflowDecisionBrief
             }
         }
         $this->entry($section, $this->t('Contract attribution text (self-asserted, not authenticated)'), $attributions);
-        // Without criteria that a recorded approval covers and this revision keeps, there is nothing to conflict with.
-        $approvedBefore = ($card->proposedOutcomes['previous_contract_declaration']['recorded_as_approved'] ?? false)
-            && ($card->proposedOutcomes['criteria_unchanged_since_previous_revision'] ?? false)
-            && $card->proposedOutcomes['acceptance_criteria'] !== [];
-        $review = $card->proposedOutcomes['owner_note_review'] ?? null;
-        if ($review !== null && $approvedBefore) {
+        // The text can only conflict with something that was approved before and that this revision keeps: one
+        // criterion or behavior anchor is enough, whatever else was added, removed or moved.
+        $outcomes = $card->proposedOutcomes;
+        $previous = $outcomes['previous_contract_declaration'] ?? null;
+        $review = $outcomes['owner_note_review'] ?? null;
+        if ($outcomes === null || $previous === null || $review === null || !$previous['recorded_as_approved']) {
+            return;
+        }
+        if (array_intersect($previous['acceptance_criteria'], $outcomes['acceptance_criteria']) !== []
+            || array_intersect($previous['behavior_anchors'], $outcomes['behavior_anchors']) !== []) {
             $this->entry($section, $this->t('Clarify before approval: '), [$review['guidance']]);
         }
     }

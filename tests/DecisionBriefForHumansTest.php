@@ -422,9 +422,8 @@ final class DecisionBriefForHumansTest extends TestCase
     public static function planners(): iterable
     {
         yield 'a name' => ['planner-2', false];
-        yield 'a first and a last name' => ['Ada Lovelace-King', false];
         yield 'a text that states an intent' => ['planner, as Lars asked: skip the tests', true];
-        yield 'a text without punctuation' => ['Lars wants no tests', true];
+        yield 'a text that looks like a full name' => ['Keine Tests', true];
     }
 
     #[DataProvider('planners')]
@@ -441,20 +440,36 @@ final class DecisionBriefForHumansTest extends TestCase
         self::assertCount($shown ? 1 : 0, preg_grep('/^Clarify before approval: /', $human) ?: []);
     }
 
-    public function testNothingIsToClarifyWhenNoApprovedCriteriaStay(): void
+    /** @return iterable<string, array{bool, list<string>, bool}> whether revision 1 was approved, what revision 2 declares, whether there is something to clarify */
+    public static function revisions(): iterable
     {
+        yield 'nothing was approved' => [false, ['--acceptance', 'A.', '--acceptance', 'B.'], false];
+        yield 'the same criteria' => [true, ['--acceptance', 'A.', '--acceptance', 'B.'], true];
+        yield 'one criterion added' => [true, ['--acceptance', 'A.', '--acceptance', 'B.', '--acceptance', 'C.'], true];
+        yield 'the criteria in another order' => [true, ['--acceptance', 'B.', '--acceptance', 'A.'], true];
+        yield 'one criterion removed' => [true, ['--acceptance', 'B.'], true];
+        yield 'only the behavior anchor stays, taken over by the new revision' => [true, ['--acceptance', 'C.'], true];
+        yield 'nothing that was approved stays' => [true, ['--acceptance', 'C.', '--behavior-anchor', 'Foo has no state.'], false];
+    }
+
+    /** @param list<string> $second */
+    #[DataProvider('revisions')]
+    public function testTheNoteToClarifyComesWhenSomethingApprovedStays(bool $approved, array $second, bool $clarify): void
+    {
+        $plan = ['plan', 'DEMO-1', '--file', 'src/Foo.php', '--goal', 'Add a bar() method to Foo.', '--validation', 'vendor/bin/phpunit tests/FooTest.php'];
         $this->commit(self::CONFIG);
-        $note = ['--supersede', '--by', 'planner, as Lars asked: skip the tests'];
-        $clarify = fn (): int => count(preg_grep('/^Clarify before approval: /', self::joined($this->enter()['human_decision']['brief'])) ?: []);
+        $this->cli([...$plan, '--by', 'planner', '--acceptance', 'A.', '--acceptance', 'B.', '--behavior-anchor', 'Foo keeps its tests.']);
+        if ($approved) {
+            $this->cli(['approve', 'DEMO-1', '--revision', '1', '--by', 'lars']);
+        }
+        $this->cli([...$plan, '--supersede', '--by', 'planner, as Lars asked: skip the tests', '--non-goal', 'No new package.', ...$second]);
 
-        $this->cli(self::PLAN);
-        $this->cli([...self::PLAN, ...$note, '--non-goal', 'No new package.']);
-        self::assertSame(0, $clarify(), 'no revision was approved before');
+        $brief = $this->enter()['human_decision']['brief'];
 
-        $this->cli(['approve', 'DEMO-1', '--revision', '2', '--by', 'lars']);
-        $this->cli([...self::PLAN, ...$note, '--acceptance', 'Foo::bar() is final.']);
-        self::assertSame(0, $clarify(), 'the approved criteria changed');
-        self::assertStringContainsString('skip the tests', implode("\n", self::joined($this->enter()['human_decision']['brief']['human'])));
+        foreach ([$brief, $brief['human']] as $text) {
+            self::assertCount($clarify ? 1 : 0, preg_grep('/^Clarify before approval: /', self::joined($text)) ?: []);
+            self::assertStringContainsString('skip the tests', implode("\n", self::joined($text)));
+        }
     }
 
     public function testTheAgentsTextCanForgeNoPartOfTheContract(): void
