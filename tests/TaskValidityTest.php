@@ -1236,10 +1236,10 @@ final class TaskValidityTest extends TestCase
         self::assertSame($before, $this->stateSnapshot());
 
         // A recorder names who wrote down an acknowledgement, so it is refused without one.
-        // A mistyped option is refused as well.
-        foreach (['--recorded-by', '--reviewed-report-sha'] as $option) {
-            [$exit, $finish] = $this->frontDoor('finish', ['--finding', $finding, '--by', 'lars', $option, 'claude']);
-            self::assertSame([1, 'refused'], [$exit, $finish['mutation_status']], json_encode($finish, JSON_THROW_ON_ERROR));
+        // A mistyped option is refused as well, and so is one that lacks its value or takes the next option for it.
+        foreach ([['--recorded-by', 'claude'], ['--reviewed-report-sha', 'claude'], ['--learning-reason'], ['--learning-reason', '--recorded-by=claude'], ['--learning='], ['--finding']] as $options) {
+            [$exit, $finish] = $this->frontDoor('finish', ['--finding', $finding, '--by', 'lars', ...$options]);
+            self::assertSame([1, 'refused'], [$exit, $finish['mutation_status']], json_encode([$options, $finish], JSON_THROW_ON_ERROR));
             self::assertSame($before, $this->stateSnapshot());
         }
 

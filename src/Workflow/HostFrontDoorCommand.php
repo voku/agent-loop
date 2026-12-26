@@ -2484,20 +2484,21 @@ final readonly class HostFrontDoorCommand
     }
 
     /**
-     * Whether `finish` takes these options; it refuses the others before it does anything.
+     * Why `finish` refuses these options before it does anything; null when it takes them.
      *
      * @param list<string> $tokens
      */
-    public function acceptsFinishOptions(array $tokens): bool
+    public function finishOptionError(array $tokens): ?InvalidArgumentException
     {
         try {
             $this->validateFinishTokens($tokens);
+            $this->format($tokens);
             $this->finishOptions($tokens);
-        } catch (InvalidArgumentException) {
-            return false;
+        } catch (InvalidArgumentException $exception) {
+            return $exception;
         }
 
-        return true;
+        return null;
     }
 
     /** @param list<string> $tokens */
