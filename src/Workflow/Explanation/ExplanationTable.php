@@ -37,20 +37,24 @@ final readonly class ExplanationTable
 
     /**
      * Each row as its first cell, followed by its other cells with the name of their column. Cells that say the same
-     * are named once ("Before = After: ..."), so a reader sees what stays as it is without comparing them.
+     * are named once ("Before = After: ..."), so a reader sees what stays as it is without comparing them. The first
+     * cell has its column's name only in a table of one or two columns, where it need not be what the row is about.
      *
      * @return list<non-empty-list<string>>
      */
     public function stacked(): array
     {
-        return array_map(function (array $row): array {
+        $lead = count($this->columns) < 3 ? ($this->columns[0] ?? '') . ': ' : '';
+
+        return array_map(function (array $row) use ($lead): array {
             $names = array_slice($this->columns, 1);
             $cells = array_slice($row, 1);
+            $first = $lead . ($row[0] ?? '');
             if (count($cells) > 1 && count(array_unique($cells)) === 1) {
-                return [$row[0] ?? '', implode(' = ', $names) . ': ' . $cells[0]];
+                return [$first, implode(' = ', $names) . ': ' . $cells[0]];
             }
 
-            return [$row[0] ?? '', ...array_map(static fn (string $name, string $cell): string => $name . ': ' . $cell, $names, $cells)];
+            return [$first, ...array_map(static fn (string $name, string $cell): string => $name . ': ' . $cell, $names, $cells)];
         }, $this->rows);
     }
 

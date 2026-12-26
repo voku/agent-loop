@@ -437,7 +437,7 @@ final readonly class WorkflowDecisionBrief
             };
         }
         $this->labelled($section, $this->t('Evidence, diagrams and tables: '), 'agent-loop enter ' . $taskId . ' --visual', true);
-        $this->drawing($section);
+        $this->drawing($section, array_filter($explanation->views(), static fn (ExplanationBlock $block): bool => $block->kind() === 'diagram') !== []);
     }
 
     /**
@@ -451,13 +451,15 @@ final readonly class WorkflowDecisionBrief
     {
         $table = ExplanationTable::of($block);
         if (!$table->fitsCard()) {
-            $agent($block->optional('title'), 'Table', [sprintf($this->t('a table with %d rows, too large for this text; the page below shows it'), count($table->rows))]);
+            $agent($block->optional('title'), 'Table', [sprintf($this->t('a table too large for this text (columns: %d, rows: %d); the page below shows it'), count($table->columns), count($table->rows))]);
 
             return;
         }
         $stacked = array_map(static fn (array $row): array => array_map(self::clean(...), $row), $table->stacked());
+        $entries = count($section);
         $agent($block->optional('title'), 'Table', array_map(static fn (array $row): string => implode(' · ', $row), $stacked));
-        $entry = array_pop($section);
+        // A table whose cells only look blank adds no entry: the last one is then another block's.
+        $entry = count($section) > $entries ? array_pop($section) : null;
         if ($entry === null) {
             return;
         }
@@ -486,9 +488,12 @@ final readonly class WorkflowDecisionBrief
     }
 
     /** @param list<array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>}> $section */
-    private function drawing(array &$section): void
+    private function drawing(array &$section, bool $drawn = false): void
     {
-        $this->entry($section, $this->t('As a diagram'), [$this->t('Tell your agent: "Draw this change as a diagram." It can show, for example, the flow before and after. Asking for it approves nothing.')]);
+        $this->entry($section, $this->t('As a diagram'), [$drawn
+            ? $this->t('The page above already shows one. Your agent can change it, send it to you or describe it as text.')
+            : $this->t('Tell your agent: "Draw this change as a diagram." It can show, for example, the flow before and after. Asking for it approves nothing.'),
+        ]);
     }
 
     /**

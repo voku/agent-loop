@@ -37,9 +37,12 @@ According to the agent: What changes (3):
     After: "Not recorded" with the reason
   The same answer again
     Before = After: accepted
+  A draft given after the Run closed
+    Before: dropped without a word
+    After: dropped without a word (stays open)
 ```
 
-Name behavior, not files, in at most about five rows. Include what stays the same, what stays open and what gets weaker: a table with only improvements argues for a yes. When the question is which way to go, put the ways side by side instead. agent-loop does not check the content.
+Name behavior, not files, in at most about five rows. Include what stays the same, what stays open and what gets weaker: a table with only improvements argues for a yes. When the question is which way to go, compare the ways instead. A Contract approval shows at most 3 columns and 8 rows, so give each way a row when there are more than two. agent-loop does not check the content.
 
 ## Ask for a diagram
 

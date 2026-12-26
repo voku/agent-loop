@@ -37,10 +37,11 @@ final class ContractApprovalPolicyTest extends TestCase
      * approval command gained `--contract-sha256` and the approval its `content_binding`; `contract` did not change.
      * `plan` and `plan_text` changed when the decision brief gained sections, real Markdown and `blocks` (#1868).
      * `plan_text` changed when the text output began to ask for the agent's explanation of the change (#1868).
+     * `plan_text` changed when the brief began to say how to ask for a diagram of the change.
      */
     private const array GOLDEN = [
         'plan' => 'f3c245e424b8179ec8a522ddc171ada783db973d9c16a7ad4e447e122c028c5e',
-        'plan_text' => '9ca34beb1ca6be4321c9d1d3ffdf44564c0d9476c3beaa04231489d95d597d13',
+        'plan_text' => 'e8c9284b5866013c254019d804592feb88fcf64cf10ecdedb04121b27ba279be',
         'enter' => 'c5ba67d43cceac1865338fe408fdda65e27c644f6930b984389b3943b3c6dcdc',
         'approve' => 'afbb4e7dfa63929aa9d635afb699085729298a907f1fc7041cd47ca5f360abd1',
         'contract' => 'd513355927a626b384811eda698d78bf0f67f5f838141cb5e39e371358923d3d',

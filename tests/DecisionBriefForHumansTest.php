@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use voku\AgentLoop\Workflow\Explanation\ExplanationTable;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\WorkflowCli;
 use voku\AgentLoop\Workflow\WorkflowDecisionTerminalRenderer;
@@ -105,11 +106,11 @@ final class DecisionBriefForHumansTest extends TestCase
             > | The page title | empty | the text of `bar` |
             > | Pages without a title | &#96;a&#124;b&#96; | &#96;a&#124;b&#96; |
             >
-            > **According to the agent: Sizes:** a table with 9 rows, too large for this text; the page below shows it
+            > **According to the agent: Sizes:** a table too large for this text (columns: 2, rows: 9); the page below shows it
             >
             > **Evidence, diagrams and tables:** `agent-loop enter DEMO-1 --visual`
             >
-            > **As a diagram:** Tell your agent: "Draw this change as a diagram." It can show, for example, the flow before and after. Asking for it approves nothing.
+            > **As a diagram:** The page above already shows one. Your agent can change it, send it to you or describe it as text.
 
             The Contract follows. You approve only the Contract: the text above explains it and changes nothing in it.
 
@@ -595,11 +596,32 @@ final class DecisionBriefForHumansTest extends TestCase
                 After: the text of `bar`
               Pages without a title
                 Before = After: `a|b`
-            According to the agent: Sizes: a table with 9 rows, too large for this text; the page below
-              shows it
             TEXT, implode("\n", $decision['brief']['human']['lines']));
         $terminal = implode("\n", (new WorkflowDecisionTerminalRenderer(40, 200, false))->rows($decision) ?? []);
         self::assertMatchesRegularExpression('/^( *)• The page title\n\1  Before: empty\n\1  After: the text of `bar`\n\1• Pages without a title\n\1  Before = After: `a\|b`$/m', $terminal);
+    }
+
+    public function testATableThatOnlyLooksFilledHidesNoOtherText(): void
+    {
+        $this->commit(self::CONFIG);
+        $this->cli(self::PLAN);
+        $this->explain(['blocks' => [
+            ['kind' => 'unknowns', 'items' => [['statement' => 'Will old invoices be deleted?', 'blocking' => true]]],
+            ['kind' => 'table', 'title' => 'What changes', 'columns' => ["\u{3164}"], 'rows' => [["\u{3164}"]]],
+        ]]);
+        $human = $this->enter()['human_decision']['brief']['human'];
+
+        self::assertStringContainsString('**According to the agent: Unknowns:** To be answered first: Will old invoices be deleted?', $human['markdown']);
+        self::assertStringContainsString('Will old invoices be deleted?', implode("\n", $human['lines']));
+        self::assertStringContainsString('Tell your agent: "Draw this change as a diagram."', $human['markdown']);
+    }
+
+    public function testATableOfTwoColumnsNamesBoth(): void
+    {
+        self::assertSame(
+            [['Before: any file', 'After: only images']],
+            (new ExplanationTable(['Before', 'After'], [['any file', 'only images']]))->stacked(),
+        );
     }
 
     /**
