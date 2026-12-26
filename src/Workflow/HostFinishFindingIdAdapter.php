@@ -95,11 +95,7 @@ final readonly class HostFinishFindingIdAdapter
 
                 return $preparation['exit'];
             }
-            if (
-                !in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)
-                // The preparing finish refused the acknowledgement of this call; its answer says why.
-                || !$command->acknowledgementIsRecorded($taskId->value, $tokens)
-            ) {
+            if (!in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)) {
                 echo $preparation['stdout'];
 
                 return $preparation['exit'];
@@ -107,7 +103,14 @@ final readonly class HostFinishFindingIdAdapter
 
             // A rerun of the recorded decision writes nothing and a different one is refused; a pending one is
             // recorded by the human-decision owner, so its task-validity gate holds here too.
-            if (!$command->rerunsRecordedLearning($taskId->value, 'findings_recorded', $by, $reason, false, $followUpRef, $findingIds)) {
+            $learningIsRecorded = $command->rerunsRecordedLearning($taskId->value, 'findings_recorded', $by, $reason, false, $followUpRef, $findingIds);
+            if (!$command->acknowledgementIsRecorded($taskId->value, $tokens)) {
+                // The preparing finish did not record the acknowledgement of this call; its answer says why.
+                echo $preparation['stdout'];
+
+                return $preparation['exit'];
+            }
+            if (!$learningIsRecorded) {
                 (new WorkflowHumanDecisionService($this->rootPath))->recordLearning(
                     taskId: $taskId->value,
                     decision: 'findings_recorded',

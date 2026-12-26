@@ -1197,7 +1197,7 @@ final class TaskValidityTest extends TestCase
     {
         yield 'no lesson' => [['--learning', 'no_durable_learning']];
         yield 'a new Finding' => [[
-            '--finding-observation', 'The greeting had no end.', '--finding-hypothesis', 'Nobody added it.',
+            '--finding-observation', ' The greeting had no end. ', '--finding-hypothesis', 'Nobody added it.',
             '--finding-conclusion', 'The greeting needs an end.', '--finding-confidence', 'high', '--finding-sensitivity', 'public',
         ]];
     }
@@ -1239,6 +1239,9 @@ final class TaskValidityTest extends TestCase
         $wrong = ['--reviewed-report-sha256', 'sha256:' . str_repeat('a', 64), '--finding', $finding, '--by', 'lars'];
         [$exit, $finish] = $this->frontDoor('finish', $wrong);
         self::assertSame([0, 'refused', 'Not recorded: your review acknowledgement. The Run is already closed.'], [$exit, $finish['mutation_status'], $finish['error']['message'] ?? null]);
+        // Another Finding decision still fails first.
+        [$exit, $finish] = $this->frontDoor('finish', ['--reviewed-report-sha256', $wrong[1], '--finding', 'finding.2026-01-01.unknown', '--by', 'lars']);
+        self::assertSame([1, 'finish.closeout_failed'], [$exit, $finish['error']['code']]);
     }
 
     /** @return iterable<string, array{bool, string, int, string}> */

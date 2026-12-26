@@ -13,8 +13,8 @@ use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
-use voku\AgentLearning\Finding;
-use voku\AgentLearning\FindingRepository;
+use voku\AgentLearning\FindingParser;
+use voku\AgentLearning\FindingTransitionManager;
 use voku\AgentLoop\AgentLoopVerifier;
 use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
 use voku\AgentLoop\Execution\ExecutionGateway;
@@ -2168,12 +2168,7 @@ final readonly class HostFrontDoorCommand
                 return false;
             }
             if ($inputs !== []) {
-                $findings = array_intersect_key((new FindingRepository())->loadValidated($learningRoot), array_flip($recorded->findingIds));
-                $stored = array_map(static fn (Finding $finding): array => [$finding->observation, $finding->hypothesis, $finding->validatedConclusion, $finding->confidence, $finding->sensitivity], array_values($findings));
-                $asked = array_map(static fn (FinishFindingInput $input): array => array_map(trim(...), [$input->observation, $input->hypothesis, $input->validatedConclusion, $input->confidence, $input->sensitivity]), $inputs);
-                sort($stored);
-                sort($asked);
-                if ($stored !== $asked) {
+                if (!self::findingsSay($learningRoot, $recorded->findingIds, $inputs)) {
                     return false;
                 }
                 $findingIds = $recorded->findingIds;
@@ -2183,6 +2178,26 @@ final readonly class HostFrontDoorCommand
         }
 
         return self::sameLearning($recorded, $learning, OptionTokens::value($given, 'by') ?? '', OptionTokens::value($given, 'learning-reason'), $followUpRef, $findingIds);
+    }
+
+    /**
+     * Whether these Findings, whatever became of them since, have exactly the content of the inline input.
+     *
+     * @param list<string> $findingIds
+     * @param list<FinishFindingInput> $inputs
+     */
+    private static function findingsSay(string $learningRoot, array $findingIds, array $inputs): bool
+    {
+        $stored = array_map(static function (string $id) use ($learningRoot): array {
+            $finding = (new FindingParser())->parseFile((new FindingTransitionManager())->resolveFindingPath($id, $learningRoot));
+
+            return array_map(trim(...), [$finding->observation, $finding->hypothesis, $finding->validatedConclusion ?? '', $finding->confidence, $finding->sensitivity]);
+        }, $findingIds);
+        $asked = array_map(static fn (FinishFindingInput $input): array => array_map(trim(...), [$input->observation, $input->hypothesis, $input->validatedConclusion, $input->confidence, $input->sensitivity]), $inputs);
+        sort($stored);
+        sort($asked);
+
+        return $stored === $asked;
     }
 
     /** @param list<string> $findingIds */
