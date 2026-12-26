@@ -613,7 +613,19 @@ final class DecisionBriefForHumansTest extends TestCase
 
         self::assertStringContainsString('**According to the agent: Unknowns:** To be answered first: Will old invoices be deleted?', $human['markdown']);
         self::assertStringContainsString('Will old invoices be deleted?', implode("\n", $human['lines']));
+        self::assertStringNotContainsString('What changes', $human['markdown']);
         self::assertStringContainsString('Tell your agent: "Draw this change as a diagram."', $human['markdown']);
+    }
+
+    public function testADiagramThatThePageCannotDrawIsNotCalledShown(): void
+    {
+        $this->commit(self::CONFIG);
+        $this->cli(self::PLAN);
+        $this->explain(['blocks' => [['kind' => 'diagram', 'title' => 'Classes', 'mermaid' => "classDiagram\n  A <|-- B", 'evidence' => []]]]);
+        $markdown = $this->enter()['human_decision']['brief']['human']['markdown'];
+
+        self::assertStringContainsString('Tell your agent: "Draw this change as a diagram."', $markdown);
+        self::assertStringNotContainsString('The page above already shows one.', $markdown);
     }
 
     public function testATableOfTwoColumnsNamesBoth(): void

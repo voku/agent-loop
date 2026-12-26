@@ -8,6 +8,7 @@ use Closure;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
+use voku\AgentLoop\Presentation\Mermaid\MermaidDiagram;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\Explanation\DecisionExplanation;
@@ -437,7 +438,8 @@ final readonly class WorkflowDecisionBrief
             };
         }
         $this->labelled($section, $this->t('Evidence, diagrams and tables: '), 'agent-loop enter ' . $taskId . ' --visual', true);
-        $this->drawing($section, array_filter($explanation->views(), static fn (ExplanationBlock $block): bool => $block->kind() === 'diagram') !== []);
+        // The page names a diagram outside the subset it can draw, but shows no picture of it.
+        $this->drawing($section, array_filter($explanation->diagrams, static fn (MermaidDiagram $diagram): bool => $diagram->isValid()) !== []);
     }
 
     /**
@@ -450,16 +452,18 @@ final readonly class WorkflowDecisionBrief
     private function table(array &$section, ExplanationBlock $block, Closure $agent): void
     {
         $table = ExplanationTable::of($block);
+        // Cells can hold only characters that look blank.
+        if (implode('', array_map(self::clean(...), array_merge(...$table->rows))) === '') {
+            return;
+        }
         if (!$table->fitsCard()) {
             $agent($block->optional('title'), 'Table', [sprintf($this->t('a table too large for this text (columns: %d, rows: %d); the page below shows it'), count($table->columns), count($table->rows))]);
 
             return;
         }
         $stacked = array_map(static fn (array $row): array => array_map(self::clean(...), $row), $table->stacked());
-        $entries = count($section);
         $agent($block->optional('title'), 'Table', array_map(static fn (array $row): string => implode(' · ', $row), $stacked));
-        // A table whose cells only look blank adds no entry: the last one is then another block's.
-        $entry = count($section) > $entries ? array_pop($section) : null;
+        $entry = array_pop($section);
         if ($entry === null) {
             return;
         }
