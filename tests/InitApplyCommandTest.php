@@ -79,6 +79,41 @@ final class InitApplyCommandTest extends TestCase
         self::assertSame('unchanged', (new InitLanguageConfigWriter($this->root))->apply('fr-fr', $current['evidence_sha256']));
     }
 
+    public function testPlanningApplyWarnsAboutInvalidSiblingAndAllowsItsRepair(): void
+    {
+        $path = $this->root . '/.agent-loop/init.json';
+        $original = '{"planning":{"prose_review_profile":"invalid"}}';
+        file_put_contents($path, $original);
+        $run = function (string $key, string $value, string $mode): \Symfony\Component\Process\Process {
+            $plan = (new InitPlanCommand($this->root))->inspectPlanning($key, $value);
+            $process = new \Symfony\Component\Process\Process([PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'setup', 'apply', '--planning-key=' . $key, '--planning-value=' . $value, '--evidence-sha256=' . $plan['evidence_sha256'], '--accept=planning', $mode], $this->root);
+            $process->run();
+            self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+            return $process;
+        };
+        foreach (['--dry-run', '--yes'] as $mode) {
+            $process = $run('blindspot_policy', 'when_evidence', $mode);
+            self::assertStringContainsString('planning.prose_review_profile', $process->getErrorOutput());
+            self::assertStringContainsString('before starting a governed Run', $process->getErrorOutput());
+            self::assertSame($mode === '--yes' ? 'applied' : 'dry_run', json_decode($process->getOutput(), true, 512, JSON_THROW_ON_ERROR)['status']);
+            if ($mode === '--dry-run') {
+                self::assertSame($original, file_get_contents($path));
+            }
+        }
+        $repair = $run('prose_review_profile', 'standard', '--yes');
+        self::assertSame('', $repair->getErrorOutput());
+        $config = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(['prose_review_profile' => 'standard', 'blindspot_policy' => 'when_evidence'], $config['planning']);
+        file_put_contents($path, '{"planning":{"prose_review_profile":"manual"},"review":{"required_reviewers":["correctness"]}}');
+        $conflict = $run('blindspot_policy', 'when_evidence', '--dry-run');
+        self::assertStringContainsString('planning.prose_review_profile manual', $conflict->getErrorOutput());
+        self::assertStringContainsString('review.required_reviewers', $conflict->getErrorOutput());
+        self::assertStringContainsString('planning recommendations will be unavailable', $conflict->getErrorOutput());
+        self::assertSame('', $run('prose_review_profile', 'standard', '--dry-run')->getErrorOutput());
+        file_put_contents($path, '{"planning":{"unsupported":true}}');
+        self::assertStringContainsString('planning has unknown setting unsupported', $run('blindspot_policy', 'when_evidence', '--dry-run')->getErrorOutput());
+    }
+
     public function testStaleOrUnapprovedEvidenceCannotChangeExistingFile(): void
     {
         $configPath = $this->root . '/.agent-loop/init.json';

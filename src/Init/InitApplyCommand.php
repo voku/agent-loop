@@ -76,6 +76,18 @@ final readonly class InitApplyCommand
             throw new RuntimeException('Setup evidence changed since review. Generate and review a new setup plan.');
         }
         $status = isset($values['--yes']) ? (new InitLanguageConfigWriter($this->rootPath))->applyPlanning($key, $value, $digest) : 'dry_run';
+        $configPath = $this->rootPath . '/.agent-loop/init.json';
+        $warnings = (new InitConfigLoader($this->rootPath))->load($configPath)['warnings'];
+        foreach ($warnings as $warning) {
+            if (str_starts_with($warning, '[WARN] setup config: planning') && !str_starts_with($warning, '[WARN] setup config: planning.' . $key . ' ')) {
+                fwrite(\STDERR, $warning . '; repair this before starting a governed Run.' . "\n");
+            }
+        }
+        $content = is_file($configPath) ? file_get_contents($configPath) : false;
+        $current = is_string($content) ? json_decode($content) : null;
+        if ($key !== 'prose_review_profile' && ($current->planning->prose_review_profile ?? null) === 'manual' && !empty($current->review->required_reviewers)) {
+            fwrite(\STDERR, '[WARN] planning.prose_review_profile manual conflicts with review.required_reviewers; committed planning recommendations will be unavailable until repaired.' . "\n");
+        }
         echo json_encode(['status' => $status, 'field' => 'planning.' . $key, 'target' => '.agent-loop/init.json', 'review_diff' => $plan], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
         return 0;
     }
