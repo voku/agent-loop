@@ -1,6 +1,10 @@
 ## [Unreleased]
 
+## [0.24.6] - 2026-12-26
+
 ### Fixed
+
+- `setup apply --accept=planning` warns on stderr when another planning setting remains invalid or a `manual` prose review recommendation conflicts with required reviewers. Previously it could report success without drawing attention to the remaining problem. The warning also appears in dry runs; JSON, exit codes and saved sibling settings are unchanged.
 
 - The short text of a Contract approval no longer asks you to clarify something when there is nothing to clarify. `Clarify before approval: Compare the self-asserted attribution text …` came with every revised Contract; now it comes only when a revision was approved before. `human_decision.brief` leaves the note out in the same cases. The full card (`--details` and `human_decision.card`) still has it for every revised Contract.
 
