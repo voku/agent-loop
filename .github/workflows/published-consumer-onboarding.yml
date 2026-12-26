@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 env:
-  LOOP_RELEASE: '0.24.3'
+  LOOP_RELEASE: '0.24.5'
 
 jobs:
   published-consumer-delegated-approval:
@@ -104,6 +104,11 @@ jobs:
           show="$(jq -er '.human_decision.subject.project_config_change.views | if length == 1 then .[0].command else error("expected exactly one changed place") end' "$evidence/config-change.json")"
           bash -c "$show" | tee "$evidence/config-change.diff"
           grep -Eq '^\+.*"approval": "human"' "$evidence/config-change.diff"
+          # finish says that it did not record an answer given while that question is open.
+          code=0
+          "$loop" finish ONBOARD-2 --learning no_durable_learning --learning-reason 'Synthetic answer.' --by 'synthetic-ci-agent' --format=json > "$evidence/answer-not-recorded.json" || code=$?
+          test "$code" -eq 2
+          jq -e '.next_action_kind == "decision_required" and .mutation_status == "refused" and .error.code == "finish.answer_not_recorded"' "$evidence/answer-not-recorded.json"
           policy delegated
           "$loop" enter ONBOARD-2 --format=json > "$evidence/config-change-undone.json"
           jq -e '.mutation_ready == true' "$evidence/config-change-undone.json"
@@ -316,6 +321,27 @@ jobs:
           assert all(command in markup for command in linked)
           print("Published CLI links the pending decision to its archived HTML choices.")
           PY
+
+          # The agent's before/after table is part of what the person reads before the approval.
+          vendor/bin/agent-loop workflow explain ONBOARD-2 --template > "$RUNNER_TEMP/decision-brief-template.json"
+          jq -e '.blocks[0] | .kind == "table" and .columns == ["Situation", "Before", "After"]' "$RUNNER_TEMP/decision-brief-template.json"
+          jq '.title = "The cart rejects a negative amount"
+            | .summary = "Today the cart takes any number."
+            | .blocks = [.blocks[0] | .rows = [["Negative amount", "is added", "is rejected"], ["Positive amount", "is added", "is added"]]]' \
+            "$RUNNER_TEMP/decision-brief-template.json" > "$RUNNER_TEMP/decision-brief-explanation.json"
+          vendor/bin/agent-loop workflow explain ONBOARD-2 --from "$RUNNER_TEMP/decision-brief-explanation.json" --save
+          rc=0
+          vendor/bin/agent-loop enter ONBOARD-2 --format=json > "$RUNNER_TEMP/decision-brief-table.json" || rc=$?
+          test "$rc" -eq 2
+          jq -er '.human_decision.brief.human.markdown' "$RUNNER_TEMP/decision-brief-table.json" > "$RUNNER_TEMP/decision-brief-table.md"
+          grep -Fx '> | Situation | Before | After |' "$RUNNER_TEMP/decision-brief-table.md"
+          grep -Fx '> | Negative amount | is added | is rejected |' "$RUNNER_TEMP/decision-brief-table.md"
+          grep -F 'Draw this change as a diagram.' "$RUNNER_TEMP/decision-brief-table.md"
+          rc=0
+          vendor/bin/agent-loop enter ONBOARD-2 > "$RUNNER_TEMP/decision-brief-table.txt" || rc=$?
+          test "$rc" -eq 2
+          grep -Fx '    After: is rejected' "$RUNNER_TEMP/decision-brief-table.txt"
+          grep -Fx '    Before = After: is added' "$RUNNER_TEMP/decision-brief-table.txt"
       - name: Upload shared workspace and decision brief evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
