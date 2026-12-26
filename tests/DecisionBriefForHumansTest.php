@@ -636,6 +636,32 @@ final class DecisionBriefForHumansTest extends TestCase
         );
     }
 
+    public function testOnlyTheSituationOfABeforeAfterTableStandsWithoutItsColumnName(): void
+    {
+        self::assertSame(
+            [['Before: any file', 'After: only images', 'Reason: less risk']],
+            (new ExplanationTable(['Before', 'After', 'Reason'], [['any file', 'only images', 'less risk']]))->stacked(),
+        );
+        self::assertSame(
+            [['Upload', 'Before = After: any file']],
+            (new ExplanationTable(['Situation', 'Before', 'After'], [['Upload', 'any file', 'any file']]))->stacked(),
+        );
+    }
+
+    public function testARowThatOnlyLooksFilledIsLeftOut(): void
+    {
+        $this->commit(self::CONFIG);
+        $this->cli(self::PLAN);
+        $blank = ["\u{3164}", "\u{3164}", "\u{3164}"];
+        $this->explain(['blocks' => [
+            ['kind' => 'table', 'title' => 'What changes', 'columns' => ['Situation', 'Before', 'After'], 'rows' => [$blank, ['Upload', 'any file', 'only images'], $blank]],
+        ]]);
+        $human = $this->enter()['human_decision']['brief']['human'];
+
+        self::assertStringContainsString("What changes (1):\n  Upload\n    Before: any file\n    After: only images\nEvidence", implode("\n", $human['lines']));
+        self::assertStringContainsString("| --- | --- | --- |\n> | Upload | any file | only images |\n> \n", $human['markdown']);
+    }
+
     /**
      * Saves an explanation of the pending decision, with one block of every kind, as an agent does.
      *

@@ -17,6 +17,9 @@ final readonly class ExplanationTable
     private const int CARD_COLUMNS = 3;
     private const int CARD_ROWS = 8;
 
+    /** The first column of the before/after table (WorkflowExplainCommand::template()), the same word in German. */
+    private const string SITUATION = 'Situation';
+
     /**
      * @param list<string> $columns
      * @param list<list<string>> $rows one cell per column
@@ -38,13 +41,13 @@ final readonly class ExplanationTable
     /**
      * Each row as its first cell, followed by its other cells with the name of their column. Cells that say the same
      * are named once ("Before = After: ..."), so a reader sees what stays as it is without comparing them. The first
-     * cell has its column's name only in a table of one or two columns, where it need not be what the row is about.
+     * cell has its column's name too, except the situation that a row of the before/after table is about.
      *
      * @return list<non-empty-list<string>>
      */
     public function stacked(): array
     {
-        $lead = count($this->columns) < 3 ? ($this->columns[0] ?? '') . ': ' : '';
+        $lead = ($this->columns[0] ?? '') === self::SITUATION && count($this->columns) > 1 ? '' : ($this->columns[0] ?? '') . ': ';
 
         return array_map(function (array $row) use ($lead): array {
             $names = array_slice($this->columns, 1);
