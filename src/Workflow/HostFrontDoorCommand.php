@@ -13,12 +13,15 @@ use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
+use voku\AgentLearning\FindingParser;
+use voku\AgentLearning\FindingTransitionManager;
 use voku\AgentLoop\AgentLoopVerifier;
 use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
+use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\GitWorkTree;
@@ -115,7 +118,8 @@ final readonly class HostFrontDoorCommand
     /**
      * @param list<string> $args
      * @param list<string>|null $rerunCommand the invocation an unreadable-Session repair names for the rerun;
-     *        defaults to `agent-loop <command> <args>` (a wrapping adapter passes the command it was given)
+     *        defaults to `agent-loop <command> <args>` (a wrapping adapter passes the command it was given, so
+     *        finish also names an answer in it that was not recorded)
      * @param null|Closure(Throwable): void $unreadableSessionFailureHandler in text mode, receives an
      *        unreadable-Session failure instead of it being printed (the command then returns 1); a wrapping
      *        adapter that reports that failure itself passes one
@@ -130,7 +134,7 @@ final readonly class HostFrontDoorCommand
         try {
             return match ($command) {
                 'enter' => MapReadinessObservation::during($this->rootPath, fn (): int => $this->enter($args, $showDecisionPresentation)),
-                'finish' => MapReadinessObservation::during($this->rootPath, fn (): int => $this->finish($args, $showDecisionPresentation)),
+                'finish' => MapReadinessObservation::during($this->rootPath, fn (): int => $this->finish($args, $showDecisionPresentation, array_slice($rerunCommand ?? ['agent-loop', $command, ...$args], 3))),
                 'quick' => $this->quick($args),
                 'repair' => (new WorkflowRepairCommand($this->rootPath))->run($args),
                 'pipeline' => (new WorkflowPipelineCommand($this->rootPath))->run($args),
@@ -938,8 +942,11 @@ final readonly class HostFrontDoorCommand
             ))), false];
     }
 
-    /** @param list<string> $args */
-    private function finish(array $args, bool $showDecisionPresentation): int
+    /**
+     * @param list<string> $args
+     * @param list<string> $given the options the caller gave; a wrapping adapter leaves out some of them in $args
+     */
+    private function finish(array $args, bool $showDecisionPresentation, array $given): int
     {
         if ($this->helpRequested($args)) {
             echo "Usage: agent-loop finish <task-id> [--details] [--format text|json] [--reviewed-report-sha256 SHA --by ACTOR [--recorded-by ACTOR]] [--learning no_durable_learning --by ACTOR] [--learning-reason TEXT] [--finding-observation TEXT --finding-hypothesis TEXT --finding-conclusion TEXT --finding-confidence LEVEL --finding-sensitivity VALUE] [--follow-up-ref REF] [--recall-outcome-draft PATH --by ACTOR --commit COMMIT] [--revalidate] [--workspace <registered worktree>]\n";
@@ -957,12 +964,12 @@ final readonly class HostFrontDoorCommand
         (new BoardRunSync($this->rootPath))->beforeCommand($taskId->value);
         $workspace = $this->finishWorkspace($taskId->value, $tokens);
         if ($workspace === null) {
-            return $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation);
+            return $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation, $given);
         }
         // A closed Run is final (#1237), and so is a retired one (#1406: the board may just have ended it): finish
         // reports it without observing any workspace.
         if (ClosedRunRecord::find($this->rootPath, $taskId->value) !== null || $this->currentRunIsRetired($taskId->value)) {
-            return $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation);
+            return $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation, $given);
         }
         // #1487: finish observes the reviewed content in a registered worktree instead of the owner checkout,
         // which keeps its HEAD; every store stays at the owner checkout.
@@ -973,7 +980,7 @@ final readonly class HostFrontDoorCommand
         return ObservedWorkspace::during(
             $this->rootPath,
             $workspace,
-            fn (): int => $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation),
+            fn (): int => $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation, $given),
         );
     }
 
@@ -1123,10 +1130,12 @@ final readonly class HostFrontDoorCommand
      *   recallOutcomeDraft: string|null,
      *   commit: string|null
      * } $options
+     * @param list<string> $given {@see finish()}
      */
-    private function finishTask(WorkflowTaskId $taskId, array $tokens, string $format, array $options, bool $showDecisionPresentation): int
+    private function finishTask(WorkflowTaskId $taskId, array $tokens, string $format, array $options, bool $showDecisionPresentation, array $given): int
     {
         $closeoutFailure = null;
+        $answersHandled = false;
         $board = null;
 
         $manifest = $this->withRemoteTaskValidity((new RunManifestProjector($this->rootPath))->project($taskId->value));
@@ -1294,6 +1303,7 @@ final readonly class HostFrontDoorCommand
                         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
                         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                     }
+                    $answersHandled = true;
                 }
 
                 if ($options['recallOutcomeDraft'] !== null) {
@@ -1325,6 +1335,12 @@ final readonly class HostFrontDoorCommand
             }
         }
 
+        $notRecorded = $closeoutFailure === null ? $this->answersNotRecorded(
+            $taskId->value,
+            $given,
+            $answersHandled && $options['reviewedReportSha256'] !== null,
+            $answersHandled && $options['learning'] !== null,
+        ) : [];
         $complete = $closeoutFailure === null && $policy->state === 'complete';
         $hookResults = [];
         if ($complete) {
@@ -1397,6 +1413,14 @@ final readonly class HostFrontDoorCommand
         } elseif ($policy->blockers !== []) {
             $payload['blockers'] = $policy->blockers;
         }
+        if ($notRecorded !== []) {
+            $payload['mutation_status'] = 'refused';
+            $payload['error'] = [
+                'code' => 'finish.answer_not_recorded',
+                'owner' => 'agent-loop',
+                'message' => self::notRecordedText($notRecorded, $policy, MessageCatalog::forLanguage(MessageCatalog::SOURCE_LANGUAGE)),
+            ];
+        }
         // The close verify gate lists every Session, so any unreadable one (another task's too) fails it, and
         // `agent-loop verify` would only fail again: name the Session repair instead.
         $verifyRecovery = $closeoutFailure === null
@@ -1431,6 +1455,9 @@ final readonly class HostFrontDoorCommand
             echo $catalog->text('State: ') . $policy->state . "\n";
             if (!$short) {
                 echo $catalog->text('Complete: ') . ($complete ? 'yes' : 'no') . "\n";
+            }
+            if ($notRecorded !== []) {
+                echo self::terminalLines([self::notRecordedText($notRecorded, $policy, $catalog)]);
             }
             $reviewLines = $terminalBefore ? [] : $this->reviewResultLines($taskId->value, $policy, $complete, $catalog);
             $decisionPending = $policy->nextActionKind === RunPolicyEvaluation::KIND_DECISION_REQUIRED;
@@ -2064,21 +2091,137 @@ final readonly class HostFrontDoorCommand
         ) {
             return false;
         }
-        $findingIds = array_values(array_unique(array_map('trim', $findingIds)));
-        sort($findingIds, SORT_STRING);
-        $reason = $reason === null || trim($reason) === '' ? null : trim($reason);
-        if (
-            !$createsFindings
-            && $recorded->decision->value === $decision
-            && $recorded->decidedBy === trim($decidedBy)
-            && $recorded->reason === $reason
-            && $recorded->findingIds === $findingIds
-            && $recorded->followUpRef === ($followUpRef === null ? null : trim($followUpRef))
-        ) {
+        if (!$createsFindings && self::sameLearning($recorded, $decision, $decidedBy, $reason, $followUpRef, $findingIds)) {
             return true;
         }
 
         throw new RuntimeException('Run ' . $run->runId . ' already has a different durable learning decision.');
+    }
+
+    /**
+     * The answers in this `finish` that neither it nor an earlier call recorded: another decision comes first, or the
+     * Run is over. The caller hears that instead of taking a silent `finish` for a recorded answer.
+     *
+     * @param list<string> $given the options the caller gave
+     * @return list<string> source texts of the message catalog
+     */
+    private function answersNotRecorded(string $taskId, array $given, bool $acknowledged, bool $learned): array
+    {
+        $answers = [];
+        if (!$acknowledged && !$this->acknowledgementIsRecorded($taskId, $given)) {
+            $answers[] = 'your review acknowledgement';
+        }
+        if (!$learned && !$this->learningIsRecorded($taskId, $given)) {
+            $answers[] = 'your Learning decision';
+        }
+
+        return $answers;
+    }
+
+    /**
+     * Whether the review acknowledgement in these options is recorded; true when they have none.
+     *
+     * @param list<string> $given
+     */
+    public function acknowledgementIsRecorded(string $taskId, array $given): bool
+    {
+        $reviewSha256 = OptionTokens::value($given, 'reviewed-report-sha256');
+        if ($reviewSha256 === null) {
+            return true;
+        }
+        try {
+            $recorded = (new ReviewAcknowledgementStore($this->rootPath))->find($taskId);
+            $recordedBy = WorkflowActorAttribution::recorder(OptionTokens::value($given, 'recorded-by'));
+        } catch (RuntimeException) {
+            return false;
+        }
+
+        return $recorded !== null
+            && $recorded->reportSha256 === $reviewSha256
+            && $recorded->acknowledgedBy === trim(OptionTokens::value($given, 'by') ?? '')
+            && $recorded->recordedBy === $recordedBy;
+    }
+
+    /**
+     * Whether the Learning decision in these options is recorded for the Run; true when they have none. Inline Finding
+     * input is recorded when the Findings of the decision say the same.
+     *
+     * @param list<string> $given
+     */
+    private function learningIsRecorded(string $taskId, array $given): bool
+    {
+        $findingIds = OptionTokens::values($given, 'finding');
+        $inputs = $this->findingInputs($given);
+        $followUpRef = OptionTokens::value($given, 'follow-up-ref');
+        $learning = WorkflowLearningRecorder::resolveDecision(OptionTokens::value($given, 'learning'), $findingIds !== [] || $inputs !== [], $followUpRef);
+        if ($learning === null) {
+            return true;
+        }
+        try {
+            $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+            if ($run === null) {
+                return false;
+            }
+            $learningRoot = WorkflowLearningRoot::forRun($this->rootPath, $run);
+            $recorded = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
+            if ($recorded === null) {
+                return false;
+            }
+            if ($inputs !== []) {
+                if (!self::findingsSay($learningRoot, $recorded->findingIds, $inputs)) {
+                    return false;
+                }
+                $findingIds = $recorded->findingIds;
+            }
+        } catch (RuntimeException) {
+            return false;
+        }
+
+        return self::sameLearning($recorded, $learning, OptionTokens::value($given, 'by') ?? '', OptionTokens::value($given, 'learning-reason'), $followUpRef, $findingIds);
+    }
+
+    /**
+     * Whether these Findings, whatever became of them since, have exactly the content of the inline input.
+     *
+     * @param list<string> $findingIds
+     * @param list<FinishFindingInput> $inputs
+     */
+    private static function findingsSay(string $learningRoot, array $findingIds, array $inputs): bool
+    {
+        $stored = array_map(static function (string $id) use ($learningRoot): array {
+            $finding = (new FindingParser())->parseFile((new FindingTransitionManager())->resolveFindingPath($id, $learningRoot));
+
+            return array_map(trim(...), [$finding->observation, $finding->hypothesis, $finding->validatedConclusion ?? '', $finding->confidence, $finding->sensitivity]);
+        }, $findingIds);
+        $asked = array_map(static fn (FinishFindingInput $input): array => array_map(trim(...), [$input->observation, $input->hypothesis, $input->validatedConclusion, $input->confidence, $input->sensitivity]), $inputs);
+        sort($stored);
+        sort($asked);
+
+        return $stored === $asked;
+    }
+
+    /** @param list<string> $findingIds */
+    private static function sameLearning(RunLearningDecision $recorded, string $decision, string $decidedBy, ?string $reason, ?string $followUpRef, array $findingIds): bool
+    {
+        $findingIds = array_values(array_unique(array_map('trim', $findingIds)));
+        sort($findingIds, SORT_STRING);
+
+        return $recorded->decision->value === $decision
+            && $recorded->decidedBy === trim($decidedBy)
+            && $recorded->reason === ($reason === null || trim($reason) === '' ? null : trim($reason))
+            && $recorded->findingIds === $findingIds
+            && $recorded->followUpRef === ($followUpRef === null ? null : trim($followUpRef));
+    }
+
+    /** @param non-empty-list<string> $answers from {@see answersNotRecorded()} */
+    private static function notRecordedText(array $answers, RunPolicyEvaluation $policy, MessageCatalog $catalog): string
+    {
+        return sprintf($catalog->text('Not recorded: %s.'), implode(', ', array_map(static fn (string $answer): string => $catalog->text($answer), $answers)))
+            . ' ' . $catalog->text(match ($policy->state) {
+                'complete' => 'The Run is already closed.',
+                'retired' => 'The Run is already retired.',
+                default => 'Another step comes first. Give the answer again after it if it still applies.',
+            });
     }
 
     /** @return array{0: TaskContract, 1: GovernedRun, 2: Session} */
@@ -2338,6 +2481,24 @@ final readonly class HostFrontDoorCommand
     private function validateEnterTokens(array $tokens): void
     {
         $this->validateTokens($tokens, ['format', 'max-lines', 'max-bytes', 'request', 'target'], ['json', 'visual', 'details']);
+    }
+
+    /**
+     * Why `finish` refuses these options before it does anything; null when it takes them.
+     *
+     * @param list<string> $tokens
+     */
+    public function finishOptionError(array $tokens): ?InvalidArgumentException
+    {
+        try {
+            $this->validateFinishTokens($tokens);
+            $this->format($tokens);
+            $this->finishOptions($tokens);
+        } catch (InvalidArgumentException $exception) {
+            return $exception;
+        }
+
+        return null;
     }
 
     /** @param list<string> $tokens */

@@ -69,13 +69,19 @@ final readonly class HostFinishFindingIdAdapter
             if (str_starts_with(trim($by), 'standing:')) {
                 throw new InvalidArgumentException('The standing: actor prefix is reserved and cannot authorize a Finding-ID finish.');
             }
+            $provider = $this->externalIssueProvider === null ? null : AnswerOnceExternalIssueProvider::wrap($this->externalIssueProvider);
+            $command = new HostFrontDoorCommand($this->rootPath, externalIssueProvider: $provider, externalIssueQuery: $this->externalIssueQuery);
+            $prepared = $this->withoutLearningInput($args);
+            // The preparing finish reports a refused option itself, except in the learning input it does not get.
+            $refusedByPreparation = $command->finishOptionError(array_slice($prepared, 1)) !== null;
+            if (!$refusedByPreparation && ($error = $command->finishOptionError($tokens)) !== null) {
+                throw $error;
+            }
             // Everything before this point is a usage or argument error, which exits 1 as at the front door.
             $argumentsAccepted = true;
 
-            $provider = $this->externalIssueProvider === null ? null : AnswerOnceExternalIssueProvider::wrap($this->externalIssueProvider);
-            $command = new HostFrontDoorCommand($this->rootPath, externalIssueProvider: $provider, externalIssueQuery: $this->externalIssueQuery);
             // The preparing finish runs without the learning input, but a Session repair must name the full rerun.
-            $preparation = $this->runQuietly($command, $this->withoutLearningInput($args), ['agent-loop', 'finish', ...$args]);
+            $preparation = $this->runQuietly($command, $prepared, ['agent-loop', 'finish', ...$args]);
             if ($preparation['unreadableSessionFailure'] !== null) {
                 // The preparing finish ended on an unreadable Session and printed nothing for it; report it
                 // here, once, with the full rerun, whatever the following projection would make of it.
@@ -95,7 +101,10 @@ final readonly class HostFinishFindingIdAdapter
 
                 return $preparation['exit'];
             }
-            if (!in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)) {
+            if (
+                !in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)
+                || $refusedByPreparation
+            ) {
                 echo $preparation['stdout'];
 
                 return $preparation['exit'];
@@ -103,7 +112,14 @@ final readonly class HostFinishFindingIdAdapter
 
             // A rerun of the recorded decision writes nothing and a different one is refused; a pending one is
             // recorded by the human-decision owner, so its task-validity gate holds here too.
-            if (!$command->rerunsRecordedLearning($taskId->value, 'findings_recorded', $by, $reason, false, $followUpRef, $findingIds)) {
+            $learningIsRecorded = $command->rerunsRecordedLearning($taskId->value, 'findings_recorded', $by, $reason, false, $followUpRef, $findingIds);
+            if (!$command->acknowledgementIsRecorded($taskId->value, $tokens)) {
+                // The preparing finish did not record the acknowledgement of this call; its answer says why.
+                echo $preparation['stdout'];
+
+                return $preparation['exit'];
+            }
+            if (!$learningIsRecorded) {
                 (new WorkflowHumanDecisionService($this->rootPath))->recordLearning(
                     taskId: $taskId->value,
                     decision: 'findings_recorded',

@@ -1150,6 +1150,108 @@ final class TaskValidityTest extends TestCase
         self::assertCount($asked, $provider->queries(), 'a Run ready to close is not checked remotely');
     }
 
+    /** @return iterable<string, array{string, int, string}> what stops the task, the exit code and why nothing is recorded */
+    public static function statesInWhichFinishRecordsNoAnswer(): iterable
+    {
+        $first = 'Another step comes first. Give the answer again after it if it still applies.';
+        yield 'the card was dropped' => ['dropped', 2, $first];
+        yield 'the next revision is not approved' => ['superseded', 2, $first];
+        yield 'the Run is retired' => ['retired', 0, 'The Run is already retired.'];
+        yield 'the Run is closed' => ['closed', 0, 'The Run is already closed.'];
+    }
+
+    /** An answer that `finish` cannot record is named and refused; it was dropped without a word and reported as accepted. */
+    #[DataProvider('statesInWhichFinishRecordsNoAnswer')]
+    public function testFinishSaysWhichAnswerItDidNotRecord(string $state, int $expectedExit, string $reason): void
+    {
+        $finding = $this->reviewedRunWithFinding();
+        $review = $this->reviewSha256();
+        match ($state) {
+            'dropped' => $this->board(['archive', self::TASK, '--disposition=dropped']),
+            'superseded' => $this->supersedeWithoutApproval(),
+            'retired' => $this->board(['archive', self::TASK, '--disposition=completed', '--by=lars']),
+            default => self::assertTrue($this->frontDoor('finish', ['--learning', 'no_durable_learning', '--by', 'lars'])[1]['complete']),
+        };
+        self::assertSame('accepted', $this->frontDoor('finish')[1]['mutation_status'], 'without an answer nothing is refused');
+        $before = $this->stateSnapshot();
+
+        foreach ([
+            'your review acknowledgement, your Learning decision' => ['--reviewed-report-sha256', $review, '--learning', 'follow_up_required', '--follow-up-ref', 'GH-1', '--by', 'someone'],
+            'your Learning decision' => ['--learning', 'no_durable_learning', '--learning-reason', 'Another reason.', '--by', 'lars'],
+            // In the other states finish --finding was refused already, with the message of the owner.
+            ...(in_array($state, ['dropped', 'retired'], true) ? ['your Learning decision ' => ['--finding', $finding, '--by', 'lars']] : []),
+        ] as $answers => $arguments) {
+            [$exit, $finish] = $this->frontDoor('finish', $arguments);
+            $message = 'Not recorded: ' . trim($answers) . '. ' . $reason;
+            self::assertSame(
+                [$expectedExit, 'refused', ['code' => 'finish.answer_not_recorded', 'owner' => 'agent-loop', 'message' => $message]],
+                [$exit, $finish['mutation_status'], $finish['error'] ?? null],
+            );
+            self::assertStringContainsString($message . "\n", $this->textFrontDoor('finish', ...$arguments)[1]);
+        }
+        self::assertSame($before, $this->stateSnapshot());
+    }
+
+    /** @return iterable<string, array{list<string>}> */
+    public static function learningAnswers(): iterable
+    {
+        yield 'no lesson' => [['--learning', 'no_durable_learning']];
+        yield 'a new Finding' => [[
+            '--finding-observation', ' The greeting had no end. ', '--finding-hypothesis', 'Nobody added it.',
+            '--finding-conclusion', 'The greeting needs an end.', '--finding-confidence', 'high', '--finding-sensitivity', 'public',
+        ]];
+    }
+
+    /**
+     * The same answer again is recorded already, so `finish` refuses nothing, also when another question came up since.
+     *
+     * @param list<string> $learning
+     */
+    #[DataProvider('learningAnswers')]
+    public function testFinishDoesNotRefuseAnAnswerThatIsRecordedAlready(array $learning): void
+    {
+        $this->reviewedRunWithFinding();
+        $answer = ['--reviewed-report-sha256', $this->reviewSha256(), '--by', 'lars', ...$learning];
+        foreach (['closes the Run', 'again'] as $call) {
+            [$exit, $finish] = $this->frontDoor('finish', $answer);
+            self::assertSame([0, true, 'accepted'], [$exit, $finish['complete'], $finish['mutation_status']], $call . json_encode($finish, JSON_THROW_ON_ERROR));
+            self::assertArrayNotHasKey('error', $finish);
+        }
+
+        $this->supersedeWithoutApproval();
+        [$exit, $finish] = $this->frontDoor('finish', $answer);
+        self::assertSame([2, 'accepted'], [$exit, $finish['mutation_status']], json_encode($finish, JSON_THROW_ON_ERROR));
+    }
+
+    /** `finish --finding` stops at an acknowledgement in the same call that was not recorded, and records nothing. */
+    public function testFindingFinishDoesNotLoseTheAcknowledgementOfTheSameCall(): void
+    {
+        $finding = $this->reviewedRunWithFinding();
+        $review = ['--reviewed-report-sha256', $this->reviewSha256()];
+        $other = [...$review, '--finding', $finding, '--by', 'other'];
+        $before = $this->stateSnapshot();
+        [$exit, $finish] = $this->frontDoor('finish', $other);
+        self::assertSame([1, false, 'refused'], [$exit, $finish['complete'], $finish['mutation_status']]);
+        self::assertSame('The current review report is already acknowledged by lars.', $finish['error']['message']);
+        self::assertSame($before, $this->stateSnapshot());
+
+        // A recorder names who wrote down an acknowledgement, so it is refused without one.
+        // A mistyped option is refused as well, and so is one that lacks its value or takes the next option for it.
+        foreach ([['--recorded-by', 'claude'], ['--reviewed-report-sha', 'claude'], ['--learning-reason'], ['--learning-reason', '--recorded-by=claude'], ['--learning='], ['--finding']] as $options) {
+            [$exit, $finish] = $this->frontDoor('finish', ['--finding', $finding, '--by', 'lars', ...$options]);
+            self::assertSame([1, 'refused'], [$exit, $finish['mutation_status']], json_encode([$options, $finish], JSON_THROW_ON_ERROR));
+            self::assertSame($before, $this->stateSnapshot());
+        }
+
+        self::assertTrue($this->frontDoor('finish', [...$review, '--finding', $finding, '--by', 'lars'])[1]['complete']);
+        $wrong = ['--reviewed-report-sha256', 'sha256:' . str_repeat('a', 64), '--finding', $finding, '--by', 'lars'];
+        [$exit, $finish] = $this->frontDoor('finish', $wrong);
+        self::assertSame([0, 'refused', 'Not recorded: your review acknowledgement. The Run is already closed.'], [$exit, $finish['mutation_status'], $finish['error']['message'] ?? null]);
+        // Another Finding decision still fails first.
+        [$exit, $finish] = $this->frontDoor('finish', ['--reviewed-report-sha256', $wrong[1], '--finding', 'finding.2026-01-01.unknown', '--by', 'lars']);
+        self::assertSame([1, 'finish.closeout_failed'], [$exit, $finish['error']['code']]);
+    }
+
     /** @return iterable<string, array{bool, string, int, string}> */
     public static function refusedFindingFinishes(): iterable
     {
