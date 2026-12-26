@@ -422,7 +422,9 @@ final class DecisionBriefForHumansTest extends TestCase
     public static function planners(): iterable
     {
         yield 'a name' => ['planner-2', false];
+        yield 'a first and a last name' => ['Ada Lovelace-King', false];
         yield 'a text that states an intent' => ['planner, as Lars asked: skip the tests', true];
+        yield 'a text without punctuation' => ['Lars wants no tests', true];
     }
 
     #[DataProvider('planners')]
@@ -430,12 +432,29 @@ final class DecisionBriefForHumansTest extends TestCase
     {
         $this->commit(self::CONFIG);
         $this->cli(self::PLAN);
-        $this->cli([...self::PLAN, '--supersede', '--by', $by, '--acceptance', 'Foo::bar() is final.']);
+        $this->cli(['approve', 'DEMO-1', '--revision', '1', '--by', 'lars']);
+        $this->cli([...self::PLAN, '--supersede', '--by', $by, '--non-goal', 'No new package.']);
 
         $human = self::joined($this->enter()['human_decision']['brief']['human']);
 
         self::assertCount($shown ? 1 : 0, preg_grep('/^Contract attribution text /', $human) ?: []);
         self::assertCount($shown ? 1 : 0, preg_grep('/^Clarify before approval: /', $human) ?: []);
+    }
+
+    public function testNothingIsToClarifyWhenNoApprovedCriteriaStay(): void
+    {
+        $this->commit(self::CONFIG);
+        $note = ['--supersede', '--by', 'planner, as Lars asked: skip the tests'];
+        $clarify = fn (): int => count(preg_grep('/^Clarify before approval: /', self::joined($this->enter()['human_decision']['brief'])) ?: []);
+
+        $this->cli(self::PLAN);
+        $this->cli([...self::PLAN, ...$note, '--non-goal', 'No new package.']);
+        self::assertSame(0, $clarify(), 'no revision was approved before');
+
+        $this->cli(['approve', 'DEMO-1', '--revision', '2', '--by', 'lars']);
+        $this->cli([...self::PLAN, ...$note, '--acceptance', 'Foo::bar() is final.']);
+        self::assertSame(0, $clarify(), 'the approved criteria changed');
+        self::assertStringContainsString('skip the tests', implode("\n", self::joined($this->enter()['human_decision']['brief']['human'])));
     }
 
     public function testTheAgentsTextCanForgeNoPartOfTheContract(): void
