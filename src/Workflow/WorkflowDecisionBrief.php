@@ -686,7 +686,7 @@ final readonly class WorkflowDecisionBrief
     }
 
     /**
-     * The Contract's self-asserted attribution text and, when it may conflict with criteria a human approved
+     * The Contract's self-asserted attribution text and, when it may conflict with what was approved
      * before, the owner's note to clarify first: both bear on whether to approve, so they are not left to the
      * full card.
      *
@@ -703,8 +703,9 @@ final readonly class WorkflowDecisionBrief
             }
         }
         $this->entry($section, $this->t('Contract attribution text (self-asserted, not authenticated)'), $attributions);
+        // Without an approved revision there is nothing the text could conflict with.
         $review = $card->proposedOutcomes['owner_note_review'] ?? null;
-        if ($review !== null) {
+        if ($review !== null && ($card->proposedOutcomes['previous_contract_declaration']['recorded_as_approved'] ?? false)) {
             $this->entry($section, $this->t('Clarify before approval: '), [$review['guidance']]);
         }
     }

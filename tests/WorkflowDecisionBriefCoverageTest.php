@@ -350,9 +350,8 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
 
         $subject = $decisions['approval: configured project']['card']['subject'];
         self::assertSame([
-            // A superseding revision: the self-asserted attribution and the note to clarify a conflict first.
+            // A superseding revision: the self-asserted attribution. No revision was approved, so nothing is to clarify.
             'Contract attribution text (self-asserted, not authenticated) (2): revision 1 planned_by: planner revision 2 planned_by: planner',
-            'Clarify before approval: ' . $decisions['approval: configured project']['card']['proposed_outcomes']['owner_note_review']['guidance'],
             'Runs before each review: php -l src/Foo.php',
             'Validation policy: Matches project default at Contract base',
             'Surfaces: cli',

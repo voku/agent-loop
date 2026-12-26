@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- The short text of a Contract approval no longer asks you to clarify something when there is nothing to clarify. `Clarify before approval: Compare the self-asserted attribution text …` came with every revised Contract; now it comes only when a revision was approved before. `human_decision.brief` leaves the note out in the same cases. The full card (`--details` and `human_decision.card`) still has it for every revised Contract.
+
 ## [0.24.5] - 2026-12-26
 
 ### Added

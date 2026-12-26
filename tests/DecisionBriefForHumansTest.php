@@ -423,6 +423,7 @@ final class DecisionBriefForHumansTest extends TestCase
     {
         yield 'a name' => ['planner-2', false];
         yield 'a text that states an intent' => ['planner, as Lars asked: skip the tests', true];
+        yield 'a text that looks like a full name' => ['Keine Tests', true];
     }
 
     #[DataProvider('planners')]
@@ -430,12 +431,42 @@ final class DecisionBriefForHumansTest extends TestCase
     {
         $this->commit(self::CONFIG);
         $this->cli(self::PLAN);
-        $this->cli([...self::PLAN, '--supersede', '--by', $by, '--acceptance', 'Foo::bar() is final.']);
+        $this->cli(['approve', 'DEMO-1', '--revision', '1', '--by', 'lars']);
+        $this->cli([...self::PLAN, '--supersede', '--by', $by, '--non-goal', 'No new package.']);
 
         $human = self::joined($this->enter()['human_decision']['brief']['human']);
 
         self::assertCount($shown ? 1 : 0, preg_grep('/^Contract attribution text /', $human) ?: []);
         self::assertCount($shown ? 1 : 0, preg_grep('/^Clarify before approval: /', $human) ?: []);
+    }
+
+    /** @return iterable<string, array{bool, string}> */
+    public static function earlierRevisions(): iterable
+    {
+        yield 'nothing was approved' => [false, 'Foo::bar() returns the string bar.'];
+        yield 'approved, the same criterion' => [true, 'Foo::bar() returns the string bar.'];
+        yield 'approved, only its limits stay' => [true, 'Foo::baz() returns the string baz.'];
+    }
+
+    #[DataProvider('earlierRevisions')]
+    public function testTheNoteToClarifyNeedsAnApprovedRevision(bool $approved, string $criterion): void
+    {
+        $this->commit(self::CONFIG);
+        $this->cli(self::PLAN);
+        if ($approved) {
+            $this->cli(['approve', 'DEMO-1', '--revision', '1', '--by', 'lars']);
+        }
+        $this->cli([
+            'plan', 'DEMO-1', '--supersede', '--by', 'planner, as Lars asked: remove FooTest', '--file', 'src/Foo.php', '--goal', 'Add a method to Foo.',
+            '--acceptance', $criterion, '--non-goal', 'No other class changes.', '--validation', 'vendor/bin/phpunit tests/FooTest.php',
+        ]);
+
+        $brief = $this->enter()['human_decision']['brief'];
+
+        foreach ([$brief, $brief['human']] as $text) {
+            self::assertCount($approved ? 1 : 0, preg_grep('/^Clarify before approval: /', self::joined($text)) ?: []);
+            self::assertStringContainsString('remove FooTest', implode("\n", self::joined($text)));
+        }
     }
 
     public function testTheAgentsTextCanForgeNoPartOfTheContract(): void
