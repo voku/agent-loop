@@ -52,7 +52,7 @@ A diagram helps when a flow, a dependency or an owner changes. Ask your agent in
 
 You can name what you want to see, such as "the calls between these classes" or "the states of an order". The agent adds a [diagram](#diagram-subset) to its explanation and gives you the page that shows it. On a phone or in a remote session the page's local path does not open: ask the agent to send you the file, or to describe the arrows as text. Asking for a diagram approves nothing.
 
-To open the page yourself, run `agent-loop enter <task-id> --visual`. It shows the explanation that the agent saved, with its text, tables and diagrams, together with the card; without a saved explanation it shows the card only.
+To open the page yourself, run `agent-loop enter <task-id> --visual`. It shows the explanation that the agent saved for the current state, with its text, tables and diagrams, together with the card; without one it shows the card only.
 
 ## When to write one
 
