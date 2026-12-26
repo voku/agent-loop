@@ -100,6 +100,8 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         'retire_run' => [self::SERVICE, 'retireRun'],
         // human_authority when a card was archived without a named human while its Run is open (#1406)
         'close_board_completed' => [self::SERVICE, 'retireRun'],
+        // human_authority when the project config changed under an approval without a human; it also offers supersede and stop
+        'undo_config_change' => [self::RECORDS_NOTHING],
         // human_authority without a typed subject, and a gate behind review/Learning cards
         'perform_action' => [self::OTHER_OWNER],
         'gate_action' => [self::OTHER_OWNER],
@@ -134,7 +136,7 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         'accept_risk' => [['--status' => null, '--accept-risk' => 'reason', '--accept-risk-by' => 'acceptedBy'], []],
         'replan' => [self::PLAN + ['--replan-rejected' => 'replanRejectedRevision'], []],
         'retire' => [['--revision' => 'expectedRevision', '--status' => 'status', '--reason' => 'reason', '--by' => 'retiredBy', '--recorded-by' => 'recordedBy'], ['--recorded-by']],
-        'supersede' => [self::PLAN, []],
+        'supersede' => [self::PLAN + ['--add-scope' => 'scope'], []],
         'retire_run' => [['--run' => 'expectedRunId', '--status' => 'status', '--reason' => 'reason', '--by' => 'retiredBy'], ['--run']],
         'close_board_completed' => [['--run' => 'expectedRunId', '--status' => 'status', '--reason' => 'reason', '--by' => 'retiredBy'], ['--run']],
     ];
@@ -459,6 +461,7 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
             ['contract_supersession', 'revise the approved Contract for T-1; persist the complete revised intent with workflow plan --supersede', []],
             ['human_authority', $gate, []],
             ['human_authority', $gate, ['completed_without_governance_evidence' => true]],
+            ['human_authority', $gate, ['project_config_changed' => true]],
             ...array_map(
                 static fn (array $state): array => ['human_authority', $gate, ['task_validity' => [
                     'code' => 'board.task_card_dropped', 'card_id' => 'T-1', 'reason' => 'card_dropped', 'archive_disposition' => 'dropped',

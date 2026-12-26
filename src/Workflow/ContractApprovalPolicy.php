@@ -186,6 +186,34 @@ final readonly class ContractApprovalPolicy
      */
     public function unapprovedConfigChange(TaskContract $contract): ?string
     {
+        $change = $this->configChange($contract);
+
+        return $change === null ? null : sprintf(
+            '%1$s changed after Contract revision %2$d was approved (%3$s%4$s). That file decides who approves a Contract, and this approval does not cover it. Undo the change. Or keep it, for example when a merge brought it in, and let a named human approve a revision with that file: agent-loop workflow plan %5$s --supersede --add-scope %1$s --by <actor>.%6$s',
+            ProjectLayout::CONFIG_RELATIVE,
+            $contract->approvalCarriedFromRevision ?? $contract->revision,
+            $change->inWorkingTree ? 'in the working tree' : 'in a commit',
+            $change->checkout === null ? '' : ' of ' . $change->checkout,
+            $contract->taskId,
+            $change->newWorktree ? ' That revision starts in a new worktree; take your changes there.' : '',
+        );
+    }
+
+    /**
+     * Whether a human decides about that change before anything else about the Run: the RunManifest reports it as the
+     * verification gate. Until then neither a review acknowledgement nor a Learning decision would let the Run close.
+     *
+     * @param array<string, array<string, mixed>> $references RunManifest::$references
+     */
+    public static function waitsForConfigDecision(array $references): bool
+    {
+        return ($references['verification']['state'] ?? null) === 'blocked'
+            && ($references['verification']['gate'] ?? null) === 'approval_authority';
+    }
+
+    /** The same change as facts, for the card of the human who decides about it. */
+    public function configChange(TaskContract $contract): ?ProjectConfigChange
+    {
         $approved = $contract->approvedProjectConfig;
         if ($approved === null) {
             return null;
@@ -198,22 +226,31 @@ final readonly class ContractApprovalPolicy
                 continue;
             }
             $isOwner = realpath($checkout) === realpath($this->rootPath);
-            $where = match (true) {
-                !in_array(self::configOnDisk($checkout), $isOwner ? [$approved['working_tree']] : $known, true) => 'in the working tree',
-                !in_array(self::configInCommit($checkout, GitWorkTree::headCommit($checkout)), $known, true) => 'in a commit',
-                default => null,
-            };
-            if ($where !== null) {
-                return sprintf(
-                    '%1$s changed after Contract revision %2$d was approved (%3$s%4$s). That file decides who approves a Contract, and this approval does not cover it. Undo the change. Or keep it, for example when a merge brought it in, and let a named human approve a revision with that file: agent-loop workflow plan %5$s --supersede --add-scope %1$s --by <actor>.%6$s',
-                    ProjectLayout::CONFIG_RELATIVE,
-                    $contract->approvalCarriedFromRevision ?? $contract->revision,
-                    $where,
-                    $isOwner ? '' : ' of ' . $checkout,
-                    $contract->taskId,
-                    !$isOwner && $checkout === $own ? ' That revision starts in a new worktree; take your changes there.' : '',
-                );
+            $onDisk = self::configOnDisk($checkout);
+            $committed = self::configInCommit($checkout, GitWorkTree::headCommit($checkout));
+            $inWorkingTree = !in_array($onDisk, $isOwner ? [$approved['working_tree']] : $known, true);
+            $inCommit = !in_array($committed, $known, true);
+            if (!$inWorkingTree && !$inCommit) {
+                continue;
             }
+            $link = $checkout . '/' . ProjectLayout::CONFIG_RELATIVE;
+            $link = is_link($link) ? (string) readlink($link) : null;
+            $atBase = self::configInCommit($checkout, $contract->baseCommit);
+            $worktree = $isOwner ? null : $checkout;
+            $views = $inCommit ? [ProjectConfigChange::inCommit($this->rootPath, $worktree, $contract->baseCommit, $atBase, $committed)] : [];
+            // The same file in both places needs one view; what is behind a link is in no commit of the link.
+            if ($inWorkingTree && ($link !== null || !$inCommit || $onDisk !== $committed)) {
+                $views[] = ProjectConfigChange::inWorkingTree($worktree, $link, $onDisk, $committed);
+            }
+
+            return new ProjectConfigChange(
+                $inWorkingTree,
+                $inCommit,
+                $worktree,
+                !$isOwner && $checkout === $own,
+                $isOwner && ($approved['working_tree'] !== $approved['committed'] || ($inCommit && $approved['committed'] !== $atBase)),
+                $views,
+            );
         }
 
         return null;

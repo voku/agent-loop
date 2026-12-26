@@ -15,6 +15,7 @@ use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Presentation\MessageCatalog;
+use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 
@@ -63,7 +64,7 @@ final readonly class WorkflowDecisionCardFactory
         'risk_acceptance' => ['accept_risk', 'fix_blocker'],
         'contract_rejection' => ['replan', 'keep_blocked', 'retire'],
         'contract_supersession' => ['supersede', 'stop'],
-        'human_authority' => ['keep_completed', 'reopen', 'restore_card', 'close_board_completed', 'retire_run', 'supersede', 'reject', 'retire', 'stop', 'perform_action'],
+        'human_authority' => ['keep_completed', 'reopen', 'restore_card', 'close_board_completed', 'retire_run', 'supersede', 'reject', 'retire', 'undo_config_change', 'stop', 'perform_action'],
     ];
 
     private MessageCatalog $catalog;
@@ -605,6 +606,30 @@ final readonly class WorkflowDecisionCardFactory
                     ];
                     break;
                 }
+                if (($subject['project_config_changed'] ?? false) === true) {
+                    $change = is_array($subject['project_config_change'] ?? null) ? $subject['project_config_change'] : [];
+                    // Where the change is and how to look at it, instead of the blocker, which says the same in one long line.
+                    $facts = ProjectConfigChange::lines($change, $this->catalog);
+                    if ($facts !== []) {
+                        $proof['validation']['detail'] = $this->t('waits for this decision');
+                    }
+                    $keep = $this->t('For example when a merge brought it in. Plan a revision that has the file in its scope. A named human then approves it.');
+                    if (($subject['fast_path'] ?? false) === true) {
+                        $keep .= ' ' . $this->t("The task then no longer runs as a quick task and gets the project's usual reviews.");
+                    }
+                    if (($change['new_worktree'] ?? false) === true) {
+                        $keep .= ' ' . $this->t('That revision starts in a new worktree: take your changes there.');
+                    }
+                    $title = sprintf($this->t('Decision required: undo or keep the change of %s'), ProjectLayout::CONFIG_RELATIVE);
+                    $whyNow = ['kind' => 'project_config_changed', 'summary' => $this->t('This file decides who approves a Contract. It changed after this task was approved, and that approval does not cover the change.'), 'changes' => $facts === [] ? $blockers : $facts];
+                    $authorizes = $this->t('Nothing is approved here: keeping the change needs a new revision that a named human approves.');
+                    $choices = [
+                        $this->choice('human_authority', 'undo_config_change', $this->t('Undo the change'), $this->t('Put the file back as it was at the approval, also in Git if it was committed. The task then goes on.'), null),
+                        $this->choice('human_authority', 'supersede', $this->t('Keep the change'), $keep, 'agent-loop workflow plan ' . $taskId . ' --supersede --add-scope ' . ProjectLayout::CONFIG_RELATIVE . ' --by <actor>'),
+                        $this->choice('human_authority', 'stop', $this->t('Stop'), $this->t('Record nothing; the task stays blocked and no agent continues it.'), null),
+                    ];
+                    break;
+                }
                 $validity = is_array($subject['task_validity'] ?? null) ? $subject['task_validity'] : null;
                 if ($validity !== null) {
                     // #1478: the board no longer wants the task. Every command is executable as printed.
@@ -762,6 +787,10 @@ final readonly class WorkflowDecisionCardFactory
             ],
             ($subject['completed_without_governance_evidence'] ?? false) === true => [
                 sprintf($this->t('Keep the earlier work on %s as completed, or reopen it?'), $taskId),
+                sprintf($this->t('Further work on %s waits for this decision.'), $taskId),
+            ],
+            ($subject['project_config_changed'] ?? false) === true => [
+                sprintf($this->t('Undo the change of %s, or keep it?'), ProjectLayout::CONFIG_RELATIVE),
                 sprintf($this->t('Further work on %s waits for this decision.'), $taskId),
             ],
             $validity !== null && ($validity['reason'] ?? null) === 'issue_provider_failed' => [

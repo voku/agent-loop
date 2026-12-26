@@ -36,10 +36,11 @@ These passed before and are refused now:
 | `quick --file=.agent-loop/init.json` | plan it with `workflow plan`; a named human approves it |
 | `workflow approve --delegated` when that file differs between the Contract base commit and HEAD | a named human approves |
 | a `quick` or delegated task that finishes after that file changed, also through a merge | undo the change, or let a named human approve a new revision |
-| a `quick` task that finishes with a staged file outside its scope | unstage the file, or leave the fast path with `workflow plan <task-id> --supersede` |
+| a `quick` task that finishes with a staged or committed change outside its scope that the working tree no longer shows | unstage the file or take the change back in a commit, or leave the fast path with `workflow plan <task-id> --supersede` |
 | a task on a directory with a learning note inside it whose evidence file is missing | `enter` stops at the note. [agent-recall-compiler](https://github.com/voku/agent-recall-compiler/blob/main/UPGRADING.md) says how to repair it |
 
-An older agent-loop does not make these checks, so do not mix versions on one project.
+An older agent-loop does not make the checks of the first five rows, so do not mix versions on one project.
+The last row comes from agent-learning 0.27.3, also with an older agent-loop.
 
 [The project config needs a human](docs/workflow/humans.md#the-project-config-needs-a-human) and
 [Validation evidence](docs/workflow/lifecycle.md#validation-evidence) have the rules.

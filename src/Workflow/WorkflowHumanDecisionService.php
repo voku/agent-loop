@@ -95,6 +95,10 @@ final readonly class WorkflowHumanDecisionService
         if ($manifest === null) {
             return new WorkflowHumanDecisionProjection($task->value, [], null);
         }
+        // The same while a human decides about the changed project config: neither judgment would let the Run close.
+        if (ContractApprovalPolicy::waitsForConfigDecision($manifest->references)) {
+            return new WorkflowHumanDecisionProjection($task->value, [], null);
+        }
         $reviewState = $manifest->references['review']['state'] ?? null;
         if ($reviewState === 'unacknowledged') {
             $review = (new WorkflowReviewReportReader($this->rootPath))->read($task->value);
@@ -487,7 +491,7 @@ final readonly class WorkflowHumanDecisionService
             || $available->reviewReportSha256 === null
             || !hash_equals($available->reviewReportSha256, $reportSha256)
         ) {
-            throw new RuntimeException('Review acknowledgement is not available for that exact current report.');
+            throw $this->unavailable($task->value, 'Review acknowledgement is not available for that exact current report.');
         }
 
         [$contract, $run, $session] = $this->currentRunContext($task->value);
@@ -540,7 +544,7 @@ final readonly class WorkflowHumanDecisionService
     ): RunLearningDecision {
         $task = new WorkflowTaskId($taskId);
         if (!$this->availableActions($task->value)->allows(WorkflowHumanDecisionProjection::RECORD_LEARNING)) {
-            throw new RuntimeException('Learning disposition is not a currently available human action.');
+            throw $this->unavailable($task->value, 'Learning disposition is not a currently available human action.');
         }
 
         [$contract, $run, $session] = $this->currentRunContext($task->value);
@@ -664,6 +668,15 @@ final readonly class WorkflowHumanDecisionService
             $consequence ?? sprintf('candidate revision %d is only a step of giving the task up', $revision),
             $remedy,
         );
+    }
+
+    /** Why a judgment cannot be recorded now: the open question about the project config when that is the reason. */
+    private function unavailable(string $taskId, string $otherwise): RuntimeException
+    {
+        $references = $this->manifestWithoutTaskValidityBlocker($taskId)->references ?? [];
+        $reason = ContractApprovalPolicy::waitsForConfigDecision($references) ? $references['verification']['reason'] ?? null : null;
+
+        return new RuntimeException(is_string($reason) ? 'Another decision comes first; nothing was written. ' . $reason : $otherwise);
     }
 
     /** The projected manifest of the task, or null while it carries a task-validity blocker (#1478). */

@@ -15,8 +15,8 @@ final readonly class WorkflowContractApprovalPresentation
     /**
      * @param array{}|array{delegated_approval: string}|array{delegated_approval: string, delegated_approval_reason: string} $delegatedApproval
      *        ContractApprovalPolicy::fields() of this candidate: empty under the plain human policy
-     * @param bool $projectConfigChanged whether the project config changed after the previous revision was approved, so
-     *        that approving this one also accepts that change
+     * @param ProjectConfigChange|null $projectConfigChange the change of the project config after the previous revision
+     *        was approved; approving this one also accepts it
      */
     public function __construct(
         public TaskContract $contract,
@@ -24,18 +24,19 @@ final readonly class WorkflowContractApprovalPresentation
         public string $action,
         public ?string $headCommit = null,
         public array $delegatedApproval = [],
-        public bool $projectConfigChanged = false,
+        public ?ProjectConfigChange $projectConfigChange = null,
     ) {
     }
 
     /**
      * What the card says about who may approve; both the subject and the card carry it.
      *
-     * @return array{delegated_approval?: string, delegated_approval_reason?: string, project_config_changed?: true}
+     * @return array{delegated_approval?: string, delegated_approval_reason?: string, project_config_changed?: true, project_config_change?: array<string, mixed>}
      */
     public function approvalPolicyFields(): array
     {
-        return $this->delegatedApproval + ($this->projectConfigChanged ? ['project_config_changed' => true] : []);
+        return $this->delegatedApproval
+            + ($this->projectConfigChange === null ? [] : ['project_config_changed' => true, 'project_config_change' => $this->projectConfigChange->toArray()]);
     }
 
     /** @return array<string, mixed> */

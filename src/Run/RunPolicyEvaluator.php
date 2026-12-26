@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Run;
 
 use voku\AgentLoop\Workflow\ContractApprovalCommand;
-use voku\AgentLoop\Workflow\ContractApprovalPolicy;
 use voku\AgentLoop\Workflow\TaskContract;
+use voku\AgentLoop\Workflow\ContractApprovalPolicy;
 use voku\AgentLoop\Workflow\TaskValidity;
 
 /**
@@ -97,6 +97,10 @@ final readonly class RunPolicyEvaluator
         if (!$this->runMatchesCurrentContract($references)) {
             return 'incomplete';
         }
+        // The next step asks this first, too, so the state and its blocker say the same while enter has files to restore.
+        if ($this->needsHumanForConfigChange($references)) {
+            return 'blocked';
+        }
         if ($this->referenceState($references, 'recall') !== 'compiled') {
             return 'incomplete';
         }
@@ -104,10 +108,6 @@ final readonly class RunPolicyEvaluator
             return 'incomplete';
         }
         if (in_array($this->referenceState($references, 'execution_contract'), ['blocked', 'rejected', 'invalid', 'stale'], true)) {
-            return 'blocked';
-        }
-
-        if ($this->needsHumanForConfigChange($references)) {
             return 'blocked';
         }
 
@@ -828,8 +828,7 @@ final readonly class RunPolicyEvaluator
      */
     private function needsHumanForConfigChange(array $references): bool
     {
-        return $this->referenceState($references, 'verification') === 'blocked'
-            && ($references['verification']['gate'] ?? null) === 'approval_authority';
+        return ContractApprovalPolicy::waitsForConfigDecision($references);
     }
 
     /** @param array<string, array<string, mixed>> $references */
@@ -958,7 +957,8 @@ final readonly class RunPolicyEvaluator
                     ?? 'Independent execution reviews are not current for the candidate.',
             ]];
         }
-        if ($this->referenceState($references, 'review') === 'fail') {
+        // As in the state and the next step, the changed project config comes before a failed review.
+        if ($this->referenceState($references, 'review') === 'fail' && !$this->needsHumanForConfigChange($references)) {
             return [[
                 'code' => 'review.failed',
                 'owner' => $this->referenceOwner($references, 'review', 'agent-recall-compiler'),
