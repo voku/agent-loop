@@ -9,9 +9,11 @@
 
 - The before/after diagram of a Contract approval is optional now: the agent draws it when a flow or a structure changes, or when you ask. `decision_visual.agent_explanation.diagram` stays. After the update, run `setup install-assets --agent=<agent>` and start a new agent session, so that the agent gets the new skill.
 
+## [0.24.4] - 2026-12-26
+
 ### Fixed
 
-- `finish` says when it did not record your review acknowledgement or your Learning decision. It dropped the answer without a word and reported `mutation_status: accepted` while another decision was open (a changed `.agent-loop/init.json`, a dropped card, a new Contract revision without approval) and after the Run was closed or retired. The text now names the answer as `Not recorded` with the reason; the JSON has `mutation_status: refused` and `error.code: finish.answer_not_recorded`. An answer that is recorded already is still accepted, and these cases keep their exit codes. `finish --finding` also records nothing and closes nothing when the review acknowledgement in the same call is refused, for example because someone else gave it before, or when `finish` refuses another option of the call, for example a mistyped one; it closed the Run and reported `accepted`.
+- `finish` says when it did not record your review acknowledgement or your Learning decision. It dropped the answer without a word and reported `mutation_status: accepted` while another decision was open (a changed `.agent-loop/init.json`, a dropped card, a new Contract revision without approval) and after the Run was closed or retired. The text now names the answer as `Not recorded` with the reason; the JSON has `mutation_status: refused` and `error.code: finish.answer_not_recorded`. An answer that is recorded already is still accepted, and these cases keep their exit codes. `finish --finding` also records nothing and closes nothing when the review acknowledgement in the same call is refused, for example because someone else gave it before, or when `finish` refuses another option of the call, for example a mistyped one, and exits with 1 then; on an open Run it closed the Run, reported `accepted` and exited with 0.
 
 ## [0.24.3] - 2026-12-26
 
