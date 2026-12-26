@@ -703,16 +703,9 @@ final readonly class WorkflowDecisionBrief
             }
         }
         $this->entry($section, $this->t('Contract attribution text (self-asserted, not authenticated)'), $attributions);
-        // The text can only conflict with something that was approved before and that this revision keeps: one
-        // criterion or behavior anchor is enough, whatever else was added, removed or moved.
-        $outcomes = $card->proposedOutcomes;
-        $previous = $outcomes['previous_contract_declaration'] ?? null;
-        $review = $outcomes['owner_note_review'] ?? null;
-        if ($outcomes === null || $previous === null || $review === null || !$previous['recorded_as_approved']) {
-            return;
-        }
-        if (array_intersect($previous['acceptance_criteria'], $outcomes['acceptance_criteria']) !== []
-            || array_intersect($previous['behavior_anchors'], $outcomes['behavior_anchors']) !== []) {
+        // Without an approved revision there is nothing the text could conflict with.
+        $review = $card->proposedOutcomes['owner_note_review'] ?? null;
+        if ($review !== null && ($card->proposedOutcomes['previous_contract_declaration']['recorded_as_approved'] ?? false)) {
             $this->entry($section, $this->t('Clarify before approval: '), [$review['guidance']]);
         }
     }
