@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.24.3] - 2026-12-26
+
 ### Fixed
 
 - When a changed `.agent-loop/init.json` stops a task, the decision asks whether to undo the change or to keep it. It names every place that changed, a commit and the working tree each on its own, with the command that shows the change there. When Git cannot compare, it says why. For a link it names the target; otherwise, if a commit has the file, it names the command that prints that version. The approval of the revision that keeps the change shows the same. When a review report was already stored, 0.24.2 asked for the acknowledgement of that report instead, and that answer did not let the task go on. Without a report it offered only to perform the reported action.
