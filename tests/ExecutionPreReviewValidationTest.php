@@ -13,6 +13,7 @@ use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfile;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Execution\ReviewTriageGuidance;
 use voku\AgentLoop\Execution\StageCandidateObservation;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Execution\StageResult;
@@ -82,6 +83,8 @@ final class ExecutionPreReviewValidationTest extends TestCase
 
             file_put_contents($fixture->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int X = 2; }\n");
             $hardening = $gateway->prepareStage('VER-1', 'hardening');
+            self::assertStringContainsString(sprintf(ReviewTriageGuidance::CHECKED_AFTER_SUBMIT, 'required'), $hardening->prompt);
+            self::assertStringNotContainsString(ReviewTriageGuidance::NOT_CHECKED_AFTER_SUBMIT, $hardening->prompt);
             $candidate = $fixture->candidate();
             $gateway->recordStageCandidate(new StageCandidateObservation(
                 $hardening->taskId,

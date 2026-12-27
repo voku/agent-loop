@@ -2756,15 +2756,29 @@ final readonly class ExecutionGateway
      *
      * @return list<string>
      */
-    private function requiredValidationLines(array $validation): array
+    private function requiredValidationLines(array $validation, bool $checkedAfterSubmit): array
     {
         if ($validation === []) {
             return ['Required validation: none'];
         }
 
-        $lines = ['Required validation (the verify stage runs each command separately):'];
+        $lines = [$checkedAfterSubmit
+            ? 'Required validation (agent-loop runs each command separately right after you submit, before the next review):'
+            : 'Required validation (the verify stage runs each command separately):'];
         foreach ($validation as $command) {
             $lines[] = '- ' . $command;
+        }
+
+        return $lines;
+    }
+
+    /** @return list<string> */
+    private static function checkedAfterSubmitLines(ExecutionPlan $plan): array
+    {
+        $policy = $plan->validationPolicy;
+        $lines = [sprintf(ReviewTriageGuidance::CHECKED_AFTER_SUBMIT, $policy === null ? 'required' : 'pre-review')];
+        if ($policy !== null && array_diff($policy['acceptance'], $policy['pre_review']) !== []) {
+            $lines[] = ReviewTriageGuidance::NOT_CHECKED_AFTER_SUBMIT;
         }
 
         return $lines;
@@ -3652,6 +3666,9 @@ final readonly class ExecutionGateway
         bool $reviewRoutedRepair,
     ): string {
         $outcomes = implode('|', array_map(static fn (StageOutcome $outcome): string => $outcome->value, $acceptedOutcomes));
+        // Read from the plan: an older plan has no validation between its build and the review.
+        $checkedAfterSubmit = $stage->mayMutate
+            && ExecutionProfile::isCandidateValidationStage($stage->transitions[StageOutcome::COMPLETED->value] ?? '');
         $lines = [
             '# Governed execution stage',
             '',
@@ -3682,8 +3699,9 @@ final readonly class ExecutionGateway
             ...self::contractList('Non-goals:', $contract->nonGoals),
             ...self::contractList('Behavior anchors (inspect these seams first):', $contract->behaviorAnchors),
             ...($plan->validationPolicy === null
-                ? $this->requiredValidationLines($contract->validation)
+                ? $this->requiredValidationLines($contract->validation, $checkedAfterSubmit)
                 : self::frozenValidationLines($plan->validationPolicy)),
+            ...($checkedAfterSubmit ? self::checkedAfterSubmitLines($plan) : []),
             '',
             'Stay inside the approved Contract and stage role. Repository facts and owner evidence outrank this prose.',
             CommitAuthority::stageInstruction($stage->kind === ExecutionStageKind::AGENT && $stage->mayMutate),
