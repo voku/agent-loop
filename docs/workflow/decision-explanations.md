@@ -255,7 +255,7 @@ For the current Run it also reports where the time went, from the times at which
 agent-loop workflow report TASK-1 --format html > run-report.html
 ```
 
-The page starts with `Where the Run stands`: the last accepted state, the latest check and review results, and what a review that did not pass asks for. It is the pipeline part of [`--format card`](lifecycle.md#read-only-and-diagnostic-surfaces), from the same report.
+The page starts with `Where the Run stands`: the last accepted state, the latest check and review results, what a review that did not pass asks for, and what a person answered to the latest question of a stage. It is the pipeline part of [`--format card`](lifecycle.md#read-only-and-diagnostic-surfaces), from the same report.
 
 Open the file locally to compare Contract revisions, inspect explanation references, and review retained stage outcomes and validation evidence. Supply `--changed-file path` for each path to compare against scope. The report reads existing records and requires no model or network. It does not certify completion, run validation or replay decisions.
 

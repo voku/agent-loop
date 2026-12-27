@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use voku\AgentLoop\Execution\AttentionResolution;
 use voku\AgentLoop\Presentation\MessageCatalog;
 
 /**
  * The `pipeline` part of `workflow report` as text, for the text report and its short form (WorkflowContextCard). A
- * result starts as `  - `; what a stage wrote is indented further, so it cannot pose as a result.
+ * result starts as `  - `; what a stage wrote is indented further, so it cannot pose as a result. The row of the result
+ * says whether a person answered it, so what a stage wrote cannot pose as an answer either.
  *
  * @phpstan-import-type PipelineReport from RunPipelineReport
  * @phpstan-import-type PipelineResult from RunPipelineReport
+ * @phpstan-import-type PipelineAnswer from RunPipelineReport
  */
 final readonly class RunPipelineLines
 {
@@ -22,6 +25,7 @@ final readonly class RunPipelineLines
     /** The findings per result and the files that the card names; the report holds all. */
     public const int FINDINGS = 8;
     private const int FILES = 6;
+    private const int ACTOR_COLUMNS = 60;
 
     /** @param PipelineReport $pipeline */
     public function __construct(private array $pipeline)
@@ -60,6 +64,53 @@ final readonly class RunPipelineLines
         return $rows->lines();
     }
 
+    /**
+     * Every stop of this Run that a person resolved, with its question and the answer, also when its stage went on.
+     *
+     * @return list<string> nothing when no person resolved a stop
+     */
+    public function answers(MessageCatalog $catalog): array
+    {
+        $rows = new WorkflowCardRows($catalog);
+        foreach ($this->pipeline['results'] as $result) {
+            if (isset($result['answer'])) {
+                if ($rows->lines() === []) {
+                    $rows->add($rows->text('What a person answered in this Run (in full with --format json):'));
+                }
+                foreach ($this->alsoAnswered($result) as $other) {
+                    $rows->add('  - ' . self::result($rows, $other));
+                    self::reasons($rows, $other);
+                }
+                $rows->add('  - ' . self::result($rows, $result));
+                self::reasons($rows, $result);
+            }
+        }
+        $this->unreadableAnswers($rows);
+
+        return $rows->lines();
+    }
+
+    /**
+     * The other reviews that the answer to this one covers, so that the answer does not seem to be about one alone.
+     *
+     * @param PipelineResult $answered
+     * @return list<PipelineResult>
+     */
+    private function alsoAnswered(array $answered): array
+    {
+        $others = [];
+        foreach ($this->pipeline['results'] as $result) {
+            if ($result === $answered) {
+                break;
+            }
+            if ($result['outcome'] === 'changes_required' && in_array($result['stage_id'], $answered['answer']['also_for'] ?? [], true)) {
+                $others[$result['stage_id']] = $result;
+            }
+        }
+
+        return array_values($others);
+    }
+
     /** Everything the card says about the pipeline. */
     public function card(WorkflowCardRows $rows): void
     {
@@ -90,8 +141,12 @@ final readonly class RunPipelineLines
             array_push($shown, ...$this->stage($rows, $stage['stage_id'], $stage['kind']));
         }
         if (array_filter($shown, static fn (array $result): bool => !self::passed($result)) !== []) {
-            $rows->add($rows->text('Text below a result or a question is stage output, not verified by agent-loop.'));
+            $rows->add($rows->text('Text below a result or a question is stage output, not verified by agent-loop.')
+                . (array_filter($shown, static fn (array $result): bool => isset($result['answer']['response'])) === []
+                    ? ''
+                    : $rows->text(' Only the last text below an answered result is not: it is what the person answered.')));
         }
+        $this->unreadableAnswers($rows);
         $this->leftOut($rows, $shown);
     }
 
@@ -133,7 +188,8 @@ final readonly class RunPipelineLines
 
     /**
      * Why a result did not pass, in the words of the stage. Its summary is left out only when a blocking finding says
-     * what is wrong. The message of a finding comes before its evidence, so a cut takes the evidence first.
+     * what is wrong. The message of a finding comes before its evidence, so a cut takes the evidence first. The answer of
+     * a person comes last.
      *
      * @param PipelineResult $result
      */
@@ -153,6 +209,15 @@ final readonly class RunPipelineLines
         if (count($findings) > self::FINDINGS) {
             $rows->add('    ' . sprintf($rows->text('… (+%d more findings; the full report lists them)'), count($findings) - self::FINDINGS));
         }
+        if (isset($result['answer']['response'])) {
+            $rows->add('    ' . $rows->text('Answer: ') . $result['answer']['response'], self::SUMMARY_ROWS);
+        }
+    }
+
+    /** An answer that is missing here must not read like a question that nobody answered. */
+    private function unreadableAnswers(WorkflowCardRows $rows): void
+    {
+        self::paths($rows, 'Damaged files in attention-resolutions/ (%d), so an answer is missing here. Ask the person again: ', $this->pipeline['unreadable_answers'] ?? []);
     }
 
     /** @param array{id: string, severity: string, message: string, evidence: list<string>, ...} $finding */
@@ -173,8 +238,10 @@ final readonly class RunPipelineLines
         $results = 0;
         $findings = 0;
         $remarks = 0;
+        $answers = 0;
         foreach ($this->pipeline['results'] as $result) {
             $remarks += count($result['observations']);
+            $answers += isset($result['answer']) && !in_array($result, $shown, true) ? 1 : 0;
             if (self::passed($result)) {
                 $remarks += count($result['findings']);
             } elseif (!in_array($result, $shown, true)) {
@@ -188,6 +255,9 @@ final readonly class RunPipelineLines
         }
         if ($remarks > 0) {
             $left[] = sprintf($rows->text('non-blocking remarks: %d'), $remarks);
+        }
+        if ($answers > 0) {
+            $left[] = sprintf($rows->text('stops that a person resolved: %d'), $answers);
         }
         if ($left !== []) {
             $rows->add($rows->text('Only in the full report: ') . implode('; ', $left));
@@ -223,7 +293,20 @@ final readonly class RunPipelineLines
             $result['stage_id'],
             $result['outcome'],
             $result['attempt'],
-        );
+        ) . (isset($result['answer']) ? self::resolvedBy($rows, $result['answer']) : '');
+    }
+
+    /** @param PipelineAnswer $answer */
+    private static function resolvedBy(WorkflowCardRows $rows, array $answer): string
+    {
+        $others = $answer['also_for'] ?? [];
+
+        return sprintf($rows->text(match (true) {
+            $answer['route'] === AttentionResolution::ROUTE_REPAIR => ', repair authorized by %s',
+            $answer['response'] === null => ', resolved by %s without an answer',
+            default => ', answered by %s',
+        }), mb_strimwidth(WorkflowTextRows::clean($answer['resolved_by']), 0, self::ACTOR_COLUMNS, '…', 'UTF-8'))
+            . ($others === [] ? '' : sprintf($rows->text(' (also for %s)'), implode(', ', $others)));
     }
 
     private static function noResult(WorkflowCardRows $rows, string $stageId): string

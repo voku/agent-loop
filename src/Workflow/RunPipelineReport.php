@@ -6,6 +6,8 @@ namespace voku\AgentLoop\Workflow;
 
 use InvalidArgumentException;
 use RuntimeException;
+use voku\AgentLoop\Execution\AttentionResolution;
+use voku\AgentLoop\Execution\AttentionResolutionStore;
 use voku\AgentLoop\Execution\ExecutionEvidenceStore;
 use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
@@ -23,6 +25,7 @@ use voku\AgentLoop\Run\RunRetirementStore;
  * Read-only. It names results as they were accepted and never says that a later round resolved an earlier finding.
  *
  * @phpstan-type PipelineStage array{stage_id: string, kind: 'change'|'check'|'review'|'other'}
+ * @phpstan-type PipelineAnswer array{resolved_by: string, resolved_at: string, route: string|null, response: string|null, also_for?: non-empty-list<string>}
  * @phpstan-type PipelineResult array{
  *     stage_id: string,
  *     attempt: int,
@@ -30,7 +33,8 @@ use voku\AgentLoop\Run\RunRetirementStore;
  *     current_round: bool,
  *     summary: string,
  *     observations: list<string>,
- *     findings: list<array{id: string, severity: string, message: string, evidence: list<string>}>
+ *     findings: list<array{id: string, severity: string, message: string, evidence: list<string>}>,
+ *     answer?: PipelineAnswer
  * }
  * @phpstan-type PipelineReport array{
  *     status: 'none'|'unreadable'|'in_progress'|'attention'|'complete',
@@ -42,7 +46,8 @@ use voku\AgentLoop\Run\RunRetirementStore;
  *     files: list<string>,
  *     excluded_files: list<string>,
  *     stages: list<PipelineStage>,
- *     results: list<PipelineResult>
+ *     results: list<PipelineResult>,
+ *     unreadable_answers?: list<string>
  * }
  */
 final readonly class RunPipelineReport
@@ -120,12 +125,14 @@ final readonly class RunPipelineReport
     /**
      * What the accepted results hold, each checked against the plan and its evidence.
      *
-     * @return array{accepted_state: string|null, files: list<string>, excluded_files: list<string>, results: list<PipelineResult>}
+     * @return array{accepted_state: string|null, files: list<string>, excluded_files: list<string>, results: list<PipelineResult>, unreadable_answers?: list<string>}
      */
     private function accepted(ExecutionState $state, ExecutionPlan $plan): array
     {
         $roundStarts = self::roundStarts($state, $plan);
         $evidence = new ExecutionEvidenceStore($this->rootPath);
+        $stored = (new AttentionResolutionStore($this->rootPath))->readableForTask($plan->taskId);
+        $answers = self::answers($stored['resolutions'], $plan);
         $built = false;
         $results = [];
         $files = [];
@@ -140,7 +147,11 @@ final readonly class RunPipelineReport
                 array_push($files, ...self::paths($sources, '/^(?:workspace|git-base)-file:(.+)$/s'));
                 array_push($excluded, ...self::paths($sources, '/^excluded-file:(.+)$/s'));
             }
-            $results[] = self::result($result, $current);
+            $answer = $answers[$result->stageId][$result->attempt] ?? null;
+            if ($answer !== null && ($others = self::otherRejections($state, $plan, $index)) !== []) {
+                $answer['also_for'] = $others;
+            }
+            $results[] = self::result($result, $current) + ($answer === null ? [] : ['answer' => $answer]);
         }
 
         return [
@@ -149,7 +160,51 @@ final readonly class RunPipelineReport
             'files' => self::sorted($files),
             'excluded_files' => self::sorted($excluded),
             'results' => $results,
-        ];
+        ] + ($stored['unreadable'] === [] ? [] : ['unreadable_answers' => $stored['unreadable']]);
+    }
+
+    /**
+     * The other reviews that asked for changes in the round of a review: a person who answers it decides about all.
+     *
+     * @return list<string>
+     */
+    private static function otherRejections(ExecutionState $state, ExecutionPlan $plan, int $index): array
+    {
+        $rejected = static fn (StageResult $result): bool => $result->outcome === StageOutcome::CHANGES_REQUIRED;
+        $answered = $state->history[$index]->result;
+        $others = [];
+        while ($rejected($answered) && --$index >= 0 && !$plan->stage($state->history[$index]->result->stageId)->mayMutate) {
+            $result = $state->history[$index]->result;
+            if ($rejected($result) && $result->stageId !== $answered->stageId) {
+                array_unshift($others, $result->stageId);
+            }
+        }
+
+        return array_values(array_unique($others));
+    }
+
+    /**
+     * How a person resolved the stops of this Run, by the stage and the attempt that stopped. The answer to a review
+     * round belongs to the review that the round stopped on, so it appears once.
+     *
+     * @param list<AttentionResolution> $resolutions
+     * @return array<string, array<int, PipelineAnswer>>
+     */
+    private static function answers(array $resolutions, ExecutionPlan $plan): array
+    {
+        $answers = [];
+        foreach ($resolutions as $resolution) {
+            if ($resolution->runId === $plan->runId && $resolution->contractRevision === $plan->contractRevision && $resolution->executionPlanDigest === $plan->digest()) {
+                $answers[$resolution->stageId][$resolution->attempt] = [
+                    'resolved_by' => $resolution->actor,
+                    'resolved_at' => $resolution->resolvedAt,
+                    'route' => $resolution->route,
+                    'response' => $resolution->response,
+                ];
+            }
+        }
+
+        return $answers;
     }
 
     /**
