@@ -25,6 +25,15 @@ final readonly class RunVerificationReceipt
     ) {
     }
 
+    /** Whether this Run wrote the receipt, for the Contract it is bound to. The verdict is another question. */
+    public function belongsTo(GovernedRun $run): bool
+    {
+        return $this->runId === $run->runId
+            && $this->taskId === $run->taskId
+            && $this->contractRevision === $run->contractRevision
+            && hash_equals($run->contractSource['sha256'], $this->contractSha256);
+    }
+
     /**
      * The identity this receipt hands to its successor when a newer implementation of the same
      * governed Run is verified.

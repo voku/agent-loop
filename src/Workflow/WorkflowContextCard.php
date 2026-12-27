@@ -63,17 +63,41 @@ final readonly class WorkflowContextCard
     }
 
     /**
-     * The state of the receipt, for the text report as well. The receipt of a closed revision stays on disk when the
-     * task is planned again, so it names its revision when that is not the current one.
+     * The state of the receipt, for the text report as well.
      *
      * @param array<string, mixed> $report
      */
     public function receipt(array $report): string
     {
-        $revision = $report['verification']['contract_revision'];
+        return sprintf($this->catalog->text('Verification receipt: %s'), $report['verification']['status']) . $this->receiptNote($report);
+    }
 
-        return sprintf($this->catalog->text('Verification receipt: %s'), $report['verification']['status'])
-            . ($revision === null || $revision === $report['contract']['revision'] ? '' : sprintf($this->catalog->text(' (of revision %d, not of the current one)'), $revision));
+    /**
+     * What the state of the receipt does not say: that another Run wrote it, or that it is of an earlier revision. The
+     * receipt of a closed revision stays on disk when the task is planned again.
+     *
+     * @param array<string, mixed> $report
+     */
+    public function receiptNote(array $report): string
+    {
+        $revision = $report['verification']['contract_revision'];
+        if (($report['verification']['belongs_to_run'] ?? null) === false) {
+            return $this->catalog->text(' (does not belong to this Run, its checks do not count here)');
+        }
+
+        return ($revision === null || $revision === $report['contract']['revision'] ? '' : sprintf($this->catalog->text(' (of revision %d, not of the current one)'), $revision));
+    }
+
+    /**
+     * That nobody reviewed the change of a `quick` task; its status alone reads like the result of a review.
+     *
+     * @param array<string, mixed> $report
+     */
+    public function reviewNote(array $report): string
+    {
+        return $report['review']['acknowledged_by'] === ReviewAcknowledgement::FAST_PATH_ACTOR && (new RunPipelineLines($report['pipeline']))->withoutReviews()
+            ? $this->catalog->text(' (quick, nobody reviewed the change)')
+            : '';
     }
 
     /**
