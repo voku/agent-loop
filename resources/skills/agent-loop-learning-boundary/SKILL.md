@@ -78,7 +78,7 @@ Findings are **not** durable memory. A Run learning close-out records what happe
 
    Do not choose `no_durable_learning` merely to make the Run complete.
 
-4. **Optional Post-Close Work:** After `findings_recorded`, a complete `finish` lists optional post-close work in `optional_follow_ups`. Its `finding_classify` entry names the Findings Learning still offers to classify: run its `command_template` for each one with the `agent-learning-consumer` skill. Its `learning_note` entry names Findings classified `ADD_LEARNING_NOTE`, for `agent-learning-note`. The Run is already complete, and neither step approves guidance.
+4. **Optional Post-Close Work:** After `findings_recorded`, a complete `finish` lists optional post-close work in `optional_follow_ups`. Its `finding_classify` entry names the Findings Learning still offers to classify: run its `command_template` for each one with the `agent-learning-consumer` skill. The text output prints that command with the Finding id. Its `learning_note` entry names Findings classified `ADD_LEARNING_NOTE`, for `agent-learning-note`. The Run is already complete, and neither step approves guidance.
 
 5. **Where a Confirmed Lesson Belongs:** Take the first of these that can hold it, as its own change that a human reviews:
    - a test, or a PHPStan or CI rule, when a machine can decide whether the code is right;

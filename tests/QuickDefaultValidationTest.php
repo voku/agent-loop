@@ -7,6 +7,9 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use voku\AgentLearning\FindingClassifier;
+use voku\AgentLearning\LearningClassification;
+use voku\AgentLearning\ValidationCase;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
@@ -662,6 +665,82 @@ final class QuickDefaultValidationTest extends TestCase
         }
 
         return json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    /** Recall offers a Finding by its path only, so one that was captured without a scope reached no later task. */
+    public function testTheFinishTextFillsTheScopeOfASuggestedFindingWithoutTheChangelog(): void
+    {
+        file_put_contents($this->root . '/CHANGELOG.md', "# Changelog\n");
+        file_put_contents($this->root . '/src/My Foo.php', "<?php\n");
+        $this->commit('{}');
+        self::assertSame(['src/Foo.php', 'src/My Foo.php', 'CHANGELOG.md'], $this->quick('QUICK-HINT', 'src/Foo.php,src/My Foo.php')['scope']);
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n// fixed\n");
+
+        $text = $this->finishText('QUICK-HINT');
+
+        self::assertStringContainsString("agent-loop learn capture --task QUICK-HINT --by <actor> --observation TEXT --hypothesis TEXT --evidence TEXT --scope 'src/Foo.php' --scope 'src/My Foo.php'\n", $text);
+        self::assertStringContainsString('Change it to where the lesson applies.', $text);
+
+        $this->quick('QUICK-LOG', 'CHANGELOG.md');
+        file_put_contents($this->root . '/CHANGELOG.md', "# Changelog\n\n- Foo is fixed.\n");
+        self::assertStringContainsString("--evidence TEXT --scope PATH\n", $this->finishText('QUICK-LOG'), 'the agent has to name where the lesson applies');
+    }
+
+    public function testTheFinishTextNamesTheRecordedFindingAndItsClassifyStepInsteadOfAskingForOne(): void
+    {
+        $this->commit('{"prompting": {"language": "en"}}');
+        $this->quick('QUICK-FOUND', 'src/Foo.php');
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n// fixed\n");
+
+        $first = $this->finishText('QUICK-FOUND', [
+            '--by', 'lars',
+            '--finding-observation', 'Foo was wrong.',
+            '--finding-hypothesis', 'Nobody checked it.',
+            '--finding-conclusion', 'Check Foo.',
+            '--finding-confidence', 'high',
+            '--finding-sensitivity', 'public',
+        ]);
+
+        $files = glob($this->root . '/.agent-loop/learning/findings/validated/*.json') ?: [];
+        self::assertCount(1, $files);
+        $id = basename($files[0], '.json');
+        foreach ([$first, $this->finishText('QUICK-FOUND')] as $text) {
+            self::assertStringContainsString('Recorded as Finding: ' . $id . "\n", $text);
+            self::assertStringContainsString('ADD_LEARNING_NOTE', $text);
+            self::assertStringContainsString('  agent-loop learn finding-classify ' . $id . ' <classification> ', $text);
+            self::assertStringNotContainsString('record a Finding:', $text);
+            self::assertStringNotContainsString('learn capture', $text);
+        }
+
+        (new FindingClassifier())->classify(
+            root: $this->root . '/.agent-loop/learning',
+            findingId: $id,
+            classification: LearningClassification::ADD_LEARNING_NOTE,
+            patternKey: 'foo.check',
+            validationCase: new ValidationCase(given: 'A Foo.', when: 'It changes.', then: 'It is checked.'),
+        );
+        $classified = $this->finishText('QUICK-FOUND');
+        self::assertStringContainsString('Recorded as Finding: ' . $id . "\n", $classified);
+        self::assertStringNotContainsString('finding-classify', $classified);
+
+        unlink($files[0]);
+        $missing = $this->finishText('QUICK-FOUND');
+        self::assertStringContainsString('The Findings of this Run could not be read: ', $missing);
+        self::assertStringContainsString($id, $missing);
+    }
+
+    /** @param list<string> $options */
+    private function finishText(string $taskId, array $options = []): string
+    {
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorCommand($this->root))->run('finish', [$taskId, ...$options]);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+        self::assertSame(0, $exit, $output);
+
+        return $output;
     }
 
     private function exitCode(string $command): int

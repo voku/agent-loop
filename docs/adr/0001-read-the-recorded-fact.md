@@ -1,6 +1,6 @@
 # 0001: Record a fact when it happens and read that record later
 
-Status: proposed. It is accepted when a maintainer merges it.
+Status: accepted on 2026-12-27.
 
 ## Context
 

@@ -21,6 +21,7 @@ use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
+use voku\AgentLearning\LearningClassification;
 use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Cli\OptionTokens;
@@ -1530,8 +1531,7 @@ final readonly class HostFrontDoorCommand
                 // Human-facing only. In the JSON contract an optional prompt reads
                 // as a required step, and agents dutifully answered it with Findings
                 // that almost never became guidance.
-                echo "\n" . $catalog->text('Optional: if this run exposed a reusable lesson, record a Finding:') . "\n  "
-                    . 'agent-loop learn capture --task ' . $taskId->value . ' --by <actor> --observation TEXT --hypothesis TEXT --evidence TEXT [--scope PATH]' . "\n";
+                echo "\n" . self::terminalLines($this->findingLines($taskId->value, $catalog));
             }
             foreach ($learningMaintenance as $item) {
                 echo "\n" . $catalog->text('Learning maintenance (advisory): ') . $item['message'] . "\n  " . $item['review_command'] . "\n";
@@ -1567,6 +1567,55 @@ final readonly class HostFrontDoorCommand
             // as a review without reviewer results.
             return [$catalog->text('Review result summary unavailable: ') . $exception->getMessage()];
         }
+    }
+
+    /**
+     * The Findings this Run recorded and how to classify them, or how to record one when it has none.
+     *
+     * @return list<string>
+     */
+    private function findingLines(string $taskId, MessageCatalog $catalog): array
+    {
+        $projector = new HostLearningNoteFollowUpProjector($this->rootPath);
+        try {
+            $recorded = $projector->recordedFindingIds($taskId);
+            $followUps = $projector->project($taskId);
+        } catch (Throwable $exception) {
+            // The Run is closed; as in the JSON (follow_up_warnings) this names the failure and changes nothing.
+            return [$catalog->text('The Findings of this Run could not be read: ') . $exception->getMessage()];
+        }
+        if ($recorded !== []) {
+            $lines = [$catalog->text('Recorded as Finding: ') . implode(', ', $recorded)];
+            foreach ($followUps as $followUp) {
+                if ($followUp['kind'] !== 'finding_classify') {
+                    continue;
+                }
+                $lines[] = sprintf(
+                    $catalog->text('Optional: classify it, so that Learning can make a skill or a note of it, or drop it (%s):'),
+                    implode(', ', array_column(LearningClassification::cases(), 'value')),
+                );
+                foreach ($followUp['finding_ids'] as $findingId) {
+                    $lines[] = '  ' . str_replace('<finding-id>', $findingId, $followUp['command_template']);
+                }
+            }
+
+            return $lines;
+        }
+
+        try {
+            $scope = (new TaskContractStore($this->rootPath))->find($taskId)->scope ?? [];
+        } catch (Throwable) {
+            $scope = [];
+        }
+        // `quick` adds the changelog by itself, and a Finding with that path would reach nearly every later task.
+        $paths = array_filter($scope, static fn (string $path): bool => !self::isChangelog($path));
+        $options = $paths === [] ? ' --scope PATH' : implode('', array_map(static fn (string $path): string => ' --scope ' . escapeshellarg($path), $paths));
+
+        return [
+            $catalog->text('Optional: if this run exposed a reusable lesson, record a Finding:'),
+            '  agent-loop learn capture --task ' . $taskId . ' --by <actor> --observation TEXT --hypothesis TEXT --evidence TEXT' . $options,
+            '  ' . $catalog->text('Only later tasks on the files in --scope get the Finding. Change it to where the lesson applies.'),
+        ];
     }
 
     /**
