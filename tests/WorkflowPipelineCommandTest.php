@@ -17,6 +17,7 @@ use voku\AgentLoop\Execution\ExecutionStage;
 use voku\AgentLoop\Execution\ExecutionStageKind;
 use voku\AgentLoop\Execution\ExecutionState;
 use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Execution\ReviewTriageGuidance;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
@@ -112,6 +113,35 @@ final class WorkflowPipelineCommandTest extends TestCase
             $stage["prompt"],
         );
         self::assertStringNotContainsString("php -l src/Foo.php | test -f src/Foo.php", $stage["prompt"]);
+        self::assertStringNotContainsString('Right after you submit completed', $stage["prompt"]);
+
+        // The checks follow a build at once, not after the reviews, so its prompt must not send the builder through all of them first.
+        self::assertSame(0, $this->captureRun($command, ["submit", "PIPE-VALIDATION-LINES", "--outcome=completed"])["exit"]);
+        $buildRes = $this->captureRun($command, ["stage", "PIPE-VALIDATION-LINES", "--format=json"]);
+        $build = json_decode($buildRes["stdout"], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame("build", $build["stage_id"]);
+        self::assertStringContainsString(
+            "Required validation (agent-loop runs each command separately right after you submit, before the next review):\n- php -l src/Foo.php\n- test -f src/Foo.php\n"
+            . sprintf(ReviewTriageGuidance::CHECKED_AFTER_SUBMIT, 'required') . "\n",
+            $build["prompt"],
+        );
+    }
+
+    public function testABuildIsToldWhichAcceptanceCommandsDoNotRunAfterItsSubmit(): void
+    {
+        foreach (["PIPE-ACCEPTANCE-ONLY" => ["php -l src/Foo.php", "test -f src/Foo.php"], "PIPE-ALL-COVERED" => ["php -l src/Foo.php"]] as $taskId => $acceptance) {
+            $this->prepareSurgicalRun($taskId, validation: $acceptance, preReview: ["php -l src/Foo.php"]);
+            $command = new WorkflowPipelineCommand($this->root);
+            self::assertSame(0, $this->captureRun($command, ["submit", $taskId, "--outcome=completed"])["exit"]);
+            $build = json_decode($this->captureRun($command, ["stage", $taskId, "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);
+
+            self::assertStringContainsString("\n" . sprintf(ReviewTriageGuidance::CHECKED_AFTER_SUBMIT, 'pre-review') . "\n", $build["prompt"]);
+            self::assertSame(
+                $taskId === "PIPE-ACCEPTANCE-ONLY",
+                str_contains($build["prompt"], ReviewTriageGuidance::NOT_CHECKED_AFTER_SUBMIT),
+                $taskId,
+            );
+        }
     }
 
     public function testMutatingStageGuidesSubmissionFromTheEditedWorkspace(): void
@@ -1227,11 +1257,12 @@ final class WorkflowPipelineCommandTest extends TestCase
      * @param list<string> $validation
      * @param list<string> $files
      */
-    private function prepareSurgicalRun(string $taskId, array $validation = ["php -l src/Foo.php"], array $files = ["src/Foo.php"]): void
+    private function prepareSurgicalRun(string $taskId, array $validation = ["php -l src/Foo.php"], array $files = ["src/Foo.php"], array $preReview = []): void
     {
         ob_start();
         (new WorkflowPlanCommand($this->root))->run([
             $taskId,
+            ...array_merge(...array_map(static fn (string $command): array => ["--pre-review-validation", $command], $preReview)),
             "--by", "lars",
             ...array_merge(...array_map(static fn (string $f): array => ["--file", $f], $files)),
             "--goal", "Pipeline execution test.",

@@ -41,6 +41,12 @@ final class ReviewTriageGuidance
      */
     public const string BUILD_EVIDENCE = 'Before you submit, check every functional or technical statement this change adds or changes (docs, CHANGELOG, comments, messages) against concrete evidence (the code, a test or a probe).';
 
+    /** A mutating stage that its plan follows with a validation of the candidate; %1$s names the list that runs there. */
+    public const string CHECKED_AFTER_SUBMIT = 'Right after you submit completed, agent-loop runs the %1$s validation on your candidate. A failure comes back to this stage with its output; repeated failures stop for a person. Before you submit, run the checks that cover your change, and in a repair also the part that failed. Leave a long command to that run, instead of waiting for it here, only when it is in the %1$s validation list.';
+
+    /** The same stage, when the plan accepts with commands that this run does not have. */
+    public const string NOT_CHECKED_AFTER_SUBMIT = 'That run does not cover an acceptance command that is missing from the pre-review list: verify runs it only after the reviews, and a failure there stops for a person. Run such a command yourself before you submit when your change can affect it.';
+
     /** A read-only stage whose summary the next build receives. */
     public const string INVESTIGATION_NOTES = 'When you submit completed, the build stage gets your summary and may run in another context, which knows nothing else of your work. Write for it: the entry points and callers as path:line, what is still open, and what you ruled out and why. Mark what you did not check. Keep it short, the most important first: a long text is cut at its end.';
 
