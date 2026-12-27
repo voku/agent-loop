@@ -42,10 +42,10 @@ final class ReviewTriageGuidance
     public const string BUILD_EVIDENCE = 'Before you submit, check every functional or technical statement this change adds or changes (docs, CHANGELOG, comments, messages) against concrete evidence (the code, a test or a probe).';
 
     /** A read-only stage whose summary the next build receives. */
-    public const string INVESTIGATION_NOTES = 'The build stage gets your summary and may run in another context, which knows nothing else of your work. Write for it: the entry points and callers as path:line, what you ruled out and why, and what is still open. Mark what you did not check.';
+    public const string INVESTIGATION_NOTES = 'The build stage gets your summary and may run in another context, which knows nothing else of your work. Write for it: the entry points and callers as path:line, what is still open, and what you ruled out and why. Mark what you did not check. Keep it short, the most important first: a long text is cut at its end.';
 
-    /** A mutating stage whose summary a later repair receives. */
-    public const string BUILD_NOTES = 'A later repair gets your summary and may run in another context. Name each decision that the diff does not explain, with its reason, and what you tried and dropped.';
+    /** A mutating stage whose summary every later mutating stage receives. */
+    public const string BUILD_NOTES = 'Each later stage that changes the code, such as a repair, gets your summary and may run in another context. Name each decision that the diff does not explain, with its reason, and what you tried and dropped. Keep it short, the most important first: a long text is cut at its end.';
 
     /** Lead of the premise check for the first review round of a Run. */
     public const string PREMISE_CHECK_FIRST_ROUND = 'This repair answers the first review round of this Run. Check the premise now only when concrete evidence calls for it; from the second round on it is required.';
