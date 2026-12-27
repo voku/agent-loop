@@ -14,6 +14,7 @@ use voku\AgentLoop\Presentation\TerminalText;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\RecallOutputRoot;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunVerificationReceipt;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
 use voku\AgentRecallCompiler\Output\CompiledRecallOutputPaths;
@@ -274,6 +275,10 @@ final readonly class WorkflowReportCommand
 
         $evidence = $session === null ? [] : (new ValidationEvidenceStore())->all($session);
         $receipt = (new RunVerificationReceiptStore($this->rootPath))->find($taskId);
+        // The checks of another Run say nothing about this one, also when the task, revision and command are the same.
+        if ($receipt !== null && !$this->receiptIsOfThisRun($receipt)) {
+            $receipt = null;
+        }
         $result = [];
         foreach ($contract->validation as $command) {
             $exact = array_values(array_filter(
@@ -342,7 +347,14 @@ final readonly class WorkflowReportCommand
         return $result;
     }
 
-    /** @return array{status: string, path: string, run_id: string|null, contract_revision: int|null} */
+    private function receiptIsOfThisRun(RunVerificationReceipt $receipt): bool
+    {
+        $run = (new GovernedRunStore($this->rootPath))->find($receipt->taskId);
+
+        return $run !== null && $receipt->belongsTo($run);
+    }
+
+    /** @return array{status: string, path: string, run_id: string|null, contract_revision: int|null, belongs_to_run: bool|null} */
     private function verificationReport(string $taskId): array
     {
         $store = new RunVerificationReceiptStore($this->rootPath);
@@ -353,6 +365,7 @@ final readonly class WorkflowReportCommand
                 'path' => $this->relativePath($store->path($taskId)),
                 'run_id' => null,
                 'contract_revision' => null,
+                'belongs_to_run' => null,
             ];
         }
 
@@ -361,6 +374,7 @@ final readonly class WorkflowReportCommand
             'path' => $this->relativePath($receipt->path),
             'run_id' => $receipt->runId,
             'contract_revision' => $receipt->contractRevision,
+            'belongs_to_run' => $this->receiptIsOfThisRun($receipt),
         ];
     }
 
@@ -598,7 +612,8 @@ final readonly class WorkflowReportCommand
             echo TerminalText::line('Verify · ' . $row['command'] . ' · ' . $row['url'] . ' · '
                 . ($row['coverage'] === 'declared' ? $catalog->text('Observed mapped steps. No human attested.') : sprintf($catalog->text('Attested by %s'), $row['attested_by']))) . "\n";
         }
-        echo (new WorkflowContextCard($catalog))->receipt($report) . "\n";
+        $card = new WorkflowContextCard($catalog);
+        echo $card->receipt($report) . "\n";
         $recall = $report['recall'];
         echo sprintf(
             $catalog->text('Recall: %s, outcome draft %s, %d logged outcome(s)'),
@@ -609,7 +624,7 @@ final readonly class WorkflowReportCommand
         $review = $report['review'];
         $pipeline = new RunPipelineLines($report['pipeline']);
         echo sprintf($catalog->text('Review: %s'), $review['exists'] ? ($review['invalid'] ? $catalog->text('invalid') : $review['status']) : $missing)
-            . ($review['acknowledged_by'] === ReviewAcknowledgement::FAST_PATH_ACTOR && $pipeline->withoutReviews() ? $catalog->text(' (quick, nobody reviewed the change)') : '') . "\n";
+            . $card->reviewNote($report) . "\n";
         $reviews = $pipeline->reviews($catalog);
         echo $reviews === [] ? '' : implode("\n", $reviews) . "\n";
         $learning = $report['learning'];

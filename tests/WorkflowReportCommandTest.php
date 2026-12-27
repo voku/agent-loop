@@ -7,10 +7,13 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use voku\AgentLoop\Presentation\MessageCatalog;
+use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowHistoryCommand;
 use voku\AgentLoop\Workflow\WorkflowInteractionCommand;
 use voku\AgentLoop\Workflow\WorkflowReportCommand;
+use voku\AgentLoop\Workflow\WorkflowReportHtmlRenderer;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
@@ -283,6 +286,107 @@ final class WorkflowReportCommandTest extends TestCase
         $json = $this->runReport(['ABC-123', '--format', 'json'])['output'];
         putenv('AGENT_LOOP_HOST_SESSION_ID');
         self::assertSame($json, $this->runReport(['ABC-123', '--format', 'json'])['output']);
+    }
+
+    /** The receipt of another Run of the same task and revision counted as this Run's own successful check. */
+    public function testAReceiptOfAnotherRunCountsForNothing(): void
+    {
+        $this->finishQuickFix();
+        // Without the Session, the receipt is the only record of the checks.
+        rename($this->root . '/.agent-loop/sessions', $this->root . '/sessions-aside');
+        $path = $this->root . '/.agent-loop/runs/ABC-123/verification.json';
+        $own = (string) file_get_contents($path);
+        $report = fn (string $format): string => $this->runReport(['ABC-123', '--format', $format])['output'];
+        $json = static fn (string $output): array => json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        $note = ' (does not belong to this Run, its checks do not count here)';
+
+        $data = $json($report('json'));
+        self::assertSame(['passed', 'verification_receipt', true], [$data['validation'][0]['status'], $data['validation'][0]['source'], $data['verification']['belongs_to_run']]);
+        self::assertStringContainsString('1 of 1 passed', $report('card'));
+        foreach (['text', 'card', 'html'] as $format) {
+            self::assertStringNotContainsString($note, $report($format), $format);
+        }
+
+        foreach (['run_id' => 'run:ABC-123:0123456789abcdef', 'contract_sha256' => 'sha256:' . str_repeat('a', 64)] as $field => $foreign) {
+            file_put_contents($path, json_encode([$field => $foreign] + $json($own), JSON_THROW_ON_ERROR));
+            $before = $this->files();
+            $data = $json($report('json'));
+            self::assertSame('missing', $data['validation'][0]['status'], $field);
+            self::assertNull($data['validation'][0]['exit_code'], $field);
+            // What the receipt says stays readable.
+            self::assertSame(['satisfied', 1, false], [$data['verification']['status'], $data['verification']['contract_revision'], $data['verification']['belongs_to_run']], $field);
+            self::assertStringContainsString('0 of 1 passed', $report('card'), $field);
+            foreach (['text' => "Verification receipt: satisfied$note\n", 'card' => 'Verification receipt: satisfied (does not belong to this Run', 'html' => '<td>Verification receipt</td><td>satisfied' . $note . '</td>'] as $format => $expected) {
+                self::assertStringContainsString($expected, $report($format), $field . ' ' . $format);
+            }
+            self::assertSame($before, $this->files(), 'a report changes nothing');
+        }
+
+        unlink($path);
+        $data = $json($report('json'));
+        self::assertSame(['missing', 'missing', null], [$data['validation'][0]['status'], $data['verification']['status'], $data['verification']['belongs_to_run']]);
+
+        // What the Session recorded counts, whatever the receipt says.
+        rename($this->root . '/sessions-aside', $this->root . '/.agent-loop/sessions');
+        file_put_contents($path, json_encode(['run_id' => 'run:ABC-123:0123456789abcdef'] + $json($own), JSON_THROW_ON_ERROR));
+        $data = $json($report('json'));
+        self::assertSame(['passed', 'session'], [$data['validation'][0]['status'], $data['validation'][0]['source']]);
+    }
+
+    /** The page showed `fast-path-preapproval` and `warn`, which reads like a decision and a review. */
+    public function testThePageSaysThatNobodyApprovedOrReviewedAQuickFix(): void
+    {
+        $this->finishQuickFix();
+        $page = $this->runReport(['ABC-123', '--format', 'html'])['output'];
+        foreach ([
+            '<td>Approval</td><td>approved by fast-path-preapproval (quick, no human approval)</td>',
+            '<td>Review status</td><td>warn (quick, nobody reviewed the change)</td>',
+            '<td>Review acknowledged by</td><td>fast-path-auto-review (automatic, no person)</td>',
+            'r1 · approved (quick, no human approval)',
+        ] as $row) {
+            self::assertStringContainsString($row, $page);
+        }
+
+        $report = (new WorkflowReportCommand($this->root))->buildReport('ABC-123');
+        $german = WorkflowReportHtmlRenderer::render($report, null, MessageCatalog::forLanguage('de'));
+        self::assertStringContainsString('<td>Review-Status</td><td>warn (quick, niemand hat die Änderung geprüft)</td>', $german);
+        self::assertStringContainsString('fast-path-auto-review (automatisch, keine Person)', $german);
+
+        // A person, a reviewer and a record that cannot be read are no automatic review.
+        $report['contract']['approval']['by'] = 'lars';
+        $report['review']['acknowledged_by'] = '<b>lars</b>';
+        $page = WorkflowReportHtmlRenderer::render($report, null);
+        self::assertStringContainsString('<td>Approval</td><td>approved by lars</td>', $page);
+        self::assertStringContainsString('<td>Review status</td><td>warn</td>', $page);
+        self::assertStringContainsString('<td>&lt;b&gt;lars&lt;/b&gt;</td>', $page);
+        $report['review']['acknowledged_by'] = 'fast-path-auto-review';
+        $reviewed = ['kind' => 'review', 'stage_id' => 'correctness-review'];
+        foreach ([['stages' => [$reviewed]] + $report['pipeline'], ['status' => 'unreadable'] + $report['pipeline']] as $pipeline) {
+            $page = WorkflowReportHtmlRenderer::render(['pipeline' => $pipeline] + $report, null);
+            self::assertStringContainsString('<td>Review status</td><td>warn</td>', $page);
+            self::assertStringContainsString('fast-path-auto-review (automatic, no person)', $page);
+        }
+        $report['review']['acknowledged_by'] = null;
+        self::assertStringContainsString('<td>Review acknowledged by</td><td>nobody</td>', WorkflowReportHtmlRenderer::render($report, null));
+    }
+
+    /** ABC-123 as a `quick` task that is finished: its Run is closed, and nobody approved or reviewed it. */
+    private function finishQuickFix(): void
+    {
+        $this->write('.gitignore', "/.agent-loop/\n/sessions-aside/\n");
+        $this->write('src/Foo.php', "<?php\n");
+        $git = 'git -C ' . escapeshellarg($this->root) . ' -c user.email=x@y.test -c user.name=X ';
+        exec('git init -q ' . escapeshellarg($this->root) . ' && ' . $git . 'add -A && ' . $git . 'commit -qm base 2>&1', $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+        ob_start();
+        try {
+            (new HostFrontDoorCommand($this->root))->run('quick', ['ABC-123', 'Fix Foo', '--file=src/Foo.php', '--format=json']);
+            $this->write('src/Foo.php', "<?php\n// fixed\n");
+            $exit = (new HostFrontDoorCommand($this->root))->run('finish', ['ABC-123', '--format=json']);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+        self::assertSame(0, $exit, $output);
     }
 
     public function testInvalidInputDoesNotWriteArtifacts(): void

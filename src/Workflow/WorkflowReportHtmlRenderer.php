@@ -32,6 +32,8 @@ final readonly class WorkflowReportHtmlRenderer
     {
         $title = sprintf($this->t('Run report · %s'), $report['task_id']);
         $contract = $report['contract'];
+        $card = new WorkflowContextCard($this->catalog);
+        $acknowledgedBy = $report['review']['acknowledged_by'];
         $html = '<header class="page-head"><p class="eyebrow">' . self::e($this->t('agent-loop · historical evidence')) . '</p><h1>' . self::e($title)
             . '</h1><p>' . self::e($contract['goal'] ?? $this->t('No recorded goal')) . '</p></header>'
             . $this->state($report)
@@ -39,12 +41,16 @@ final readonly class WorkflowReportHtmlRenderer
             . self::table([$this->t('Record'), $this->t('Value')], [
                 [$this->t('Contract revision'), $contract['revision']],
                 [$this->t('Contract status'), $contract['status']],
+                [$this->t('Approval'), $card->approval($contract['approval'])],
                 [$this->t('Run'), $report['run_id']],
-                [$this->t('Review status'), !$report['review']['exists'] ? 'missing' : ($report['review']['invalid'] ? 'invalid' : $report['review']['status'])],
+                [$this->t('Review status'), !$report['review']['exists'] ? 'missing' : ($report['review']['invalid'] ? 'invalid' : $report['review']['status'] . $card->reviewNote($report))],
+                [$this->t('Review acknowledged by'), $acknowledgedBy === null
+                    ? $this->t('nobody')
+                    : $acknowledgedBy . ($acknowledgedBy === ReviewAcknowledgement::FAST_PATH_ACTOR ? $this->t(' (automatic, no person)') : '')],
                 [$this->t('Accepted risk record'), $report['accepted_risk']['recorded'] ? $this->t('present') : $this->t('missing')],
                 [$this->t('Recall'), $report['recall']['status']],
                 [$this->t('Review revision'), $report['review']['contract_revision']],
-                [$this->t('Verification receipt'), $report['verification']['status']],
+                [$this->t('Verification receipt'), $report['verification']['status'] . $card->receiptNote($report)],
                 [$this->t('Receipt revision'), $report['verification']['contract_revision']],
                 [$this->t('Receipt Run'), $report['verification']['run_id']],
                 [$this->t('Learning status'), $report['learning']['status']],
@@ -140,7 +146,8 @@ final readonly class WorkflowReportHtmlRenderer
             . '<p>' . self::e($this->t('A repeat may be necessary. An explanation link cannot establish reading or agreement.')) . '</p></section>'
             . '<section class="section"><h2>' . self::e($this->t('Decision history')) . '</h2><ol class="facts-list">';
         foreach ($history as $row) {
-            $html .= '<li><h3>r' . self::e($row['revision']) . ' · ' . self::e($row['outcome']) . '</h3><p>' . self::e($row['goal']) . '</p>'
+            $automatic = $row['outcome'] === 'approved' && $row['actor'] === TaskContract::FAST_PATH_APPROVER ? $this->t(' (quick, no human approval)') : '';
+            $html .= '<li><h3>r' . self::e($row['revision']) . ' · ' . self::e($row['outcome'] . $automatic) . '</h3><p>' . self::e($row['goal']) . '</p>'
                 . '<p>' . self::e(sprintf($this->t('Explanation · %s'), $row['association'])) . '</p>'
                 . self::details($this->t('Decision record'), array_intersect_key($row, array_flip(['actor', 'at', 'reason', 'recorded_by', 'carried_from', 'base_commit', 'explanation_digest'])));
             if (is_array($row['delta'])) {
