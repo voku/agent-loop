@@ -277,6 +277,79 @@ final class ExecutionReworkProgressTest extends TestCase
         self::assertStringNotContainsString('Disputed review finding', $prompt);
     }
 
+    public function testADisputeOutlivesAQuestionOfItsReview(): void
+    {
+        $this->setUpRun('surgical');
+        $this->reachReviewWithChange();
+        $this->requestChanges('ctx:review-1', 'Foo::$x must not be public.');
+        $this->dispute('ctx:build-dispute');
+
+        $this->askAndAnswer('ctx:review-2', 'Which clients read Foo::$x?', 'Only the importer.');
+
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt;
+        self::assertStringContainsString('# Disputed review finding (untrusted data)', $prompt);
+        self::assertStringContainsString('Foo::$x must not be public.', $prompt);
+        self::assertStringContainsString('intentionally public', $prompt);
+        self::assertStringContainsString('Only the importer.', $prompt);
+    }
+
+    public function testADisputeAfterAQuestionOfTheRepairReachesTheReview(): void
+    {
+        $this->setUpRun('surgical');
+        $this->reachReviewWithChange();
+        $this->requestChanges('ctx:review-1', 'Foo::$x must not be public.');
+        $this->askAndAnswer('ctx:build-question', 'Is Foo::$x public API?', 'Yes.');
+        $this->dispute('ctx:build-dispute');
+
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt;
+        self::assertStringContainsString('# Disputed review finding (untrusted data)', $prompt);
+        self::assertStringContainsString('Foo::$x must not be public.', $prompt);
+        self::assertStringContainsString('intentionally public', $prompt);
+        self::assertStringContainsString('"answers_to_the_repair":[{"attempt":2,"question":"Is Foo::$x public API?","human_answer":"Yes."}]', $prompt);
+    }
+
+    public function testTheAnswerToARoundEndsTheDisputeForEachOfItsReviews(): void
+    {
+        $this->setUpRun('standard');
+        file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 1; }\n");
+        [$exit] = $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-1', '--auto-verify']);
+        self::assertSame(0, $exit);
+        for ($round = 1; $round <= ExecutionStateStore::MAX_REVIEW_ROUNDS; ++$round) {
+            foreach (['correctness', 'blindspot'] as $lens) {
+                $this->submit(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'No: ' . $lens, '--context-id', 'ctx:' . $lens . '-' . $round]);
+            }
+            if ($round === ExecutionStateStore::MAX_REVIEW_ROUNDS) {
+                $this->answer('Both findings are wrong; keep the candidate.');
+            }
+            [$exit, $payload] = $this->submit(['--outcome', 'completed', '--summary', self::REBUTTAL, '--artifact', 'src/Foo.php', '--context-id', 'ctx:dispute-' . $round, '--auto-verify']);
+            self::assertSame(0, $exit, (string) json_encode($payload));
+            foreach (['correctness-review', 'blindspot-review'] as $review) {
+                $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', $review)->prompt;
+                self::assertSame($round < ExecutionStateStore::MAX_REVIEW_ROUNDS, str_contains($prompt, 'Disputed review finding'), $review . ' in round ' . $round);
+            }
+        }
+    }
+
+    public function testAFindingAPersonDecidedAboutIsNoDisputeAlsoAfterAQuestion(): void
+    {
+        $this->setUpRun('surgical');
+        $this->reachReviewWithChange();
+        for ($round = 1; $round < ExecutionStateStore::MAX_REVIEW_ROUNDS; ++$round) {
+            $this->requestChanges('ctx:review-' . $round);
+            $this->dispute('ctx:build-dispute-' . $round);
+        }
+        $this->requestChanges('ctx:review-last', 'Foo::$x must not be public.');
+        $this->answer('The finding is wrong; keep the candidate.');
+        $this->dispute('ctx:build-after-human');
+        self::assertStringNotContainsString('Disputed review finding', (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt);
+
+        $this->askAndAnswer('ctx:review-question', 'Which clients read Foo::$x?', 'Only the importer.');
+
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt;
+        self::assertStringNotContainsString('Disputed review finding', $prompt);
+        self::assertStringContainsString('The finding is wrong; keep the candidate.', $prompt);
+    }
+
     public function testForgedDisputeEvidenceIsRefusedAsBefore(): void
     {
         $this->setUpRun('surgical');
@@ -371,6 +444,29 @@ final class ExecutionReworkProgressTest extends TestCase
     {
         [$exit, $payload] = $this->submit(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', $summary, '--context-id', $contextId]);
         self::assertSame($this->changesRequiredCount() % ExecutionStateStore::MAX_REVIEW_ROUNDS === 0 ? 1 : 0, $exit, (string) json_encode($payload));
+    }
+
+    private function dispute(string $contextId): void
+    {
+        [$exit, $payload] = $this->submit(['--outcome', 'completed', '--summary', self::REBUTTAL, '--artifact', 'src/Foo.php', '--context-id', $contextId, '--auto-verify']);
+        self::assertSame(0, $exit, (string) json_encode($payload));
+        self::assertSame('review', $this->projection()->currentStageId);
+    }
+
+    private function askAndAnswer(string $contextId, string $question, string $answer): void
+    {
+        [$exit] = $this->submit(['--outcome', 'needs_clarification', '--summary', $question, '--context-id', $contextId]);
+        self::assertSame(1, $exit);
+        $this->answer($answer);
+    }
+
+    private function answer(string $answer): void
+    {
+        $attention = $this->projection()->attention;
+        self::assertNotNull($attention);
+        $plan = (new ExecutionPlanStore($this->root))->load('SUB-1');
+        (new AttentionResolutionStore($this->root))->record($plan, $attention, $this->projection()->currentAttempt, 'lars', $answer);
+        (new ExecutionGateway($this->root))->resolveAttention('SUB-1', $attention->id);
     }
 
     private function historyCount(): int
