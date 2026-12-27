@@ -26,11 +26,11 @@
     "repository_evidence": [
         {
             "source_ref": "resources/githooks/lib/agent-loop-hooks.sh",
-            "sha256": "1d90f16272f182b5d8bf101fadb573adaa466e5808f91fd6dc1525f4ea629873"
+            "sha256": "80883faeff2f80e5686f1dfc4ab28341b34601bdd8663a2b6b37c44013cacbce"
         },
         {
             "source_ref": "tests/GitWorkTreeDetectionTest.php",
-            "sha256": "40207189a1165f91e91d2cacc53738ef7f61836f191dc98368b58d83debe8fdd"
+            "sha256": "0734cfeb101d3a6fe02e003a7a5f8e57b7c3f12071cd29def218bf2f12821e39"
         }
     ],
     "content": {
@@ -47,6 +47,6 @@
         "examples": []
     },
     "created_at": "2026-11-19T19:34:49+00:00",
-    "updated_at": "2026-11-19T19:34:49+00:00",
+    "updated_at": "2026-12-27T16:59:05+00:00",
     "retired_reason": null
 }
