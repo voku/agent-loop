@@ -1462,7 +1462,7 @@ final readonly class ExecutionGateway
                     count($bundle->requiredValidation),
                     $result['failure'],
                     $isPreReviewValidation,
-                ) . "\n" . $tail;
+                ) . self::notRunLine(array_slice($bundle->requiredValidation, $commandNumber)) . "\n" . $tail;
                 $failureSummary = [...$summary, $failureLine];
                 if ($isPreReviewValidation) {
                     $failureSummary = $exported && isset($summary[0]) && str_starts_with($summary[0], '[export]')
@@ -1847,6 +1847,26 @@ final readonly class ExecutionGateway
             hash('sha256', $command),
             $preview,
         );
+    }
+
+    /**
+     * Names the commands that a failure kept from running, so that nobody takes them for passed. The names are short:
+     * the prompt of the repair lists every command in full.
+     *
+     * @param list<string> $commands
+     */
+    private static function notRunLine(array $commands): string
+    {
+        $names = array_map(static fn (string $command): string => mb_strimwidth(
+            trim((string) preg_replace('/[\p{C}\s]+/u', ' ', mb_scrub($command, 'UTF-8'))),
+            0,
+            160,
+            '…',
+            'UTF-8',
+        ), array_slice($commands, 0, 5));
+        $more = count($commands) - count($names);
+
+        return $names === [] ? '' : "\nNot run after this failure: " . implode('; ', $names) . ($more > 0 ? sprintf('; and %d more', $more) : '');
     }
 
     /**
