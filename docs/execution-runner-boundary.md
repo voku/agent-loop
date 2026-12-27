@@ -596,10 +596,19 @@ review gets only the stops it had a part in, and of them only its own report; wh
 the answer decided on several findings, the block says which one it was, for
 example `2 of 2`.
 
-Report and answer take at most 4 KB of escaped JSON each and are marked when cut;
-all together take at most 16 KB. When that is not enough, first the older stops
-without an answer are left out, then the reports are cut to 512 bytes, then the
-oldest answers are left out; the prompt gives both numbers. An answer whose file
+An answer that is due now stands once in the prompt, in full: in the section
+`Human response to execution Attention` or `Pending human response for ...`. Its
+block then has `human_answer_above` with the heading of that section in place of
+`human_answer` and `human_answer_truncated`; when several sections have the same
+heading, it also says which one, counted from the top, for example `(2 of 2)`.
+The recorded decision links the two, not the text, so the same answer to two
+questions stays with both. Once the answer is no longer due, the block has its text.
+
+Report and answer take at most 4 KB of escaped JSON each in a block and are marked
+when cut; the blocks are kept to 16 KB in all. When that is not enough, first the
+older stops without an answer are left out, then the reports are cut to 512 bytes,
+then the oldest answers are left out; the prompt gives both numbers. The newest
+stop and every stop whose answer is due now stay. An answer whose file
 cannot be read is named in the prompt and stops the Run only while it is the one
 that the next stage waits for.
 

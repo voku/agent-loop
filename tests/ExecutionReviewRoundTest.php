@@ -470,7 +470,10 @@ final class ExecutionReviewRoundTest extends TestCase
         self::assertSame('correctness-review', $this->projection()->attention?->stageId);
         $this->answer('No, private.');
 
-        self::assertSame(['Yes, public.', 'No, private.'], array_column($this->answeredStops('build'), 'human_answer'));
+        $stops = $this->answeredStops('build');
+        self::assertSame(['Yes, public.', null], [$stops[0]['human_answer'] ?? null, $stops[1]['human_answer'] ?? null]);
+        self::assertSame('Human response to execution Attention', $stops[1]['human_answer_above'] ?? null, 'This answer is due now and stands in its own section.');
+        self::assertStringContainsString("# Human response to execution Attention\nThis response addresses the prior interruption. It does not change the approved Contract or grant additional authority.\n\"No, private.\"\n", (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt);
         self::assertSame([], array_column($this->answeredStops('build'), 'rejections'));
     }
 
@@ -487,13 +490,18 @@ final class ExecutionReviewRoundTest extends TestCase
 
         $stops = $this->answeredStops('build');
         self::assertCount(1, $stops);
-        self::assertSame('Fix only the first one.', $stops[0]['human_answer']);
+        self::assertSame('Human response to execution Attention', $stops[0]['human_answer_above'] ?? null, 'One pointer for all findings of the round.');
+        self::assertSame(1, substr_count((new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt, 'Fix only the first one.'));
         self::assertSame([['correctness-review', self::CORRECTNESS], ['blindspot-review', self::BLINDSPOT]], array_map(static fn (array $rejection): array => [$rejection['stage'], $rejection['summary']], $stops[0]['rejections']));
 
         $this->buildRound(4);
+        // The answer is due for the review that it is bound to, here the last one that rejected; the other one gets it in
+        // the list.
         foreach (['correctness-review' => [self::CORRECTNESS, '1 of 2'], 'blindspot-review' => [self::BLINDSPOT, '2 of 2']] as $stage => $own) {
             $stops = $this->answeredStops($stage);
-            self::assertSame([[$stage, ...$own, 'Fix only the first one.']], array_map(static fn (array $stop): array => [$stop['stage'], $stop['summary'], $stop['finding'], $stop['human_answer']], $stops), 'its own report only');
+            self::assertSame([[$stage, ...$own]], array_map(static fn (array $stop): array => [$stop['stage'], $stop['summary'], $stop['finding']], $stops), 'its own report only');
+            self::assertSame($stage === 'correctness-review' ? [null, 'Human response to execution Attention'] : ['Fix only the first one.', null], [$stops[0]['human_answer'] ?? null, $stops[0]['human_answer_above'] ?? null]);
+            self::assertSame(1, substr_count((new ExecutionGateway($this->root))->prepareStage('SUB-1', $stage)->prompt, 'Fix only the first one.'));
             self::assertArrayNotHasKey('rejections', $stops[0]);
         }
     }
