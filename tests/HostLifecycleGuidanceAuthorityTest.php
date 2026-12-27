@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
+use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 
 final class HostLifecycleGuidanceAuthorityTest extends TestCase
 {
@@ -41,19 +42,38 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
         self::assertStringContainsString('next_action', $skill);
     }
 
-    /** Every session loads the router, so it names the help of `quick` and leaves the rules there. */
-    public function testRouterPointsToTheQuickHelpWithoutRepeatingItsRules(): void
+    /**
+     * The router holds the rules of `quick`, because reading them in its help cost every small fix one request that sent
+     * the whole context again. The help states them too, so both have to say the same.
+     */
+    public function testRouterStatesTheRulesOfQuickInTheWordsOfItsHelp(): void
     {
         $router = file_get_contents(dirname(__DIR__) . '/resources/instructions/project-instructions.md');
-
         self::assertIsString($router);
-        $sentence = array_values(preg_grep('/^One small fix that the developer asked for: /', explode("\n", $router)) ?: []);
-        self::assertCount(1, $sentence);
-        self::assertLessThanOrEqual(300, strlen($sentence[0]));
-        self::assertStringContainsString('`{{agent_loop_cli}} quick --help` before you read the code or any skill.', $sentence[0]);
-        self::assertStringContainsString('If its rules fit, run `quick`', $sentence[0]);
-        self::assertStringContainsString('Otherwise use `workflow plan`.', $sentence[0]);
-        self::assertStringNotContainsString('60 lines', $router);
+        $paragraph = array_values(preg_grep('/^One small fix that the developer asked for in this conversation: /', explode("\n", $router)) ?: []);
+        self::assertCount(1, $paragraph);
+        self::assertLessThanOrEqual(900, strlen($paragraph[0]), 'every request of every session pays for it');
+        self::assertStringNotContainsString('--help', $paragraph[0]);
+
+        ob_start();
+        (new HostFrontDoorCommand(sys_get_temp_dir()))->run('quick', ['--help']);
+        $help = (string) preg_replace('/\s+/', ' ', (string) ob_get_clean());
+        foreach ([
+            'that the developer asked for in this conversation',
+            'Nobody approves or reviews it',
+            'at most 2 existing files',
+            '60 lines added plus removed',
+            'nothing left to decide',
+            'no change, even if requested, to a public interface (names, parameters, types), dependency, persisted data or what a safeguard enforces',
+            'the fix keeps security, compatibility requirements and unrelated results, exceptions and side effects',
+            'before you read the code',
+            'does not hold or is unclear, do not edit',
+            'workflow plan <task-id> --supersede',
+            'finish <task-id>',
+        ] as $rule) {
+            self::assertStringContainsString($rule, $help);
+            self::assertStringContainsString($rule, $paragraph[0]);
+        }
     }
 
     public function testWorkflowSkillIsTheImplementationFrontDoorWithoutParallelAlias(): void
