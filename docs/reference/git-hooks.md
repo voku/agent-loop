@@ -272,7 +272,8 @@ checkouts; review the bytes in the worktree and trust them there with the same
 
 - The hook runs only where `core.hooksPath` points at the generated hooks
   directory. `git commit --no-verify` and plumbing commands skip it, so a rule
-  that must hold needs the same check in CI.
+  that must hold needs the same check in CI. This repository runs it for each
+  commit of a pull request (`commit-messages` in `.github/workflows/ci.yml`).
 - It validates commits, not merge request or pull request text. Descriptions that
   GitLab or GitHub generate from the commit messages inherit what the commits
   contain.
