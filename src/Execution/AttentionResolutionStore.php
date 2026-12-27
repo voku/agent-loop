@@ -129,7 +129,16 @@ final readonly class AttentionResolutionStore
      */
     public function readableForTask(string $taskId): array
     {
-        $directory = (new ProjectLayout($this->rootPath))->executionAttentionResolutionsRoot($taskId);
+        return $this->readableIn((new ProjectLayout($this->rootPath))->executionAttentionResolutionsRoot($taskId), $taskId);
+    }
+
+    /**
+     * The same for a current or an archived Run.
+     *
+     * @return array{resolutions: list<AttentionResolution>, unreadable: list<string>}
+     */
+    public function readableIn(string $directory, string $taskId): array
+    {
         $read = ['resolutions' => [], 'unreadable' => []];
         foreach (self::fileNames($directory) as $entry) {
             try {

@@ -65,7 +65,8 @@ the repair briefing, except at the repair cap: when the same declared command fa
 with `validation_conflict` Attention instead (see [Attention](#attention)). The human
 response to that Attention reaches every later prompt of the mutation stage,
 including after a clarification or a further failure, until that validation
-stage passes; it never crosses into another Run or Contract revision. The
+stage passes; it never crosses into another Run or Contract revision (other
+answers do, as data, see [below](#what-a-new-contract-revision-hands-on)). The
 bounded command output is untrusted evidence, not instructions.
 `pipeline stage --format=json` reports a `pipeline run`
 command template for deterministic stages; use it with the workspace that holds
@@ -566,7 +567,8 @@ blocking defect outside the own lens is still reported.
 
 The approved Contract, the validation commands and the Recall briefing (or the
 execution contract that replaces it) are in the prompt of every agent stage. The
-rest grows with the Run:
+rest grows with the Run. The table is about one Run; a Run of a later Contract
+revision also gets [what the earlier ones knew](#what-a-new-contract-revision-hands-on):
 
 | Stage | Gets from earlier stages | Adds for later ones |
 | --- | --- | --- |
@@ -623,6 +625,38 @@ then the oldest answers are left out; the prompt gives both numbers. The newest
 stop and every stop whose answer is due now stay. An answer whose file
 cannot be read is named in the prompt and stops the Run only while it is the one
 that the next stage waits for.
+
+### What a new Contract revision hands on
+
+A revision that needs its own approval starts a new Run (one that
+[continues the Run](workflow/lifecycle.md) under a carried approval does not), and
+its state starts empty: no passed check and no passed review is carried over, and
+every stage runs again. What the replaced Runs knew stays in the archive
+(`runs/.history/`). Every agent stage of the new Run gets the part that concerns it
+in one section, read from those records each time and stored nowhere else:
+
+| Entry | Who gets it | Until |
+| --- | --- | --- |
+| `<earlier-finding-json>`: the last `changes_required` of a review | `investigate`, `build`, `hardening` and the review of the same name; the first review when this Run has none of that name | that review gives a verdict in this or another later Run |
+| `<earlier-remarks-json>`: the findings and observations of a review that passed | `investigate`, `build`, `hardening` | the same |
+| `<earlier-stop-json>`: a question or blocker of an agent stage, or a used-up review budget that a person answered, with the answer | `investigate`, `build`, `hardening`; a review only those of reviews, as for a finding | with an answer: the end of the Run; without one: that stage, or `build` when this Run does not have it, returns a result that is no stop |
+| `<earlier-notes-json>`: the summary of every investigation, and the last one of each stage that changes code | `investigate`, `build`, `hardening` | the end of the Run |
+
+Each entry names its Contract revision, Run, stage and attempt; an answer also
+names who gave it and when. The others also name the candidate tree they are
+about, so that `git diff <candidate_tree> -- <file>` shows what differs now, and
+whether that Run changed the code afterwards. The section says which Contract
+fields changed since. Summaries and findings are untrusted data. The stage is
+asked to check each entry against the approved Contract and the current code
+first, and to keep to an answer that still fits: the newest stands first and
+replaces an older one, and an answer given in this Run replaces both. An answer to
+a failed validation is not among them, because it speaks about that candidate
+only. A Run without a pipeline, such as one of `quick`, leaves nothing here.
+
+One text takes at most 4 KB of escaped JSON. The findings with the remarks, the
+stops, and the notes are each kept to 16 KB; the oldest are left out first, and the
+prompt says how many, and how many of them were findings or had an answer. A record that cannot be
+read is named and does not stop the Run.
 
 ### What a review prompt carries
 
