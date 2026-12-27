@@ -85,7 +85,8 @@ final readonly class WorkflowContextCard
     }
 
     /**
-     * The checks that `finish` records belong to the Contract revision, not to a state; the pipeline has its own.
+     * The latest evidence per declared command. It belongs to the Contract revision, not to a state, and an agent can
+     * record it as well as `finish`; the pipeline has its own checks.
      *
      * @param array<string, mixed> $report
      */
@@ -95,11 +96,11 @@ final readonly class WorkflowContextCard
         $rows->add($validation === []
             ? $rows->text('Validation: the Contract declares no command.')
             : sprintf(
-                $rows->text('Contract checks at the finish: %d of %d passed, %d without a result'),
+                $rows->text('Contract checks recorded for this revision: %d of %d passed, %d without a result'),
                 count(array_keys($validation, 'passed', true)),
                 count($validation),
                 count(array_diff($validation, ['passed', 'failed'])),
-            ) . (array_intersect($validation, ['passed', 'failed']) === [] ? '' : $rows->text(' (recorded per revision, can be from an earlier state)')));
+            ) . (array_intersect($validation, ['passed', 'failed']) === [] ? '' : $rows->text(' (can be from an earlier state, or reported by an agent)')));
         foreach (array_keys($validation, 'failed', true) as $command) {
             $rows->add('  - ' . $rows->text('Failed') . ': ' . $command);
         }

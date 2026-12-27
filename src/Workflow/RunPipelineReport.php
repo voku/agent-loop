@@ -70,14 +70,14 @@ final readonly class RunPipelineReport
      */
     public function project(string $taskId): array
     {
+        $unreadable = ['status' => 'unreadable'] + self::EMPTY;
         try {
-            $retiredAs = $this->retiredAs($taskId);
-            $report = $this->history($taskId);
-        } catch (RuntimeException|InvalidArgumentException) {
-            return ['status' => 'unreadable'] + self::EMPTY;
-        }
+            $unreadable['retired_as'] = $this->retiredAs($taskId);
 
-        return ['retired_as' => $retiredAs] + $report;
+            return ['retired_as' => $unreadable['retired_as']] + $this->history($taskId);
+        } catch (RuntimeException|InvalidArgumentException) {
+            return $unreadable;
+        }
     }
 
     /** What a retired Contract or Run ended as; a retired task has no next step, whatever its history says. */
@@ -125,15 +125,7 @@ final readonly class RunPipelineReport
                 array_push($files, ...self::paths($sources, '/^(?:workspace|git-base)-file:(.+)$/s'));
                 array_push($excluded, ...self::paths($sources, '/^excluded-file:(.+)$/s'));
             }
-            $results[] = [
-                'stage_id' => $result->stageId,
-                'attempt' => $result->attempt,
-                'outcome' => $result->outcome->value,
-                'on_accepted_state' => $current,
-                'summary' => $result->summary,
-                'observations' => $result->observations,
-                'findings' => array_map(static fn ($finding): array => $finding->toArray(), $result->findings),
-            ];
+            $results[] = self::result($result, $current);
         }
 
         return [
@@ -148,6 +140,20 @@ final readonly class RunPipelineReport
             'excluded_files' => self::sorted($excluded),
             'stages' => array_map(static fn (ExecutionStage $stage): array => ['stage_id' => $stage->id, 'kind' => self::kind($stage)], $plan->stages),
             'results' => $results,
+        ];
+    }
+
+    /** @return PipelineResult */
+    private static function result(StageResult $result, bool $onAcceptedState): array
+    {
+        return [
+            'stage_id' => $result->stageId,
+            'attempt' => $result->attempt,
+            'outcome' => $result->outcome->value,
+            'on_accepted_state' => $onAcceptedState,
+            'summary' => $result->summary,
+            'observations' => $result->observations,
+            'findings' => array_map(static fn ($finding): array => $finding->toArray(), $result->findings),
         ];
     }
 

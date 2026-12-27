@@ -85,7 +85,7 @@ final class WorkflowContextCardTest extends TestCase
             . "Only in the full report: non-blocking remarks: 1\n",
             $card,
         );
-        self::assertStringContainsString("Contract checks at the finish: 0 of 1 passed, 1 without a result\nVerification receipt: missing\n", $card);
+        self::assertStringContainsString("Contract checks recorded for this revision: 0 of 1 passed, 1 without a result\nVerification receipt: missing\n", $card);
         self::assertStringNotContainsString('LIMIT is wrong.', $card, 'a blocking finding says it already');
 
         $this->build(20, 2);
@@ -191,6 +191,12 @@ final class WorkflowContextCardTest extends TestCase
         $card = $this->report('card');
         self::assertStringContainsString("The task was retired (abandoned). It has no next step.\nPipeline: stopped at correctness-review, attempt 1\n", $card);
 
+        $path = (new ExecutionStateStore($this->root))->path('CARD-1');
+        $state = (string) file_get_contents($path);
+        file_put_contents($path, '{');
+        self::assertStringContainsString("The task was retired (abandoned). It has no next step.\nPipeline: unavailable.", $this->report('card'));
+        file_put_contents($path, $state);
+
         // The retired Run stays on disk while the task is planned again; that is no longer the end of the task.
         (new TaskContractStore($this->root))->revise('CARD-1', 'Give Foo another limit.', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'lars');
         $card = $this->report('card');
@@ -208,7 +214,7 @@ final class WorkflowContextCardTest extends TestCase
         self::assertStringContainsString("  - correctness-review: changes_required, attempt 1\n    LIMIT\n", $this->report('card'));
     }
 
-    public function testWhatFinishRecordedNamesWhereItCanBeFrom(): void
+    public function testRecordedEvidenceNamesWhereItCanBeFrom(): void
     {
         $this->enter();
         $report = json_decode($this->report('json'), true, 512, JSON_THROW_ON_ERROR);
@@ -219,7 +225,7 @@ final class WorkflowContextCardTest extends TestCase
         $card = new WorkflowContextCard(MessageCatalog::forLanguage('en'));
 
         $text = implode("\n", $card->lines($report)) . "\n";
-        self::assertStringContainsString("Contract checks at the finish: 1 of 1 passed, 0 without a result (recorded per revision, can\n    be from an earlier state)\n", $text);
+        self::assertStringContainsString("Contract checks recorded for this revision: 1 of 1 passed, 0 without a result (can be from\n    an earlier state, or reported by an agent)\n", $text);
         self::assertStringContainsString("Verify evidence unavailable (inconsistent).\nVerification receipt: satisfied\n", $text);
 
         // Planned again: the evidence of the closed revision is still on disk.
