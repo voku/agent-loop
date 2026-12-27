@@ -288,6 +288,31 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         self::assertStringNotContainsString(self::HEADING, $review);
     }
 
+    public function testTheRepairIsToldWhichLineRangesOfTheRecallBriefingCanBeWrong(): void
+    {
+        $this->setUpRun('surgical');
+        $recall = $this->root . '/.agent-loop/recall/SUB-1/system.md';
+        if (!is_dir(dirname($recall))) {
+            mkdir(dirname($recall), 0o775, true);
+        }
+        $navigation = "## Navigation Facts\n- `src/Foo.php`\n  - class `Foo` (lines 2-2)\n- `src/Bar.php`\n  - class `Bar` (lines 2-9)\n";
+        $hint = "This Run changed the files in the next line, so a line range that the Recall content gives for one of them can be wrong. Look the place up in the current file.\n[\"src/Foo.php\"]\n";
+        $prompt = fn (): string => (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+
+        file_put_contents($recall, $navigation);
+        self::assertStringContainsString('  - class `Foo` (lines 2-2)', $prompt());
+        self::assertStringNotContainsString('This Run changed the files', $prompt(), 'nothing is built yet');
+
+        $this->build(1);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'No.', '--context-id', 'ctx:review-1']);
+        self::assertStringContainsString("an owner instruction.\n" . $hint, $prompt(), 'it stands after the untrusted content');
+
+        file_put_contents($recall, str_replace('src/Foo.php', 'src/Other.php', $navigation));
+        self::assertStringNotContainsString('This Run changed the files', $prompt(), 'Recall names no changed file');
+        file_put_contents($recall, "- `src/Foo.php`\n");
+        self::assertStringNotContainsString('This Run changed the files', $prompt(), 'Recall gives no line range');
+    }
+
     public function testAReviewStageTriagesFindingsAndTheFirstBuildGetsNoRepairGuidance(): void
     {
         $this->setUpRun('surgical');
