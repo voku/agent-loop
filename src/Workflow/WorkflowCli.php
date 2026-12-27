@@ -82,7 +82,7 @@ Usage:
   agent-loop workflow status --all [--format text|json]
   agent-loop workflow manifest <task-id> [--write] [--format text|json]
   agent-loop workflow context <task-id> [--max-lines N] [--max-bytes N] [--format text|json]
-  agent-loop workflow report <task-id> [--format text|json|html] [--changed-file <path> ...]
+  agent-loop workflow report <task-id> [--format text|json|html|card] [--changed-file <path> ...]
   agent-loop workflow review <task-id>
   agent-loop workflow history <task-id> [--format text|json|html|bundle]
   agent-loop workflow history --verify <bundle-file>
@@ -108,7 +108,7 @@ Commands:
   status             Show the read-only cross-package Run projection and one next action; --expect makes an exact state CI-assertable.
   manifest           Inspect or atomically persist the cross-package Run projection.
   context            Render bounded read-only context from the durable Contract and current owner artifacts.
-  report             Show an auditable task/Run completion report.
+  report             Show an auditable task/Run completion report; --format card is its short form to pick a task up again: goal, current state, latest check and review results, open findings.
   review             Write a self-contained human review workbench from the existing audit projection. The HTML is non-authoritative and cannot acknowledge a review.
   explain            Present an agent-written explanation of the pending human decision as offline HTML (default), terminal text or JSON, checked against the decision pending now. --template prints a document to fill in; --save keeps it as the task's current explanation for a host such as agent-ui. Presentation only: it authorizes nothing and changes no workflow state, and a stale or unlinked explanation is marked and its preference withheld.
   reflect            Emit a context-light future-work prompt; task scope requires ready_to_close or complete, project scope requires complete; never mutates workflow state.
