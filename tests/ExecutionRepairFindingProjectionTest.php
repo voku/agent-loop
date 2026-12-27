@@ -459,6 +459,71 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         self::assertSame('', (new ReflectionMethod(ExecutionGateway::class, 'answeredStopsContext'))->invoke(new ExecutionGateway($this->root), $plan, $foreign, $plan->stage('build')));
     }
 
+    /** A build that sees only the older answer would follow what the person took back. */
+    public function testALaterAnswerToAReviewBudgetStandsBesideTheOlderOne(): void
+    {
+        $this->setUpRun('surgical', investigation: null);
+        $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: 'Keep $x public?', answer: 'Yes.', stage: 'investigate');
+        $this->ok(['--outcome', 'completed', '--summary', 'Entry: src/Foo.php:2.']);
+        for ($round = 1; $round <= 3; ++$round) {
+            $this->build($round);
+            $this->submit(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'Round ' . $round . '.', '--context-id', 'ctx:review-' . $round]);
+        }
+        $this->answerOpenAttention('No, make it private after all.');
+
+        self::assertSame('build', $this->currentStage());
+        $stops = self::answeredStops((new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt);
+        self::assertSame([['investigate', 'Yes.'], ['review', 'No, make it private after all.']], array_map(static fn (array $stop): array => [$stop['stage'], $stop['human_answer']], $stops));
+        self::assertSame('Round 3.', $stops[1]['summary']);
+    }
+
+    public function testAReviewGetsItsOwnQuestionAndNoOther(): void
+    {
+        $this->setUpRun('surgical');
+        $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: 'Keep $x public?', answer: 'Yes.');
+        $this->build(1);
+        [$exit] = $this->submit(['--outcome', 'needs_clarification', '--summary', 'Is the default meant?', '--context-id', 'ctx:review-1']);
+        self::assertSame(1, $exit);
+        $this->answerOpenAttention('It is.');
+        $stops = self::answeredStops((new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt);
+        self::assertSame([['Is the default meant?', 'It is.']], array_map(static fn (array $stop): array => [$stop['summary'], $stop['human_answer']], $stops));
+
+        // A stop that nobody answered is over once the review gives its verdict.
+        $this->submit(['--outcome', 'failed', '--summary', 'Runner died.', '--context-id', 'ctx:review-2']);
+        $this->answerOpenAttention(null);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'No.', '--context-id', 'ctx:review-3']);
+        self::assertSame(['Keep $x public?', 'Is the default meant?'], array_column(self::answeredStops((new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt), 'summary'));
+    }
+
+    public function testStopsWithoutAnAnswerAreLeftOutBeforeAnAnswer(): void
+    {
+        $this->setUpRun('surgical');
+        $long = str_repeat('x', 6000);
+        $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: 'The first question. ' . $long, answer: 'The first answer. ' . str_repeat('<', 3000));
+        foreach (['b', 'c', 'd', 'e'] as $name) {
+            $prompt = $this->resumeBuildAfterInterruption(StageOutcome::FAILED, summary: $name . ' ' . $long, answer: null);
+        }
+
+        $stops = self::answeredStops($prompt);
+        self::assertStringContainsString("\nLeft out for length: 3 older ones, 0 of them with an answer.\n", $prompt);
+        self::assertSame(['T', 'e'], array_map(static fn (array $stop): string => $stop['summary'][0], $stops));
+        self::assertStringStartsWith('The first answer. <<<', $stops[0]['human_answer']);
+        self::assertTrue($stops[0]['human_answer_truncated']);
+        self::assertTrue($stops[0]['summary_truncated']);
+    }
+
+    public function testAnUnreadableAnswerNamesItsFile(): void
+    {
+        $this->setUpRun('surgical');
+        $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION);
+        $files = glob($this->root . '/.agent-loop/runs/SUB-1/attention-resolutions/*.json') ?: [];
+        self::assertCount(1, $files);
+        file_put_contents($files[0], '{');
+
+        $this->expectExceptionMessage('ATTENTION_RESOLUTION_STALE: invalid Attention resolution JSON: ' . $files[0]);
+        (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build');
+    }
+
     public function testTheInvestigationIsToldWhoReadsItsSummary(): void
     {
         $this->setUpRun('surgical', investigation: null);
@@ -764,6 +829,15 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         self::assertStringContainsString($answer ?? '"human_answer":null', $prompt);
 
         return $prompt;
+    }
+
+    private function answerOpenAttention(?string $answer): void
+    {
+        $gateway = new ExecutionGateway($this->root);
+        $projection = $gateway->projection('SUB-1');
+        self::assertNotNull($projection->attention);
+        (new AttentionResolutionStore($this->root))->record((new ExecutionPlanStore($this->root))->load('SUB-1'), $projection->attention, $projection->currentAttempt, 'lars', $answer);
+        $gateway->resolveAttention('SUB-1', $projection->attention->id);
     }
 
     private static function assertSameContractRepairGuidance(string $prompt): void
