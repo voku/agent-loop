@@ -50,7 +50,7 @@ final readonly class QuickTaskContext
      */
     public function build(TaskContract $contract, array $policy, array $skipped, int $maxLines, int $maxBytes): array
     {
-        [$methods, $tests, $validationHint] = $this->methodsAndTests($contract);
+        [$methods, $tests, $validationHint] = $this->methodsAndTests($contract, $this->rootPath);
         $tests .= $validationHint;
         [$ruleTitle, $rules] = $this->rules($contract->taskId);
         [$noteTitle, $notes] = $this->notes($contract->taskId);
@@ -99,28 +99,38 @@ final readonly class QuickTaskContext
     }
 
     /**
-     * The same methods and tests for the first stages of a governed Run. Empty when the map knows none of the
-     * files, for example when the scope is a directory, or when it read one of them in another state: its line
-     * numbers would be wrong.
+     * The same methods and tests for the first stages of a governed Run, as they are in the workspace of the Run.
+     * Empty when the map knows none of the files, for example when the scope is a directory, or when it read one
+     * of them in another state: its line numbers would be wrong.
      *
      * @return list<string>
      */
-    public function places(TaskContract $contract): array
+    public function places(TaskContract $contract, string $workspace): array
     {
         $map = $this->map(['files']);
         foreach ($contract->scope as $path) {
-            $file = $map?->file($path);
-            if ($file !== null && 'sha256:' . @hash_file('sha256', $this->rootPath . '/' . $path) !== $file->sha256) {
+            if ($map?->file($path) !== null && !self::isAsMapped($map, $workspace, $path)) {
                 return [];
             }
         }
-        [$methods, $tests] = $this->methodsAndTests($contract);
+        [$methods, $tests] = $this->methodsAndTests($contract, $workspace);
 
         return $tests === 'Tests: unknown' && count($methods) === 1 ? [] : [...$methods, $tests];
     }
 
+    private static function isAsMapped(AgentMapIndex $map, string $workspace, string $path): bool
+    {
+        return 'sha256:' . @hash_file('sha256', $workspace . '/' . $path) === $map->file($path)?->sha256;
+    }
+
+    /** Without the line when the file is no longer as the map read it. */
+    private static function place(AgentMapIndex $map, string $workspace, string $path, int $line): string
+    {
+        return $map->file($path) === null || self::isAsMapped($map, $workspace, $path) ? $path . ':' . $line : $path;
+    }
+
     /** @return array{list<string>, string, string} methods, tests, and what to run when finish runs only a lint */
-    private function methodsAndTests(TaskContract $contract): array
+    private function methodsAndTests(TaskContract $contract, string $workspace): array
     {
         $map = $this->map(['files']);
         $files = $map === null ? [] : array_values(array_filter(array_map($map->file(...), $contract->scope), static fn (?FileEntry $file): bool => $file !== null));
@@ -135,27 +145,31 @@ final readonly class QuickTaskContext
         foreach ($named as $method) {
             $name = $method->owner->fqn . '::' . $method->method->name;
             $lines[] = sprintf('Named in the goal: %s %s:%d-%d', $name, $method->file->path, $method->method->lineStart, $method->method->lineEnd);
-            $lines[] = '  callers: ' . self::callers($map, $method);
+            $lines[] = '  callers: ' . self::callers($map, $workspace, $method);
             $report = (new TestDiscovery())->discover($map, $name);
             array_push($commands, ...$report->suggestedTestCommands);
             array_push($tests, ...($report->testCalls !== []
-                ? array_map(static fn (array $call): string => $call['test_symbol'] . ' ' . $call['test_file'] . ':' . $call['line'], $report->testCalls)
+                ? array_map(static fn (array $call): string => $call['test_symbol'] . ' ' . self::place($map, $workspace, $call['test_file'], $call['line']), $report->testCalls)
                 : array_map(static fn (array $file): string => $file['path'] . ' (by name)', $report->companionTestFiles)));
         }
 
         $read = $found = [];
         $paths = array_map(static fn (FileEntry $file): string => $file->path, $files);
-        $search = new GoalWordSearch($this->rootPath);
+        $search = new GoalWordSearch($workspace);
         try {
             $read = $named === [] ? $search->methods($map, $paths, $contract->goal, self::MAX_METHODS) : [];
+        } catch (Throwable) {
+            // The place stays unknown.
+        }
+        try {
             $found = $tests === [] ? $search->tests($map, $paths, $contract->goal) : [];
         } catch (Throwable) {
-            // Without the search the place or the tests stay unknown.
+            // The tests stay unknown, for example without Git.
         }
         if ($named === []) {
             $lines = [
                 'Method to change: unknown, the goal names no single method of these files in the map as Class::method. '
-                    . ($read === [] ? 'Search the source.' : 'Most words in common with the goal, so read these first:'),
+                    . ($read === [] ? 'Search the source.' : 'Best word matches with the goal, so read these first:'),
                 ...array_map(static fn (string $method): string => '  - ' . $method, $read),
             ];
         }
@@ -165,7 +179,8 @@ final readonly class QuickTaskContext
             default => 'unknown',
         };
 
-        return [$lines, 'Tests: ' . $tests, self::validationHint($contract, $commands)];
+        // File names come from the repository.
+        return [array_map(self::line(...), $lines), self::line('Tests: ' . $tests), self::validationHint($contract, $commands)];
     }
 
     /** @param list<string> $sections */
@@ -225,7 +240,7 @@ final readonly class QuickTaskContext
         return array_slice(array_values($methods), 0, self::MAX_METHODS);
     }
 
-    private static function callers(AgentMapIndex $map, ResolvedMethod $method): string
+    private static function callers(AgentMapIndex $map, string $workspace, ResolvedMethod $method): string
     {
         if ($method->file->language !== SourceLanguage::PHP || !in_array('calls', array_column($map->relations, 'kind'), true)) {
             return 'unknown, the map has no call data';
@@ -236,7 +251,7 @@ final readonly class QuickTaskContext
         );
 
         $direct = $callers === [] ? 'no direct call in the map' : self::atMost(
-            array_map(static fn (RelationEntry $call): string => $call->file . ':' . $call->lineStart, $callers),
+            array_map(static fn (RelationEntry $call): string => self::place($map, $workspace, $call->file, $call->lineStart), $callers),
             self::MAX_PLACES,
         );
 
@@ -331,6 +346,12 @@ final readonly class QuickTaskContext
     private static function oneLine(string $text): string
     {
         return TerminalText::line(str_replace(["\u{2028}", "\u{2029}"], "\n", $text));
+    }
+
+    /** The same, and an indent stays. */
+    private static function line(string $text): string
+    {
+        return str_repeat(' ', strspn($text, ' ')) . self::oneLine($text);
     }
 
     /** @param array<string> $values */

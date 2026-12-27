@@ -2,8 +2,12 @@
 
 ### Changed
 
-- `quick` says where to read first when the goal names no method: up to three methods of the task's files and up to five tests that name their classes, found with the words of the goal. It said `unknown` for both, and most goals name no method. This is a search by agent-map and no evidence, and the output says so. ([Quick start](docs/quick-start.md))
-- The `investigate` stage of a pipeline and a first `build` get the same lines under `# Where to look first`. Their prompt listed every method of the files and no test. The lines are absent when the map knows none of the files or a file has changed. ([Execution runner boundary](docs/execution-runner-boundary.md))
+- `quick` says where to read first when the goal names no method: up to three methods of the task's files that match the words of the goal best. It said only `unknown`, and most goals name no method. When agent-map knows no test, up to five test files that name a class of the task's files follow, the most likely first; that said `unknown` too. This is a reading order from agent-map's word search and `git grep`, no evidence. ([Quick start](docs/quick-start.md))
+- The `investigate` stage of a pipeline and a first `build` get the same lines under `# Where to look first`. Their prompt listed every method of the files and no test. The section is absent when the map knows none of the task's files or one of them has changed since. ([Execution runner boundary](docs/execution-runner-boundary.md))
+
+### Fixed
+
+- `quick` prints a caller or a test call without its line number when that file has changed since the map read it. The number could be wrong.
 
 ## [0.24.6] - 2026-12-26
 
