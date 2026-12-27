@@ -61,13 +61,13 @@ final readonly class RunPipelineLines
         if ($retiredAs !== null) {
             $rows->add(sprintf($rows->text('The task was retired (%s). It has no next step.'), $retiredAs));
         }
-        $at = [$this->pipeline['current_stage'] ?? '', $this->pipeline['current_attempt'] ?? 0];
+        $position = [$this->pipeline['current_stage'] ?? '', $this->pipeline['current_attempt'] ?? 0];
         $rows->add(match ($this->pipeline['status']) {
             'none' => $rows->text('Pipeline: no result recorded for this Contract revision'),
             'unreadable' => self::unreadable($rows),
             'complete' => $rows->text('Pipeline: complete'),
-            'attention' => sprintf($rows->text($retiredAs === null ? 'Pipeline: waits for a human answer at %s, attempt %d' : 'Pipeline: stopped at %s, attempt %d'), ...$at),
-            'in_progress' => sprintf($rows->text($retiredAs === null ? 'Pipeline: at %s, attempt %d' : 'Pipeline: stopped at %s, attempt %d'), ...$at),
+            'attention' => sprintf($rows->text($retiredAs === null ? 'Pipeline: waits for a human answer at %s, attempt %d' : 'Pipeline: stopped at %s, attempt %d'), ...$position),
+            'in_progress' => sprintf($rows->text($retiredAs === null ? 'Pipeline: at %s, attempt %d' : 'Pipeline: stopped at %s, attempt %d'), ...$position),
         });
         if ($this->pipeline['attention'] !== null && $retiredAs === null) {
             $rows->add($rows->text('What it waits for:'));
@@ -137,7 +137,7 @@ final readonly class RunPipelineLines
             return;
         }
         $findings = $result['findings'];
-        usort($findings, static fn (array $a, array $b): int => ($a['severity'] !== 'FAIL') <=> ($b['severity'] !== 'FAIL'));
+        usort($findings, static fn (array $left, array $right): int => ($left['severity'] !== 'FAIL') <=> ($right['severity'] !== 'FAIL'));
         if (($findings[0]['severity'] ?? null) !== 'FAIL') {
             $rows->add('    ' . $result['summary'], self::SUMMARY_ROWS);
         }

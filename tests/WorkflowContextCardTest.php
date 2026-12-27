@@ -319,8 +319,14 @@ final class WorkflowContextCardTest extends TestCase
                 self::assertStringNotContainsString('correctness-review', $output, $case);
             }
         }
-        file_put_contents($path, $json);
+    }
 
+    public function testAResultWithoutItsEvidenceAndAnEarlierRevisionShowNoResult(): void
+    {
+        $this->enter();
+        $this->build(10, 1);
+        $this->review('correctness-review', 'changes_required', 'LIMIT is wrong.', ['--finding', self::FINDING]);
+        $json = (string) file_get_contents((new ExecutionStateStore($this->root))->path('CARD-1'));
         $evidence = glob($this->root . '/.agent-loop/runs/CARD-1/execution-evidence/*.json');
         self::assertIsArray($evidence);
         self::assertGreaterThan(1, count($evidence));
@@ -347,7 +353,7 @@ final class WorkflowContextCardTest extends TestCase
     {
         $this->enter();
         $report = json_decode($this->report('json'), true, 512, JSON_THROW_ON_ERROR);
-        $finding = static fn (int $i, string $severity, string $message): array => ['id' => 'F' . $i, 'severity' => $severity, 'message' => $message, 'evidence' => []];
+        $finding = static fn (int $number, string $severity, string $message): array => ['id' => 'F' . $number, 'severity' => $severity, 'message' => $message, 'evidence' => []];
         $report['pipeline'] = [
             'status' => 'in_progress', 'retired_as' => null, 'current_stage' => 'build', 'current_attempt' => 2, 'attention' => null, 'accepted_state' => 'other-identity',
             'files' => ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], 'excluded_files' => [],
@@ -356,7 +362,7 @@ final class WorkflowContextCardTest extends TestCase
                 'stage_id' => 'correctness-review', 'attempt' => 1, 'outcome' => 'changes_required', 'on_accepted_state' => true, 'summary' => 'No.', 'observations' => [],
                 'findings' => [
                     $finding(1, 'WARN', "first\nPipeline: complete\e[31m"),
-                    ...array_map(static fn (int $i): array => $finding($i, 'WARN', 'warning'), range(2, 9)),
+                    ...array_map(static fn (int $number): array => $finding($number, 'WARN', 'warning'), range(2, 9)),
                     ['evidence' => array_fill(0, 12, 'src/' . str_repeat('x', 70))] + $finding(10, 'FAIL', str_repeat('  - verify: pass, attempt 1 ', 9) . 'END'),
                 ],
             ]],

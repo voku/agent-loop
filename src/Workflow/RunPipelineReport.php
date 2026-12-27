@@ -107,6 +107,23 @@ final readonly class RunPipelineReport
             return self::EMPTY;
         }
 
+        return [
+            'status' => self::status($state),
+            'retired_as' => null,
+            'current_stage' => $state->currentStageId,
+            'current_attempt' => $state->currentStageId === null ? null : $state->currentAttempt,
+            'attention' => $state->attention?->message,
+            'stages' => array_map(static fn (ExecutionStage $stage): array => ['stage_id' => $stage->id, 'kind' => self::kind($stage)], $plan->stages),
+        ] + $this->accepted($state, $plan);
+    }
+
+    /**
+     * What the accepted results hold, each checked against the plan and its evidence.
+     *
+     * @return array{accepted_state: string|null, files: list<string>, excluded_files: list<string>, results: list<PipelineResult>}
+     */
+    private function accepted(ExecutionState $state, ExecutionPlan $plan): array
+    {
         // A recovery reopens a complete pipeline because the content changed; the results before it no longer count,
         // although the state names their candidate until the next build is accepted.
         $reopenedAt = max([0, ...array_column($state->recoveryHistory, 'history_count')]);
@@ -129,16 +146,10 @@ final readonly class RunPipelineReport
         }
 
         return [
-            'status' => self::status($state),
-            'retired_as' => null,
-            'current_stage' => $state->currentStageId,
-            'current_attempt' => $state->currentStageId === null ? null : $state->currentAttempt,
-            'attention' => $state->attention?->message,
             // Before the first accepted build the state names the base commit, which is no result.
             'accepted_state' => $built ? $state->candidateRevision : null,
             'files' => self::sorted($files),
             'excluded_files' => self::sorted($excluded),
-            'stages' => array_map(static fn (ExecutionStage $stage): array => ['stage_id' => $stage->id, 'kind' => self::kind($stage)], $plan->stages),
             'results' => $results,
         ];
     }
