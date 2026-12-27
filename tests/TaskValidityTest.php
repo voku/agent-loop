@@ -1178,6 +1178,9 @@ final class TaskValidityTest extends TestCase
         foreach ([
             'your review acknowledgement, your Learning decision' => ['--reviewed-report-sha256', $review, '--learning', 'follow_up_required', '--follow-up-ref', 'GH-1', '--by', 'someone'],
             'your Learning decision' => ['--learning', 'no_durable_learning', '--learning-reason', 'Another reason.', '--by', 'lars'],
+            // Before a new revision is approved, Recall itself takes or refuses the draft.
+            ...($state === 'superseded' ? [] : ['your Recall outcomes' => ['--recall-outcome-draft', 'composer.json', '--by', 'lars', '--commit', 'HEAD']]),
+            ...(in_array($state, ['dropped', 'retired'], true) ? ['your Learning decision, your Recall outcomes' => ['--finding', $finding, '--recall-outcome-draft', 'composer.json', '--by', 'lars', '--commit', 'HEAD']] : []),
             // In the other states finish --finding was refused already, with the message of the owner.
             ...(in_array($state, ['dropped', 'retired'], true) ? ['your Learning decision ' => ['--finding', $finding, '--by', 'lars']] : []),
         ] as $answers => $arguments) {

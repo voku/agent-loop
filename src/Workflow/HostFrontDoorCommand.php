@@ -448,6 +448,14 @@ final readonly class HostFrontDoorCommand
         foreach ($externalCi['warnings'] as $warning) {
             $warnings[] = ['code' => 'enter.external_ci_invalid', 'owner' => 'agent-loop', 'message' => substr($warning, strlen('[WARN] '))];
         }
+        $baseCommit = $boundWorkspace === null || $policy->state !== 'incomplete' ? null : (new TaskContractStore($this->rootPath))->load($taskId->value)->baseCommit;
+        foreach ($boundWorkspace === null || $baseCommit === null ? [] : (new ExecutionPlanStore($this->rootPath))->earlierWork($boundWorkspace, $baseCommit) as $earlier) {
+            $warnings[] = [
+                'code' => 'enter.earlier_worktree_holds_work',
+                'owner' => 'agent-loop',
+                'message' => 'An earlier Run of this task left changes in ' . $earlier . '. This Run started without them: take over what the approved Contract still needs.',
+            ];
+        }
         if ($preparationResult?->searchWarning !== null) {
             $warnings[] = [
                 'code' => 'enter.ranked_search_unavailable',
@@ -1136,6 +1144,7 @@ final readonly class HostFrontDoorCommand
     {
         $closeoutFailure = null;
         $answersHandled = false;
+        $outcomesLogged = false;
         $board = null;
 
         $manifest = $this->withRemoteTaskValidity((new RunManifestProjector($this->rootPath))->project($taskId->value));
@@ -1312,6 +1321,7 @@ final readonly class HostFrontDoorCommand
                         $options['by'],
                         $options['commit'],
                     );
+                    $outcomesLogged = true;
                     $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
                     $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                 }
@@ -1340,6 +1350,7 @@ final readonly class HostFrontDoorCommand
             $given,
             $answersHandled && $options['reviewedReportSha256'] !== null,
             $answersHandled && $options['learning'] !== null,
+            $outcomesLogged,
         ) : [];
         $complete = $closeoutFailure === null && $policy->state === 'complete';
         $hookResults = [];
@@ -1730,34 +1741,20 @@ final readonly class HostFrontDoorCommand
         if ($unexpected !== []) {
             return sprintf('Fast-path scope violated: modified undeclared file(s): %s. Undo your change there and run finish again, or escalate %s', implode(', ', $unexpected), $escalation);
         }
-        $lineCount = self::modifiedLines($diff->patch);
+        $uncounted = array_keys($diff->lineCounts, null, true);
+        if ($uncounted !== []) {
+            return sprintf('Fast-path auto-close requires a line count, and Git has none for: %s (binary, or marked -diff). Undo your change there and run finish again, or escalate %s', implode(', ', $uncounted), $escalation);
+        }
+        $lineCount = array_sum($diff->lineCounts);
         // The entries of earlier fixes that were not committed when this one began are not its lines. Never more than
-        // the changelog has in this patch, so that they make no room for code.
+        // the changelog has changed now, so that they make no room for code.
         foreach ($this->readFastPathBaseline($contract)['changelog_lines'] ?? [] as $file => $linesBefore) {
-            $lineCount -= min($linesBefore, self::modifiedLines($diff->patch, $file));
+            $lineCount -= min($linesBefore, $diff->lineCounts[$file] ?? 0);
         }
 
         return $lineCount > 60
             ? sprintf('Fast-path line limit exceeded: %d modified lines (limit: 60). Undo the lines that the task does not need and run finish again, or escalate %s', $lineCount, $escalation)
             : null;
-    }
-
-    /** The added and removed lines of a patch, or of one file in it. */
-    private static function modifiedLines(string $patch, ?string $file = null): int
-    {
-        $header = $file === null ? null : '~^diff --git (?:[a-z]/)?' . preg_quote($file, '~') . ' (?:[a-z]/)?' . preg_quote($file, '~') . '$~D';
-        $counted = $header === null;
-        $lines = 0;
-        foreach (explode("\n", $patch) as $line) {
-            if ($header !== null && str_starts_with($line, 'diff --git ')) {
-                $counted = preg_match($header, $line) === 1;
-            }
-            if ($counted && preg_match('/^(?:\+(?!\+\+)|-(?!--))/', $line) === 1) {
-                ++$lines;
-            }
-        }
-
-        return $lines;
     }
 
     /**
@@ -1874,7 +1871,7 @@ final readonly class HostFrontDoorCommand
         ksort($entries, SORT_STRING);
         $changelogLines = [];
         foreach (array_filter($contract->scope, self::isChangelog(...)) as $file) {
-            $changelogLines[$file] = self::modifiedLines($diff->patch, $file);
+            $changelogLines[$file] = $diff->lineCounts[$file] ?? 0;
         }
 
         return ['entries' => $entries, 'changelog_lines' => array_filter($changelogLines)];
@@ -2143,7 +2140,7 @@ final readonly class HostFrontDoorCommand
      * @param list<string> $given the options the caller gave
      * @return list<string> source texts of the message catalog
      */
-    private function answersNotRecorded(string $taskId, array $given, bool $acknowledged, bool $learned): array
+    private function answersNotRecorded(string $taskId, array $given, bool $acknowledged, bool $learned, bool $outcomesLogged): array
     {
         $answers = [];
         if (!$acknowledged && !$this->acknowledgementIsRecorded($taskId, $given)) {
@@ -2152,8 +2149,75 @@ final readonly class HostFrontDoorCommand
         if (!$learned && !$this->learningIsRecorded($taskId, $given)) {
             $answers[] = 'your Learning decision';
         }
+        if (!$outcomesLogged && !$this->recallOutcomesAreRecorded($taskId, $given)) {
+            $answers[] = 'your Recall outcomes';
+        }
 
         return $answers;
+    }
+
+    /**
+     * Whether Recall has logged the outcome draft in these options; true when they have none. Recall logs all events of
+     * a draft or none, so the draft is recorded when its compilation was logged and each of its judgments stands there.
+     *
+     * @param list<string> $given
+     */
+    private function recallOutcomesAreRecorded(string $taskId, array $given): bool
+    {
+        $path = OptionTokens::value($given, 'recall-outcome-draft');
+        if ($path === null) {
+            return true;
+        }
+        $draft = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
+        $compilationId = is_array($draft) ? $draft['compilation_id'] ?? null : null;
+        if (!is_array($draft) || !is_string($compilationId) || ($draft['task_id'] ?? null) !== $taskId) {
+            return false;
+        }
+        if ($this->recallHistory('recall-selections.jsonl', $compilationId) === []) {
+            return false;
+        }
+        $call = [
+            'task_id' => $taskId,
+            'recorded_by' => OptionTokens::value($given, 'by'),
+            'commit' => OptionTokens::value($given, 'commit'),
+        ];
+        foreach (['guidance_outcomes' => 'outcomes.jsonl', 'operating_prompt_outcomes' => 'operating-prompt-outcomes.jsonl'] as $list => $file) {
+            $recorded = $this->recallHistory($file, $compilationId);
+            foreach (is_array($draft[$list] ?? null) ? $draft[$list] : [] as $judgment) {
+                // The history does not repeat these two: the selection event has them.
+                $judgment = is_array($judgment) ? array_diff_key($judgment, ['guidance_type' => true, 'selected' => true]) + $call : [];
+                $same = array_filter($recorded, static function (array $event) use ($judgment): bool {
+                    foreach ($judgment as $key => $value) {
+                        // Loose, so the order of the keys in `attribution` does not count.
+                        if (is_array($value) ? $value != ($event[$key] ?? null) : $value !== ($event[$key] ?? null)) {
+                            return false;
+                        }
+                    }
+
+                    return $judgment !== [];
+                });
+                if ($same === []) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /** @return list<array<array-key, mixed>> the logged Recall events of a compilation */
+    private function recallHistory(string $file, string $compilationId): array
+    {
+        $path = (new ProjectLayout($this->rootPath))->learningRoot() . '/history/' . $file;
+        $events = [];
+        foreach (is_file($path) ? file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] : [] as $line) {
+            $event = json_decode($line, true);
+            if (is_array($event) && ($event['compilation_id'] ?? null) === $compilationId) {
+                $events[] = $event;
+            }
+        }
+
+        return $events;
     }
 
     /**

@@ -8,7 +8,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
+use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Index\AgentMapBuilder;
@@ -361,6 +363,74 @@ final class QuickDefaultValidationTest extends TestCase
         $this->quick('QUICK-STYLE', 'src/Foo.php');
         file_put_contents($this->root . '/src/Foo.php', "<?php\n" . str_repeat("// more\n", 61));
         self::assertStringContainsString('Fast-path line limit exceeded: 61 modified lines', $this->finish('QUICK-STYLE'));
+    }
+
+    /** @return iterable<string, array{string, string, string}> file before, file after and what finish refuses, '' for nothing */
+    public static function changesAtTheLineLimit(): iterable
+    {
+        $lines = static fn (int $count, string $line = "// more\n"): string => "<?php\n" . str_repeat($line, $count);
+        $sixtyOne = 'Fast-path line limit exceeded: 61 modified lines';
+        yield '60 added' => [$lines(0), $lines(60), ''];
+        yield '61 added' => [$lines(0), $lines(61), $sixtyOne];
+        // `+++$i;` and `--- old` in the patch look like its file headers.
+        yield '60 added and an increment' => [$lines(0), $lines(60) . "++\$i;\n", $sixtyOne];
+        yield '60 added and a decrement' => [$lines(0), $lines(60) . "--\$i;\n", $sixtyOne];
+        yield '60 removed and a decrement' => [$lines(60) . "--\$i;\n", $lines(0), $sixtyOne];
+        yield '61 increments' => [$lines(0), $lines(61, "++\$i;\n"), $sixtyOne];
+        yield '30 replaced' => [$lines(30, "--\$i;\n"), $lines(30, "++\$i;\n"), ''];
+        yield '30 replaced and one added' => [$lines(30, "--\$i;\n"), $lines(31, "++\$i;\n"), $sixtyOne];
+        yield 'the last line without a newline' => [$lines(0), $lines(60) . '++$i;', $sixtyOne];
+        yield 'a binary file' => [$lines(0), "<?php\n\0", 'and Git has none for: src/Foo.php (binary, or marked -diff)'];
+    }
+
+    #[DataProvider('changesAtTheLineLimit')]
+    public function testTheLineLimitCountsEveryChangedLine(string $before, string $after, string $refusal): void
+    {
+        file_put_contents($this->root . '/src/Foo.php', $before);
+        $this->commit('{}');
+        // The limit is what is tested, so the change need not be valid PHP.
+        $this->quick('QUICK-LIMIT', 'src/Foo.php', ['--verify=php -v']);
+        file_put_contents($this->root . '/src/Foo.php', $after);
+        $this->assertFinishes('QUICK-LIMIT', $refusal);
+    }
+
+    /** Git shows no lines for a file marked `-diff`, and other ones with a `textconv`. Both passed as a small change. */
+    public function testAChangeThatThePatchHidesDoesNotCloseAsSmall(): void
+    {
+        file_put_contents($this->root . '/.gitattributes', "src/Foo.php -diff\nsrc/Bar.php diff=quiet\n");
+        file_put_contents($this->root . '/src/Bar.php', "<?php\n");
+        $this->commit('{}');
+        exec('git -C ' . escapeshellarg($this->root) . ' config diff.quiet.textconv true');
+        foreach (['Foo' => 'and Git has none for: src/Foo.php', 'Bar' => 'Fast-path line limit exceeded: 61 modified lines'] as $file => $refusal) {
+            $this->quick('QUICK-' . $file, 'src/' . $file . '.php');
+            file_put_contents($this->root . '/src/' . $file . '.php', "<?php\n" . str_repeat("// more\n", 61));
+            $this->assertFinishes('QUICK-' . $file, $refusal);
+            file_put_contents($this->root . '/src/' . $file . '.php', "<?php\n");
+        }
+    }
+
+    public function testANewFileCountsLikeAChangedOne(): void
+    {
+        $this->commit('{}');
+        file_put_contents($this->root . '/src/New.php', "<?php\n");
+        $this->quick('QUICK-NEW', 'src/New.php', ['--verify=php -v']);
+        file_put_contents($this->root . '/src/New.php', "<?php\n" . str_repeat("++\$i;\n", 60));
+        $this->assertFinishes('QUICK-NEW', 'Fast-path line limit exceeded: 61 modified lines');
+        file_put_contents($this->root . '/src/New.php', "\0");
+        $this->assertFinishes('QUICK-NEW', 'and Git has none for: src/New.php');
+        file_put_contents($this->root . '/src/New.php', "<?php\n" . str_repeat("++\$i;\n", 59));
+        $this->assertFinishes('QUICK-NEW', '');
+    }
+
+    /** A refused change is neither acknowledged nor closed, however often finish runs; an accepted one is closed. */
+    private function assertFinishes(string $taskId, string $refusal): void
+    {
+        foreach ([1, 2] as $call) {
+            $output = $this->finish($taskId);
+            $refusal === '' ? self::assertSame('', $output) : self::assertStringContainsString($refusal, $output, 'call ' . $call);
+            self::assertSame($refusal === '', (new ReviewAcknowledgementStore($this->root))->find($taskId) !== null);
+            self::assertSame($refusal === '', ClosedRunRecord::find($this->root, $taskId) !== null);
+        }
     }
 
     public function testAnUncommittedChangelogThatIsNamedCountsOnlyItsNewLines(): void

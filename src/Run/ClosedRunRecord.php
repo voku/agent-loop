@@ -144,10 +144,7 @@ final readonly class ClosedRunRecord
 
     private static function receiptBinds(GovernedRun $run, RunVerificationReceipt $receipt): bool
     {
-        return $receipt->runId === $run->runId
-            && $receipt->taskId === $run->taskId
-            && $receipt->contractRevision === $run->contractRevision
-            && hash_equals($run->contractSource['sha256'], $receipt->contractSha256)
+        return $receipt->belongsTo($run)
             && in_array($receipt->verdict, ['satisfied', 'accepted_risk'], true);
     }
 

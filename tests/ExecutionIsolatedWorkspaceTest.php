@@ -205,6 +205,58 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
         self::assertTrue($answer('finish')['complete']);
     }
 
+    /** Approving a new revision starts an empty worktree. Neither the approval nor `enter` said where the work so far is. */
+    public function testANewRevisionSaysWhereTheWorkOfTheEarlierOneStays(): void
+    {
+        $this->commitProject(['workspace' => 'isolated']);
+        $this->plan();
+        $first = $this->enter('manual')['workspace'] ?? null;
+        self::assertIsString($first);
+        $supersede = function (int $revision): string {
+            [$exit, $output] = $this->capture(fn (): int => (new WorkflowPlanCommand($this->root))->run(['ISO-1', '--supersede', '--by', 'planner', '--add-scope', 'src/Bar' . $revision . '.php']));
+            self::assertSame(0, $exit, $output);
+
+            return (string) preg_replace('/\s+/', ' ', $output);
+        };
+        $approveAndEnter = function (int $revision): array {
+            [$exit, $output] = $this->capture(fn (): int => (new WorkflowApproveCommand($this->root))->run(['ISO-1', '--revision', (string) $revision, '--by', 'approver']));
+            self::assertSame(0, $exit, $output);
+
+            return $this->enter();
+        };
+        $warned = static fn (array $enter): array => array_values(array_filter(
+            is_array($enter['warnings'] ?? null) ? $enter['warnings'] : [],
+            static fn (mixed $warning): bool => is_array($warning) && ($warning['code'] ?? null) === 'enter.earlier_worktree_holds_work',
+        ));
+
+        // Nothing was changed yet, so nothing stays behind.
+        self::assertStringNotContainsString('starts without the changes', $supersede(2));
+        $second = $approveAndEnter(2);
+        $secondPath = $second['workspace'] ?? null;
+        self::assertIsString($secondPath);
+        self::assertNotSame($first, $secondPath);
+        self::assertSame([], $warned($second));
+
+        file_put_contents($secondPath . '/src/Foo.php', "// work of revision 2\n", FILE_APPEND);
+        self::assertStringContainsString('Revision 3 starts without the changes made under revision 2; they stay in its worktree ' . $secondPath . '.', $supersede(3));
+        $third = $approveAndEnter(3);
+        $thirdPath = $third['workspace'] ?? null;
+        self::assertIsString($thirdPath);
+        self::assertStringNotContainsString('work of revision 2', (string) file_get_contents($thirdPath . '/src/Foo.php'));
+        self::assertSame([[
+            'code' => 'enter.earlier_worktree_holds_work',
+            'owner' => 'agent-loop',
+            'message' => 'An earlier Run of this task left changes in ' . $secondPath . '. This Run started without them: take over what the approved Contract still needs.',
+        ]], $warned($third));
+        self::assertStringContainsString('left changes in ' . $secondPath, $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('enter', ['ISO-1']))[1]);
+
+        // A commit in the worktree is work too, and once this Run has work of its own the hint has done its job.
+        $this->fixture->git($secondPath, 'commit', '-qam', 'work');
+        self::assertCount(1, $warned($this->enter()));
+        file_put_contents($thirdPath . '/src/Foo.php', "// taken over\n", FILE_APPEND);
+        self::assertSame([], $warned($this->enter()));
+    }
+
     public function testResumeFailsClosedWhenTheBoundWorktreeIsGoneAndEnterNeverOverwritesADirectory(): void
     {
         $this->commitProject(['workspace' => 'isolated']);

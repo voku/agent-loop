@@ -87,6 +87,13 @@ final readonly class HumanReviewDiffCollector
                 self::COMMAND_TIMEOUT_SECONDS,
                 environment: $environment,
             );
+            // The patch is for reading: a project's `-diff` or `textconv` hides lines in it. These counts are the content's.
+            $trackedCounts = $runner->run(
+                ['git', 'diff', '--numstat', '-z', '--no-ext-diff', '--no-textconv', '--find-renames', $base, '--', ...$scope],
+                $root,
+                self::COMMAND_TIMEOUT_SECONDS,
+                environment: $environment,
+            );
             $scopedUntrackedNames = $runner->run(
                 ['git', 'ls-files', '--others', '--exclude-standard', '-z', '--', ...$scope],
                 $root,
@@ -102,6 +109,7 @@ final readonly class HumanReviewDiffCollector
             || array_filter($recordedNames, static fn (CommandProcessResult $names): bool => $names->exitCode !== 0) !== []
             || $allUntrackedNames->exitCode !== 0
             || $trackedPatch->exitCode !== 0
+            || $trackedCounts->exitCode !== 0
             || $scopedUntrackedNames->exitCode !== 0
         ) {
             return HumanReviewDiff::unavailable($base, 'Git could not derive the review change orientation.');
@@ -116,7 +124,9 @@ final readonly class HumanReviewDiffCollector
         sort($untracked, SORT_STRING);
 
         $patch = rtrim($trackedPatch->stdout, "\n");
+        $lineCounts = self::numstat($trackedCounts->stdout);
         foreach ($scopedUntracked as $path) {
+            $lineCounts[$path] = self::untrackedLines($root . '/' . $path);
             $untrackedPatch = $this->untrackedPatch($root, $path);
             if ($untrackedPatch === '') {
                 continue;
@@ -130,7 +140,46 @@ final readonly class HumanReviewDiffCollector
             changedFiles: $changed,
             untrackedFiles: $untracked,
             patch: $patch,
+            lineCounts: $lineCounts,
         );
+    }
+
+    /**
+     * The files of `git diff --numstat -z`: `added TAB removed TAB path NUL`, and for a renamed file an empty path that
+     * its old and its new name follow. Git writes `-` for a file that it does not compare line by line.
+     *
+     * @return array<string, int|null>
+     */
+    private static function numstat(string $output): array
+    {
+        $fields = explode("\0", $output);
+        $counts = [];
+        for ($index = 0, $length = count($fields); $index < $length; ++$index) {
+            if ($fields[$index] === '') {
+                continue;
+            }
+            [$added, $removed, $path] = array_pad(explode("\t", $fields[$index], 3), 3, '');
+            if ($path === '') {
+                $path = $fields[$index += 2] ?? '';
+            }
+            $counts[$path] = ctype_digit($added) && ctype_digit($removed) ? (int) $added + (int) $removed : null;
+        }
+
+        return $counts;
+    }
+
+    /** The lines Git would count for a new file; null when it is binary or cannot be read. */
+    private static function untrackedLines(string $path): ?int
+    {
+        if (is_link($path)) {
+            return 1;
+        }
+        $content = is_file($path) ? file_get_contents($path) : false;
+        if ($content === false || str_contains($content, "\0")) {
+            return null;
+        }
+
+        return substr_count($content, "\n") + ($content === '' || str_ends_with($content, "\n") ? 0 : 1);
     }
 
     /** @return list<string> */
