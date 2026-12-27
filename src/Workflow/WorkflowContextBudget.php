@@ -17,6 +17,7 @@ final class WorkflowContextBudget
     private const array UNVERIFIED_CATEGORIES = [
         'candidate_navigation' => true,
         'candidate_context' => true,
+        'finding' => true,
     ];
 
     /** @var list<string> */

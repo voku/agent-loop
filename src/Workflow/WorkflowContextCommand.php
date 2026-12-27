@@ -273,6 +273,7 @@ final readonly class WorkflowContextCommand
         if (!$hasBundleNavigation) {
             $this->addMap($budget, $this->stringList($contract['scope'] ?? null));
         }
+        $this->addEarlierFindings($budget, $taskId, $contract['revision'] ?? null);
         $budget->section('Required validation');
         foreach ($report['validation'] as $validation) {
             $budget->add('validation', sprintf(
@@ -781,6 +782,27 @@ final readonly class WorkflowContextCommand
         }
 
         return $handledNavigation;
+    }
+
+    /** Last of the omittable lines, so a small budget leaves them out first. addRecall() reports an output it cannot read. */
+    private function addEarlierFindings(WorkflowContextBudget $budget, string $taskId, ?int $revision): void
+    {
+        try {
+            $output = (new CompiledRecallOutputReader())->read((new ProjectLayout($this->rootPath))->recallTaskDirectory($taskId));
+        } catch (RuntimeException) {
+            return;
+        }
+        if ($output === null || $revision === null || !$output->bindsTo($taskId, $revision)) {
+            return; // The Findings of another revision can be about other files.
+        }
+        foreach ($output->facts() as $fact) {
+            if ($fact->type === 'learning_finding_status') {
+                $budget->skip('earlier findings: unknown, agent-learning could not list them');
+            }
+        }
+        foreach (QuickTaskContext::findingLines($output) as $line) {
+            $budget->add('finding', $line);
+        }
     }
 
     /** @param list<string> $scope */
