@@ -121,7 +121,10 @@ final class HostFrontDoorCommandTest extends TestCase
         $changeRequested = $this->json($this->runBinary(['enter', 'CRIT-1', '--format=json'])['stdout']);
         self::assertSame(['workflow', 'plan', 'CRIT-1', '--supersede'], array_slice($changeRequested['next_action_invocation']['arguments'], 0, 4));
         self::assertSame($expected, $changeRequested['references']['acceptance_criteria_prompt']);
-        self::assertStringContainsString($textBlock, $this->runBinary(['enter', 'CRIT-1'])['stdout']);
+        self::assertSame(['revision' => 1, 'requested_by' => 'lars', 'reason_in_own_words' => 'Name the checked output.'], $changeRequested['change_request']);
+        $text = $this->runBinary(['enter', 'CRIT-1'])['stdout'];
+        self::assertStringContainsString($textBlock, $text);
+        self::assertStringContainsString("\nChanges requested by lars on revision 1, in the person's own words: Name the checked output.\n", $text);
     }
 
     public function testWorkflowStatusProjectsTypedNextActionInvocationAlongsideLegacyAction(): void

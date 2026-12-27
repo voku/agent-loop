@@ -14,6 +14,9 @@ final readonly class WorkflowContextCard
 {
     private const int GOAL_ROWS = 4;
 
+    /** The most characters of a change request that a text shows; `workflow history` has the rest. */
+    private const int CHANGE_REQUEST_CHARACTERS = 1000;
+
     public function __construct(private MessageCatalog $catalog)
     {
     }
@@ -26,7 +29,7 @@ final readonly class WorkflowContextCard
     {
         $rows = new WorkflowCardRows($this->catalog);
         $rows->add(sprintf($rows->text('Context card: %s'), $report['task_id']));
-        $this->contract($rows, $report['contract']);
+        $this->contract($rows, $report['task_id'], $report['contract']);
         (new RunPipelineLines($report['pipeline']))->card($rows);
         if ($report['contract']['status'] !== 'missing') {
             $this->validation($rows, $report);
@@ -60,6 +63,21 @@ final readonly class WorkflowContextCard
                     default => 'carried from revision %d',
                 }), $approval['approval_carried_from_revision'])
                 : '');
+    }
+
+    /**
+     * Who asked for changes on which revision, and why, as one line; for every text that shows it.
+     *
+     * @param array{revision: int, requested_by: string, reason_in_own_words: string} $request TaskContract::changeRequest()
+     */
+    public function changeRequest(string $taskId, array $request): string
+    {
+        $reason = WorkflowTextRows::clean($request['reason_in_own_words']);
+        $hidden = mb_strlen($reason) - self::CHANGE_REQUEST_CHARACTERS;
+
+        return sprintf($this->catalog->text("Changes requested by %s on revision %d, in the person's own words: %s"), WorkflowTextRows::clean($request['requested_by']), $request['revision'], $hidden <= 0
+            ? $reason
+            : mb_substr($reason, 0, self::CHANGE_REQUEST_CHARACTERS) . ' ' . sprintf($this->catalog->text('… (+%d characters)'), $hidden) . ': agent-loop workflow history ' . $taskId);
     }
 
     /**
@@ -111,7 +129,7 @@ final readonly class WorkflowContextCard
     }
 
     /** @param array<string, mixed> $contract */
-    private function contract(WorkflowCardRows $rows, array $contract): void
+    private function contract(WorkflowCardRows $rows, string $taskId, array $contract): void
     {
         if ($contract['status'] === 'missing') {
             $rows->add(sprintf($rows->text('Contract: %s'), $rows->text('missing')));
@@ -120,6 +138,9 @@ final readonly class WorkflowContextCard
         }
         $rows->add($rows->text('Goal: ') . $contract['goal'], self::GOAL_ROWS);
         $rows->add(sprintf($rows->text('Contract: %s revision %d (%s)'), $contract['status'], $contract['revision'], $this->approval($contract['approval'])));
+        if (isset($contract['change_request'])) {
+            $rows->add($this->changeRequest($taskId, $contract['change_request']));
+        }
         $rows->add(sprintf($rows->text('Acceptance criteria: %d, non-goals: %d'), count($contract['acceptance_criteria']), count($contract['non_goals'])));
     }
 

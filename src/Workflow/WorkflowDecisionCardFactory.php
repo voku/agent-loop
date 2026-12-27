@@ -120,13 +120,18 @@ final readonly class WorkflowDecisionCardFactory
                         $delta['previous_approved_at'] === null => sprintf($this->t('Revision %d replaces revision %d, which %s approved.'), $delta['to_revision'], $delta['from_revision'], $delta['previous_approved_by']),
                         default => sprintf($this->t('Revision %d replaces revision %d, which %s approved at %s.'), $delta['to_revision'], $delta['from_revision'], $delta['previous_approved_by'], $delta['previous_approved_at']),
                     },
-                    $decisionKind === TaskContract::CHANGE_REQUEST => sprintf($this->t('Revision %d answers the change request %s made on revision %d: %s'), $delta['to_revision'], $decidedBy, $delta['from_revision'], $decisionReason),
+                    $decisionKind === TaskContract::CHANGE_REQUEST => sprintf($this->t('Revision %d follows the change request %s made on revision %d: %s'), $delta['to_revision'], $decidedBy, $delta['from_revision'], $decisionReason),
                     $decisionKind === TaskContract::REJECTION => sprintf($this->t('Revision %d replaces revision %d, which %s rejected: %s'), $delta['to_revision'], $delta['from_revision'], $decidedBy, $decisionReason),
                     default => sprintf($this->t('Revision %d replaces revision %d, which was never approved.'), $delta['to_revision'], $delta['from_revision']),
                 },
                 ...$this->deltaLines($delta),
                 'previous_revision' => $delta['from_revision'],
             ];
+            $request = $presentation->changeRequested;
+            if ($request !== null) {
+                $whyNow['summary'] .= ' ' . sprintf($this->t('Revision %d follows the change request %s made on revision %d: %s'), $contract->revision, $request->rejectedBy ?? 'a human', $request->revision, $request->rejectionReason ?? '')
+                    . (ContractRevisionContext::changes($request, $contract) === [] ? ' ' . sprintf($this->t('No Contract field changed since revision %d.'), $request->revision) : '');
+            }
             $whyNow['summary'] .= $this->workLeftBehind($contract);
         }
 

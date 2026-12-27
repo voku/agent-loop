@@ -11,7 +11,7 @@ declare(strict_types=1);
 return [
     // Decision cards (WorkflowDecisionCardFactory)
     'Revision %d is the first revision of this Contract; no earlier revision exists.' => 'Revision %d ist die erste Revision dieses Contracts; es gibt keine frühere Revision.',
-    'Revision %d answers the change request %s made on revision %d: %s' => 'Revision %d beantwortet die Änderungsanforderung von %s an Revision %d: %s',
+    'Revision %d follows the change request %s made on revision %d: %s' => 'Revision %d folgt auf die Änderungsanforderung von %s an Revision %d: %s',
     'Revision %d replaces revision %d, which %s rejected: %s' => 'Revision %d ersetzt Revision %d, die %s abgelehnt hat: %s',
     'Revision %d starts without the changes made under revision %d; they stay in its worktree %s.' => 'Revision %d beginnt ohne die Änderungen aus Revision %d; sie bleiben in deren Worktree %s.',
     'Revision %d replaces revision %d, which was never approved.' => 'Revision %d ersetzt Revision %d, die nie freigegeben wurde.',
@@ -224,6 +224,7 @@ return [
     'none' => 'keiner',
     'Base commit changed: ' => 'Basis-Commit geändert: ',
     'No Contract field changed.' => 'Kein Contract-Feld hat sich geändert.',
+    'No Contract field changed since revision %d.' => 'Seit Revision %d hat sich kein Contract-Feld geändert.',
     'A runnable command for: ' => 'Ein ausführbarer Befehl für: ',
     'this checkout: it is already a linked worktree, so no nested worktree is created' => 'dieser Checkout: er ist bereits ein verknüpfter Worktree, daher wird kein verschachtelter Worktree angelegt',
     'Revision %d replaces revision %d, which a human approved.' => 'Revision %d ersetzt Revision %d, freigegeben von einem Menschen.',
@@ -805,6 +806,7 @@ return [
     'Contract: %s' => 'Contract: %s',
     'not approved' => 'nicht freigegeben',
     'approved by %s' => 'freigegeben von %s',
+    'Changes requested by %s on revision %d, in the person\'s own words: %s' => 'Von %s angeforderte Änderungen an Revision %d, in den Worten der Person: %s',
     'Contract: %s revision %d (%s)' => 'Contract: %s, Revision %d (%s)',
     'Acceptance criteria (required, not proof): ' => 'Abnahmekriterien (gefordert, kein Nachweis): ',
     'Behavior anchors: ' => 'Verhaltensanker: ',

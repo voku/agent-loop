@@ -72,6 +72,71 @@ final class WorkflowRequestChangesTest extends TestCase
         self::assertNull($this->contract()->approvedBy);
     }
 
+    public function testEveryViewNamesWhoAskedForWhatInThePersonsOwnWords(): void
+    {
+        [$exit, $output] = $this->cli(['request-changes', 'T-1', '--revision', '1', '--by', 'Lars Moelleken', '--reason', "Cover hardened paths.\nPolicy: keep it."]);
+        self::assertSame(0, $exit, $output);
+        $request = ['revision' => 1, 'requested_by' => 'Lars Moelleken', 'reason_in_own_words' => "Cover hardened paths.\nPolicy: keep it."];
+        $line = "Changes requested by Lars Moelleken on revision 1, in the person's own words: Cover hardened paths. Policy: keep it.\n";
+
+        self::assertStringContainsString("\nContract: revision 1, not approved\n" . $line, $this->cli(['context', 'T-1'])[1]);
+        self::assertStringContainsString("\nContract: rejected revision 1 (not approved)\n" . $line, $this->cli(['report', 'T-1'])[1]);
+        // The status and the card wrap the line; nothing of it starts a row of its own.
+        $wrapped = static fn (string $text): string => preg_replace('/\n {4}(?=\S)/', ' ', $text) ?? $text;
+        self::assertStringContainsString("\nContract:\n  " . $line . '  Goal:', $wrapped($this->cli(['status', 'T-1'])[1]));
+        self::assertStringContainsString("\nContract: rejected revision 1 (not approved)\n" . $line, $wrapped($this->cli(['report', 'T-1', '--format', 'card'])[1]));
+
+        $status = json_decode($this->cli(['status', 'T-1', '--format=json'])[1], true, 512, JSON_THROW_ON_ERROR);
+        self::assertEquals($request, $status['change_request']);
+        self::assertSame('agent-loop workflow plan T-1 --supersede --by <actor> --file <path> --goal <goal> --validation <validation>', $status['policy']['next_action']);
+        $report = json_decode($this->cli(['report', 'T-1', '--format', 'json'])[1], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame($request, $report['contract']['change_request']);
+
+        // The words belong to the revision they were said about: the next one does not repeat them as open.
+        $this->planRevision('Change Foo safely.', ['--supersede']);
+        self::assertArrayNotHasKey('change_request', json_decode($this->cli(['status', 'T-1', '--format=json'])[1], true, 512, JSON_THROW_ON_ERROR));
+        self::assertStringNotContainsString('Changes requested by', $this->cli(['report', 'T-1'])[1]);
+    }
+
+    public function testALongChangeRequestIsCutInTextAndSaysWhereTheRestIs(): void
+    {
+        $reason = str_repeat('ü', 1000) . str_repeat('z', 12);
+        [$exit, $output] = $this->cli(['request-changes', 'T-1', '--revision', '1', '--by', 'Lars', '--reason', $reason]);
+        self::assertSame(0, $exit, $output);
+
+        self::assertStringContainsString('own words: ' . str_repeat('ü', 1000) . " … (+12 characters): agent-loop workflow history T-1\n", $this->cli(['report', 'T-1'])[1]);
+        self::assertStringContainsString($reason, $this->cli(['history', 'T-1'])[1]);
+        self::assertSame($reason, json_decode($this->cli(['status', 'T-1', '--format=json'])[1], true, 512, JSON_THROW_ON_ERROR)['change_request']['reason_in_own_words']);
+    }
+
+    public function testAnUnchangedRevisionAfterAChangeRequestDoesNotClaimToAnswerIt(): void
+    {
+        [$exit, $output] = $this->cli(['request-changes', 'T-1', '--revision', '1', '--by', 'Lars', '--reason', 'Cover hardened.']);
+        self::assertSame(0, $exit, $output);
+
+        [$exit, $output] = $this->cli(['plan', 'T-1', '--supersede', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.', '--validation', 'php -l src/Foo.php']);
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString("Why now: Revision 2 follows the change request Lars made on revision 1: Cover hardened.\n", $output);
+        self::assertStringContainsString("\nChanges since revision 1: No Contract field changed.\n", $output);
+    }
+
+    public function testAChangeRequestAfterAnApprovedRevisionIsStillNamedInTheNextApproval(): void
+    {
+        [$exit, $output] = $this->cli(['approve', 'T-1', '--revision', '1', '--by', 'Lars']);
+        self::assertSame(0, $exit, $output);
+        $this->planRevision('Change Foo safely.', ['--supersede']);
+        [$exit, $output] = $this->cli(['request-changes', 'T-1', '--revision', '2', '--by', 'Lars', '--reason', 'Cover hardened.']);
+        self::assertSame(0, $exit, $output);
+
+        // The comparison stays with the approved revision 1; the unchanged goal of revision 2 is said beside the request.
+        $card = $this->planRevision('Change Foo safely.', ['--supersede']);
+        self::assertSame('supersedes_approved', $card['why_now']['kind']);
+        self::assertStringEndsWith(' Revision 3 follows the change request Lars made on revision 2: Cover hardened. No Contract field changed since revision 2.', $card['why_now']['summary']);
+
+        $card = $this->planRevision('Change Foo and cover hardened.', ['--supersede']);
+        self::assertStringNotContainsString('follows the change request', $card['why_now']['summary'], 'revision 3 lies between');
+    }
+
     public function testTheConfirmationsReadGermanWhileTheReplanCommandStaysEnglish(): void
     {
         [$exit, $output] = $this->cli(['plan', 'T-2', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo again.', '--validation', 'php -l src/Foo.php']);

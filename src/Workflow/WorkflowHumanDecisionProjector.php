@@ -172,7 +172,9 @@ final readonly class WorkflowHumanDecisionProjector
 
         $contracts = new TaskContractStore($this->rootPath);
         $contract = $contracts->load($taskId);
-        $previous = ContractRevisionContext::baseline($contracts->supersededRevisions($taskId));
+        $history = $contracts->supersededRevisions($taskId);
+        $previous = ContractRevisionContext::baseline($history);
+        $last = $history === [] ? null : $history[count($history) - 1];
 
         $headCommit = $this->headCommitReader === null
             ? \voku\AgentLoop\GitWorkTree::headCommit($this->rootPath)
@@ -187,6 +189,7 @@ final readonly class WorkflowHumanDecisionProjector
             $headCommit,
             $contract->status === TaskContract::CANDIDATE ? ContractApprovalPolicy::fields($policy->evaluate($contract)) : [],
             $previous === null ? null : $policy->configChange($previous),
+            $last !== $previous && $last?->rejectionKind === TaskContract::CHANGE_REQUEST ? $last : null,
         );
     }
 
