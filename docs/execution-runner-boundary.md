@@ -548,7 +548,8 @@ round.
   round result is accepted; resolving it resumes the first round stage without a
   verdict. A human answer goes to the stage that asked and stays with it until
   that stage returns its next result, also when another stage of the round asks
-  in between or `pipeline recover` reopens build. The review budget counts a
+  in between or `pipeline recover` reopens build; later stages still get it as an
+  answered stop (see below). The review budget counts a
   round once (see below).
 
 `pipeline status` and `pipeline stage` name the round stages that still take a
@@ -570,7 +571,7 @@ rest grows with the Run:
 | --- | --- | --- |
 | `investigate` | nothing | its summary |
 | `build`, first time | the summary of the investigation | its summary |
-| a review | the candidate, the passed pre-review checks, its own earlier result, and a repair's summary only when that repair disputes its finding | its verdict, findings and remarks |
+| a review | the candidate, the passed pre-review checks, its own earlier result and answered stops, and a repair's summary only when that repair disputes its finding | its verdict, findings and remarks |
 | `build` as a repair | the findings and remarks of the reviews or the failed command, the summaries of the investigation and of every build | its summary |
 | `hardening` (only `hardened`) | the summaries of the investigation and of every build, and on a repair the findings or the failed command | its summary, which later builds get too |
 
@@ -583,6 +584,24 @@ count, and one submitted without a summary passes on nothing. agent-loop does no
 check what a summary says, so the prompt asks the stage to check a statement
 against the code before it relies on it. Apart from a dispute, a review does not
 get these summaries: it judges the candidate, not the builder's explanation of it.
+
+When a person answers a stop of the Run, the report of the stopped stage and the
+answer go to every later `investigate`, `build` and `hardening` stage, each pair
+in an `<answered-stop-json>` block, in the order in which they were answered. That
+holds for a stage that ended with `needs_clarification`, `blocked` or `failed`,
+for a failed validation and for an exhausted review budget; when several reviews
+of that round rejected, the block lists all of them in the order of the question. A stop of an agent stage that
+got no answer is passed on until that stage returns a result that is no stop. A
+review gets only the stops it had a part in, and of them only its own report; when
+the answer decided on several findings, the block says which one it was, for
+example `2 of 2`.
+
+Report and answer take at most 4 KB of escaped JSON each and are marked when cut;
+all together take at most 16 KB. When that is not enough, first the older stops
+without an answer are left out, then the reports are cut to 512 bytes, then the
+oldest answers are left out; the prompt gives both numbers. An answer whose file
+cannot be read is named in the prompt and stops the Run only while it is the one
+that the next stage waits for.
 
 ### What a review prompt carries
 
@@ -680,12 +699,13 @@ changes-required route, normally build, with its next attempt, so a fix made
 after the Attention becomes the next candidate. The capped review's findings
 are that stage's prior handoff. The human response reaches the resumed mutation
 stage and the next attempt of the review that raised Attention. If other reviews
-sit between them, those reviewers do not receive the response. Deterministic
+sit between them, those reviewers do not receive the response, unless they
+rejected in the same round (see above). Deterministic
 validation and repair retries keep it bound until that review runs. If the
 repair build asks a separate clarification, its new human response and the still
 pending review response both appear on the resumed build and target review.
 The accepted result from that target-review attempt consumes the routed
-response; any subsequent Attention has its own human decision.
+response, which then remains only as an answered stop (see above); any subsequent Attention has its own human decision.
 Existing execution-state files without routed-response ids remain readable. If
 such a Run's repair build opens another Attention, the owner restores the prior
 review response only when the persisted review result, attempt, plan binding,
