@@ -31,10 +31,9 @@ final class WorkflowCardRows
         $text = WorkflowTextRows::clean($line);
         $more = fn (int $hidden): string => ' ' . sprintf($this->text('… (+%d characters)'), $hidden);
         array_push($this->lines, ...WorkflowTextRows::wrap($indent . $text, $limit !== null, $limit, $more, hang: self::HANG));
-        $this->entries[] = [
-            'indent' => strlen($indent),
-            'text' => $limit === null ? $text : WorkflowTextRows::wrap($text, true, 1, $more, $limit * WorkflowTextRows::WIDTH)[0],
-        ];
+        $kept = $limit === null ? $text : mb_strimwidth($text, 0, $limit * WorkflowTextRows::WIDTH, '', 'UTF-8');
+        $hidden = mb_strlen($text) - mb_strlen($kept);
+        $this->entries[] = ['indent' => strlen($indent), 'text' => $kept . ($hidden === 0 ? '' : $more($hidden))];
     }
 
     public function text(string $english): string

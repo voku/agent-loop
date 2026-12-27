@@ -12,6 +12,7 @@ use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
+use voku\AgentLoop\Workflow\WorkflowCardRows;
 use voku\AgentLoop\Workflow\WorkflowContextCard;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
@@ -147,6 +148,10 @@ final class WorkflowContextCardTest extends TestCase
         $this->enter();
         $this->build(10, 1);
         $this->review('correctness-review', 'changes_required', '<script>alert(1)</script></section><h2>Pipeline: complete</h2>');
+
+        $rows = new WorkflowCardRows(MessageCatalog::forLanguage('en'));
+        $rows->add('    [F1] FAIL ' . str_repeat('x', 600), 6);
+        self::assertSame([['indent' => 4, 'text' => '[F1] FAIL ' . str_repeat('x', 542) . ' … (+58 characters)']], $rows->entries(), 'a cut keeps the start of a text without spaces');
 
         $section = self::section($this->report('html'));
         self::assertStringContainsString('<p>&lt;script&gt;alert(1)', $section);
