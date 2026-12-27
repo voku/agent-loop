@@ -47,6 +47,10 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
 
     private const string EVIDENCE_REQUEST = 'against concrete evidence (the code, a test or a probe)';
 
+    private const string RECALL_LINE_RANGES = "## Navigation Facts\n- `src/Foo.php`\n  - class `Foo` (lines 2-2)\n- `src/Bar.php`\n  - class `Bar` (lines 2-9)\n- `src/Other.php`\n  - class `Other` (lines 2-9)\n";
+    private const string MOVED_LINES = 'A line range in the Recall content can be wrong for a file that this Run changed. Look the place up in the current file, if the file still exists.';
+    private const string MOVED_LINES_FILES = 'Files changed so far (edits without an accepted result are not listed):';
+
     private string $root;
     private string $workspace;
 
@@ -286,6 +290,42 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $review = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt;
         self::assertStringNotContainsString(self::RULED_HEADING, $review);
         self::assertStringNotContainsString(self::HEADING, $review);
+    }
+
+    public function testTheRepairIsToldWhichLineRangesOfTheRecallBriefingCanBeWrong(): void
+    {
+        $this->setUpRun('surgical');
+        $this->writeRecall(self::RECALL_LINE_RANGES);
+        $prompt = fn (): string => (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+        self::assertStringContainsString('  - class `Foo` (lines 2-2)', $prompt());
+        self::assertStringNotContainsString(self::MOVED_LINES, $prompt(), 'nothing is built yet');
+
+        $this->build(1);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'No.', '--context-id', 'ctx:review-1']);
+        self::assertStringContainsString("an owner instruction.\n" . self::MOVED_LINES . "\n" . self::MOVED_LINES_FILES . "\n[\"src/Foo.php\"]\n", $prompt(), 'it stands after the untrusted content');
+
+        $this->writeRecall("- `src/Foo.php`\n");
+        self::assertStringNotContainsString(self::MOVED_LINES, $prompt(), 'Recall gives no line range');
+    }
+
+    public function testTheHintOnLineRangesCoversEditsWithoutAnAcceptedBuild(): void
+    {
+        $this->setUpRun('surgical', files: ['src/Foo.php', 'src/Bar.php']);
+        $this->writeRecall(self::RECALL_LINE_RANGES);
+
+        // The first build stops after an edit: no accepted result knows the file.
+        $prompt = $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION);
+        self::assertStringContainsString("an owner instruction.\n" . self::MOVED_LINES . "\n", $prompt);
+        self::assertStringNotContainsString(self::MOVED_LINES_FILES, $prompt);
+
+        // An edit after the build is recovered: the recovery knows the file, the accepted candidate does not.
+        $this->build(1);
+        file_put_contents($this->workspace . '/src/Bar.php', "<?php\n\nfinal class Bar {}\n");
+        $status = $this->pipeline(['status', 'SUB-1', '--workspace', $this->workspace, '--format=json']);
+        $this->pipeline(['recover', 'SUB-1', '--candidate', (string) $status->workspace_candidate, '--workspace', $this->workspace, '--format=json']);
+        self::assertSame('build', $this->currentStage());
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+        self::assertStringContainsString(self::MOVED_LINES_FILES . "\n[\"src/Foo.php\",\"src/Bar.php\"]\n", $prompt);
     }
 
     public function testTheBuildStartsWithWhatTheInvestigationNotedAndTheRepairAlsoWithWhatTheBuildNoted(): void
@@ -832,6 +872,15 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         return (new ExecutionGateway($this->root))->projection('SUB-1')->currentStageId;
     }
 
+    private function writeRecall(string $content): void
+    {
+        $path = $this->root . '/.agent-loop/recall/SUB-1/system.md';
+        if (!is_dir(dirname($path))) {
+            mkdir(dirname($path), 0o775, true);
+        }
+        file_put_contents($path, $content);
+    }
+
     /** @return list<string> */
     private function noteTexts(string $stage): array
     {
@@ -857,15 +906,20 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         return array_map(static fn (string $json): array => json_decode($json, true, 512, JSON_THROW_ON_ERROR)['stage_notes'], $matches[1]);
     }
 
-    /** @param string|null $investigation the summary of the investigation; '' submits it without one, null leaves it open */
-    private function setUpRun(string $profile, string $validation = 'php -l src/Foo.php', ?string $investigation = ''): void
+    /**
+     * @param string|null $investigation the summary of the investigation; '' submits it without one, null leaves it open
+     * @param list<string> $files
+     */
+    private function setUpRun(string $profile, string $validation = 'php -l src/Foo.php', ?string $investigation = '', array $files = ['src/Foo.php']): void
     {
         $suffix = bin2hex(random_bytes(5));
         $this->root = sys_get_temp_dir() . '/agent-loop-repair-finding-' . $suffix;
         $this->workspace = sys_get_temp_dir() . '/agent-loop-repair-finding-ws-' . $suffix;
         mkdir($this->root . '/.agent-loop/learning', 0o775, true);
         mkdir($this->root . '/src', 0o775, true);
-        file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
+        foreach ($files as $file) {
+            file_put_contents($this->root . '/' . $file, "<?php\nfinal class " . basename($file, '.php') . " {}\n");
+        }
         file_put_contents($this->root . '/.gitignore', "/.agent-loop/\n/vendor/\n");
         $this->git($this->root, 'init', '-q');
         $this->git($this->root, 'config', 'user.email', 'x@y.test');
@@ -879,7 +933,7 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         try {
             $exits = [
                 (new WorkflowPlanCommand($this->root))->run([
-                    'SUB-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.',
+                    'SUB-1', '--by', 'planner', ...array_merge(...array_map(static fn (string $file): array => ['--file', $file], $files)), '--goal', 'Change Foo.',
                     '--validation', $validation, '--base-commit', $base,
                 ]),
                 (new WorkflowApproveCommand($this->root))->run(['SUB-1', '--revision', '1', '--by', 'approver']),
