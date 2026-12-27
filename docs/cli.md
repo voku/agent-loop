@@ -54,8 +54,14 @@ vendor/bin/agent-loop learn capture \
   --by product-owner \
   --observation 'The expected approval step is not visible to a new contributor.' \
   --hypothesis 'Making that step explicit will prevent incomplete requests.' \
-  --evidence 'Observed during a representative acceptance walkthrough.'
+  --evidence 'Observed during a representative acceptance walkthrough.' \
+  --scope src/Approval
 ```
+
+`--scope` (repeatable) names the files or directories the lesson is about. Later
+tasks get the Finding only when they change something there; without a scope no
+task gets it. The command that a complete `finish` prints names the files of the
+task, without the CHANGELOG; change them to where the lesson applies.
 
 The command returns an owner-created `candidate` Finding with
 `validation_status=unverified`. It is not active guidance and cannot be

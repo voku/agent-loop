@@ -9,9 +9,11 @@ use voku\AgentLearning\FindingIntakeProjection;
 use voku\AgentLearning\FindingIntakeProjector;
 use voku\AgentLearning\FindingRepository;
 use voku\AgentLearning\LearningClassification;
+use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStatus;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 
 /**
@@ -30,6 +32,15 @@ final readonly class HostLearningNoteFollowUpProjector
     ) {
     }
 
+    /** @return list<string> the Findings of the Run's `findings_recorded` decision, classified or not */
+    public function recordedFindingIds(string $taskId): array
+    {
+        $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+        $decision = $run === null ? null : $this->findingsDecision($run);
+
+        return $decision === null ? [] : $decision->findingIds;
+    }
+
     /**
      * @return list<array{kind: 'finding_classify', finding_ids: list<non-empty-string>, requires: list<string>, command_template: string, skill: 'agent-learning-consumer'}|array{kind: 'learning_note', finding_ids: list<non-empty-string>, skill: 'agent-learning-note'}>
      */
@@ -41,8 +52,8 @@ final readonly class HostLearningNoteFollowUpProjector
         }
 
         $learningRoot = WorkflowLearningRoot::forRun($this->rootPath, $run);
-        $decision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
-        if ($decision === null || $decision->decision !== RunLearningDecisionStatus::FINDINGS_RECORDED) {
+        $decision = $this->findingsDecision($run);
+        if ($decision === null) {
             return [];
         }
 
@@ -99,6 +110,13 @@ final readonly class HostLearningNoteFollowUpProjector
         }
 
         return $followUps;
+    }
+
+    private function findingsDecision(GovernedRun $run): ?RunLearningDecision
+    {
+        $decision = (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId);
+
+        return $decision?->decision === RunLearningDecisionStatus::FINDINGS_RECORDED ? $decision : null;
     }
 
     /**
