@@ -52,7 +52,7 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
         self::assertIsString($router);
         $paragraph = array_values(preg_grep('/^One small fix that the developer asked for in this conversation: /', explode("\n", $router)) ?: []);
         self::assertCount(1, $paragraph);
-        self::assertLessThanOrEqual(900, strlen($paragraph[0]), 'every request of every session pays for it');
+        self::assertLessThanOrEqual(950, strlen($paragraph[0]), 'every request of every session pays for it');
         self::assertStringNotContainsString('--help', $paragraph[0]);
 
         ob_start();
@@ -61,7 +61,7 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
         foreach ([
             'that the developer asked for in this conversation',
             'Nobody approves or reviews it',
-            'at most 2 existing files',
+            'at most 2 existing files and the CHANGELOG',
             '60 lines added plus removed',
             'nothing left to decide',
             'no change, even if requested, to a public interface (names, parameters, types), dependency, persisted data or what a safeguard enforces',
