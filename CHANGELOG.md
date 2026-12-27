@@ -9,6 +9,7 @@
 ### Changed
 
 - The managed block in a project's `AGENTS.md` states the rules of `quick` itself. It told agents to read `quick --help` first, and that step was a request of its own in all six small fixes measured. The block is about 500 characters longer; run `setup sync-policy` to get it.
+- `quick` takes the changelog as a third `--file`. Two files were already full with the code and its test, so none of six measured small fixes got its changelog entry. One file named `CHANGELOG`, also with `.md`, `.markdown`, `.rst` or `.txt`, does not count; its lines still count towards the limit of 60, and without `--verify` it gets only a check for conflict markers when the other files are PHP.
 
 ### Fixed
 

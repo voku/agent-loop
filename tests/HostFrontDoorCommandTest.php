@@ -490,7 +490,7 @@ final class HostFrontDoorCommandTest extends TestCase
         foreach ([
             'that the developer asked for in this conversation. Nobody approves or reviews it.',
             'Only if all this holds, else use agent-loop workflow plan:',
-            'at most 2 existing files, 60 lines added plus removed',
+            'at most 2 existing files and the CHANGELOG, 60 lines added plus removed',
             'nothing left to decide',
             'no change, even if requested, to a public interface (names, parameters, types), dependency,',
             'If a point above does not hold or is unclear, do not edit:',

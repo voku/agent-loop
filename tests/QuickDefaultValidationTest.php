@@ -272,6 +272,59 @@ final class QuickDefaultValidationTest extends TestCase
         self::assertSame(["php -l 'src/Foo.php'", 'npm test'], $validation);
     }
 
+    /** The rule of two files left no room for the changelog entry of a fix that already has its code and its test. */
+    public function testTheChangelogIsAllowedNextToTwoFilesAndBringsOnlyItsOwnCheck(): void
+    {
+        file_put_contents($this->root . '/src/FooTest.php', "<?php\n");
+        file_put_contents($this->root . '/CHANGELOG.md', "# Changelog\n");
+        $base = $this->commit('{"contract": {"validation": {"checks": ["composer ci"]}}}');
+
+        $payload = $this->quick('QUICK-LOG', 'src/Foo.php,src/FooTest.php,CHANGELOG.md');
+
+        self::assertSame(['src/Foo.php', 'src/FooTest.php', 'CHANGELOG.md'], (new TaskContractStore($this->root))->load('QUICK-LOG')->scope);
+        self::assertSame([
+            "php -l 'src/Foo.php'",
+            "php -l 'src/FooTest.php'",
+            "git -c core.whitespace=-trailing-space,-space-before-tab,cr-at-eol diff --check '{$base}' -- 'CHANGELOG.md'",
+        ], $payload['validation']);
+        self::assertNotContains('quick.scope_not_indexed', array_column($payload['warnings'] ?? [], 'code'), 'nobody expects a changelog in the map');
+    }
+
+    #[DataProvider('tooManyFiles')]
+    public function testOnlyOneChangelogDoesNotCountAsAFile(string $files): void
+    {
+        mkdir($this->root . '/lib');
+        foreach (['CHANGELOG.md', 'lib/CHANGELOG.md', 'src/Changelog.php', 'README.md'] as $file) {
+            file_put_contents($this->root . '/' . $file, "x\n");
+        }
+        $this->commit('{}');
+
+        $refusal = json_encode($this->quick('QUICK-MANY', $files), JSON_THROW_ON_ERROR);
+
+        self::assertStringContainsString('allows at most 2 files and one CHANGELOG', $refusal);
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/contracts/QUICK-MANY');
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function tooManyFiles(): iterable
+    {
+        yield 'three files' => ['src/Foo.php,src/app.ts,src/config.json'];
+        yield 'three files and a changelog' => ['src/Foo.php,src/app.ts,src/config.json,CHANGELOG.md'];
+        yield 'two files and two changelogs' => ['src/Foo.php,src/app.ts,CHANGELOG.md,lib/CHANGELOG.md'];
+        yield 'a class of that name is code' => ['src/Foo.php,src/app.ts,src/Changelog.php'];
+        yield 'another document' => ['src/Foo.php,src/app.ts,README.md'];
+    }
+
+    public function testAChangelogAloneOrNextToADocumentStillRunsTheDeclaredChecks(): void
+    {
+        file_put_contents($this->root . '/CHANGELOG.md', "# Changelog\n");
+        file_put_contents($this->root . '/README.md', "# X\n");
+        $this->commit('{"contract": {"validation": {"checks": ["composer ci"]}}}');
+
+        self::assertSame(['composer ci'], $this->quick('QUICK-ALONE', 'CHANGELOG.md')['validation']);
+        self::assertSame(["php -l 'src/Foo.php'", 'composer ci'], $this->quick('QUICK-DOC', 'src/Foo.php,README.md,CHANGELOG.md')['validation']);
+    }
+
     public function testPhpOnlyScopeIsUnchanged(): void
     {
         $this->commit('{"contract": {"validation": {"checks": ["composer ci"]}}}');

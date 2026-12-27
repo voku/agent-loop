@@ -2574,21 +2574,21 @@ final readonly class HostFrontDoorCommand
 
                 For one small fix that the developer asked for in this conversation. Nobody approves or reviews it.
                 Only if all this holds, else use agent-loop workflow plan:
-                  - at most 2 existing files, 60 lines added plus removed
+                  - at most 2 existing files and the CHANGELOG, 60 lines added plus removed
                   - nothing left to decide
                   - no change, even if requested, to a public interface (names, parameters, types), dependency,
                     persisted data or what a safeguard enforces
                   - the fix keeps security, compatibility requirements and unrelated results, exceptions and side effects
 
                 1. Run quick as soon as you know the file, before you read the code. It prints project rules and, for
-                   Class::method in the goal, location and tests. You need no agent-loop skill.
+                   Class::method in the goal, its place and tests. You need no skill.
                 2. Read the code. If a point above does not hold or is unclear, do not edit:
                    use agent-loop workflow plan <task-id> --supersede.
                 3. Edit, then run agent-loop finish <task-id>.
 
-                  --verify   What finish runs, like tests. PHP default: php -l.
+                  --verify   What finish runs (tests). PHP default: php -l.
                   --details  Full context.
-                Also: [task-id] before the goal, --format text|json, --max-lines N, --max-bytes N, --recorded-by=<name>,
+                Also: [task-id] before goal, --format text|json, --max-lines N, --max-bytes N, --recorded-by=<name>,
                 --actor=<name> (leave it out: nobody approved anything).
 
                 HELP;
@@ -2624,8 +2624,10 @@ final readonly class HostFrontDoorCommand
         if ($files === []) {
             throw new InvalidArgumentException('agent-loop quick requires at least one --file=<path>.');
         }
-        if (count($files) > 2) {
-            throw new InvalidArgumentException('agent-loop quick allows at most 2 files. For larger changes, use the standard workflow.');
+        // An entry in the changelog belongs to the fix; without room for it, fixes went out without one.
+        $changelogs = array_values(array_filter($files, self::isChangelog(...)));
+        if (count($files) - min(1, count($changelogs)) > 2) {
+            throw new InvalidArgumentException('agent-loop quick allows at most 2 files and one CHANGELOG. For larger changes, use the standard workflow.');
         }
 
         $resolvedFiles = [];
@@ -2844,6 +2846,11 @@ final readonly class HostFrontDoorCommand
         return $policy->mutationAllowed ? 0 : 1;
     }
 
+    private static function isChangelog(string $file): bool
+    {
+        return preg_match('/^changelog(\.(md|markdown|rst|txt))?$/i', basename($file)) === 1;
+    }
+
     /**
      * The validation `quick` uses when no `--verify` is given (#1142 item 14).
      *
@@ -2855,6 +2862,9 @@ final readonly class HostFrontDoorCommand
      *   does not track a scan for an opening or closing conflict marker line.
      *
      * Before this, every non-PHP file got `git status --porcelain`, which proves nothing about the change.
+     *
+     * A changelog beside PHP files gets only the check for conflict markers: its entry is no reason to run the
+     * project's declared checks for a fix that would run without them.
      *
      * @param list<string> $files
      * @return list<string>
@@ -2878,7 +2888,8 @@ final readonly class HostFrontDoorCommand
         $settings = new InitContractSettings($this->rootPath);
         // A check the project leaves to external CI is no default Loop check.
         $declared = array_diff($settings->committedValidation($baseCommit)['checks'], array_column($settings->committedExternalChecks($baseCommit)['checks'], 'command'));
-        if ($declared !== []) {
+        $onlyChangelogBesidePhp = $validations !== [] && array_filter($other, self::isChangelog(...)) === $other;
+        if ($declared !== [] && !$onlyChangelogBesidePhp) {
             return array_values(array_unique([...$validations, ...$declared]));
         }
         if ($baseCommit === null) {

@@ -61,7 +61,7 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
         foreach ([
             'that the developer asked for in this conversation',
             'Nobody approves or reviews it',
-            'at most 2 existing files',
+            'at most 2 existing files and the CHANGELOG',
             '60 lines added plus removed',
             'nothing left to decide',
             'no change, even if requested, to a public interface (names, parameters, types), dependency, persisted data or what a safeguard enforces',
