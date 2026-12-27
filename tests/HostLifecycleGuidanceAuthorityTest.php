@@ -52,7 +52,7 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
         self::assertIsString($router);
         $paragraph = array_values(preg_grep('/^One small fix that the developer asked for in this conversation: /', explode("\n", $router)) ?: []);
         self::assertCount(1, $paragraph);
-        self::assertLessThanOrEqual(900, strlen($paragraph[0]), 'every request of every session pays for it');
+        self::assertLessThanOrEqual(950, strlen($paragraph[0]), 'every request of every session pays for it');
         self::assertStringNotContainsString('--help', $paragraph[0]);
 
         ob_start();

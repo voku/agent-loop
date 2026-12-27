@@ -69,6 +69,7 @@ final readonly class HostFrontDoorCommand
 
     /** What a planning host does with the checks the project leaves to external CI; JSON keeps this English text. */
     private const string EXTERNAL_CI_INSTRUCTION = "The project's external CI runs these checks, and a task finishes without waiting for them. Leave them out of --validation and list the focused commands that prove this change. List such a check only when this task must have its result before it finishes; it then blocks like any other validation command.";
+    private const int MAX_UNCOMMITTED_CHANGELOG_LINES = 20;
     private const string PREPARE_INSTRUCTION = "Before a command from a Git-ignored path such as vendor/bin, list the project's prepare command it needs.";
 
     private const string DETAILS_HELP = "--details: while a human decision is pending, the text output is the decision brief and each choice's command; --details adds the full decision card and the context. JSON names the next step, the problems, the decision and one state per owner; --details adds the whole manifest and the context.\n";
@@ -2639,6 +2640,9 @@ final readonly class HostFrontDoorCommand
             }
             $resolvedFiles[] = PathResolver::relativeTo($this->rootPath, $abs);
         }
+        if ($changelogs === []) {
+            $resolvedFiles = [...$resolvedFiles, ...$this->projectChangelog()];
+        }
 
         $taskId = new WorkflowTaskId($taskIdString);
         $format = $this->format($tokens);
@@ -2844,6 +2848,27 @@ final readonly class HostFrontDoorCommand
         }
 
         return $policy->mutationAllowed ? 0 : 1;
+    }
+
+    /**
+     * The changelog of the project, which `quick` puts into the scope unasked. Agents write the entry after the fix, when
+     * the scope is fixed: finish refused it and they took it out again. None when there is no single one, when HEAD does
+     * not hold it, or when it already has many uncommitted lines, because those would count towards the line limit.
+     *
+     * @return list<string>
+     */
+    private function projectChangelog(): array
+    {
+        $files = array_values(array_filter(scandir($this->rootPath) ?: [], self::isChangelog(...)));
+        $file = $files[0] ?? '';
+        $head = GitWorkTree::headCommit($this->rootPath);
+        if (count($files) !== 1 || $head === null || is_link(PathResolver::join($this->rootPath, $file)) || !is_file(PathResolver::join($this->rootPath, $file))
+            || !GitWorkTree::tracksPathAt($this->rootPath, $head, './' . $file)) {
+            return [];
+        }
+        $uncommitted = GitWorkTree::uncommittedLines($this->rootPath, $file);
+
+        return $uncommitted !== null && $uncommitted <= self::MAX_UNCOMMITTED_CHANGELOG_LINES ? [$file] : [];
     }
 
     private static function isChangelog(string $file): bool

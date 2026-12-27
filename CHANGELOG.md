@@ -9,7 +9,7 @@
 ### Changed
 
 - The managed block in a project's `AGENTS.md` states the rules of `quick` itself. It told agents to read `quick --help` first, and that step was a request of its own in all six small fixes measured. The block is about 500 characters longer; run `setup sync-policy` to get it.
-- `quick` takes the changelog as a third `--file`. Two files were already full with the code and its test, so none of six measured small fixes got its changelog entry. One file named `CHANGELOG`, also with `.md`, `.markdown`, `.rst` or `.txt`, does not count; its lines still count towards the limit of 60, and without `--verify` it gets only a check for conflict markers when the other files are PHP.
+- `quick` leaves room for the changelog entry of a fix. It allowed two files, which the code and its test fill, so none of six measured small fixes got an entry; when only the limit was lifted, three of three agents wrote one afterwards, were refused by `finish` and took it out again. Now `quick` puts the project's `CHANGELOG` (also `.md`, `.markdown`, `.rst`, `.txt`) into the scope by itself. It does not count as one of the two files, its lines still count towards the limit of 60, and it brings only a check for conflict markers. It is left out when Git does not track it or when it already has more than 20 uncommitted changed lines; name it with `--file` then.
 
 ### Fixed
 

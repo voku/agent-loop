@@ -236,6 +236,7 @@ final class QuickDefaultValidationTest extends TestCase
             $project = $repository . '/sub';
             mkdir($project . '/.agent-loop', 0o775, true);
             file_put_contents($project . '/.agent-loop/init.json', '{}');
+            file_put_contents($project . '/CHANGELOG.md', "# Changelog\n");
             $git = 'git -C ' . escapeshellarg($repository) . ' -c user.email=x@y.test -c user.name=X ';
             exec('git init -q ' . escapeshellarg($repository) . ' && ' . $git . 'add -A && ' . $git . 'commit -qm base 2>&1', $output, $exit);
             self::assertSame(0, $exit, implode("\n", $output));
@@ -247,6 +248,7 @@ final class QuickDefaultValidationTest extends TestCase
                 $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
             }
 
+            self::assertSame(['src/app.ts', 'CHANGELOG.md'], $payload['scope'], 'the changelog of the project, not of the repository');
             self::assertStringStartsWith('git -c core.whitespace=', $payload['validation'][0], 'A file tracked under the project subdirectory is tracked, not scanned as untracked.');
         } finally {
             exec('rm -rf ' . escapeshellarg($repository));
@@ -288,6 +290,45 @@ final class QuickDefaultValidationTest extends TestCase
             "git -c core.whitespace=-trailing-space,-space-before-tab,cr-at-eol diff --check '{$base}' -- 'CHANGELOG.md'",
         ], $payload['validation']);
         self::assertNotContains('quick.scope_not_indexed', array_column($payload['warnings'] ?? [], 'code'), 'nobody expects a changelog in the map');
+    }
+
+    /** Agents write the entry after the fix. An undeclared file was refused then, and they took the entry out again. */
+    public function testQuickAddsTheProjectsOwnChangelogToTheScope(): void
+    {
+        file_put_contents($this->root . '/Changelog.md', "# Changelog\n");
+        $base = $this->commit('{}');
+        $check = "git -c core.whitespace=-trailing-space,-space-before-tab,cr-at-eol diff --check '{$base}' -- 'Changelog.md'";
+
+        $payload = $this->quick('QUICK-OWN', 'src/Foo.php');
+        self::assertSame(['src/Foo.php', 'Changelog.md'], $payload['scope']);
+        self::assertSame(["php -l 'src/Foo.php'", $check], $payload['validation']);
+
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n// fixed\n");
+        file_put_contents($this->root . '/Changelog.md', "# Changelog\n- Foo is fixed.\n");
+        ob_start();
+        $exit = (new HostFrontDoorCommand($this->root))->run('finish', ['QUICK-OWN']);
+        self::assertSame(0, $exit, (string) ob_get_clean());
+
+        // The entry of an earlier fix that is not committed yet does not take the room away.
+        file_put_contents($this->root . '/Changelog.md', "# Changelog\n" . str_repeat("- x\n", 20));
+        self::assertSame(['src/Foo.php', 'Changelog.md'], $this->quick('QUICK-SECOND', 'src/Foo.php')['scope']);
+
+        // Many uncommitted lines would count towards the limit of a fix that did not write them.
+        file_put_contents($this->root . '/Changelog.md', "# Changelog\n" . str_repeat("- x\n", 21));
+        self::assertSame(['src/Foo.php'], $this->quick('QUICK-DIRTY', 'src/Foo.php')['scope']);
+        self::assertSame(['src/Foo.php', 'Changelog.md'], $this->quick('QUICK-NAMED', 'src/Foo.php,Changelog.md')['scope'], 'by name it is allowed');
+    }
+
+    public function testQuickAddsNoChangelogThatGitDoesNotTrackOrThatIsNotTheOnlyOne(): void
+    {
+        $this->commit('{}');
+        file_put_contents($this->root . '/CHANGELOG.md', "# Changelog\n");
+        self::assertSame(['src/Foo.php'], $this->quick('QUICK-UNTRACKED', 'src/Foo.php')['scope']);
+
+        file_put_contents($this->root . '/CHANGELOG.txt', "x\n");
+        exec('git -C ' . escapeshellarg($this->root) . ' add CHANGELOG.md CHANGELOG.txt && git -C ' . escapeshellarg($this->root) . ' -c user.email=x@y.test -c user.name=X commit -qm logs', $output, $exit);
+        self::assertSame(0, $exit);
+        self::assertSame(['src/Foo.php'], $this->quick('QUICK-TWO', 'src/Foo.php')['scope']);
     }
 
     #[DataProvider('tooManyFiles')]
