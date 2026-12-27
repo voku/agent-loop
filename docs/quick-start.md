@@ -620,7 +620,7 @@ surfaces remain available:
 
 ```bash
 ./docker/agent-loop workflow status DEMO-1 --format=json
-./docker/agent-loop workflow report DEMO-1 --format=json
+./docker/agent-loop workflow report DEMO-1 --format json
 ./docker/agent-loop verify --task-id=DEMO-1
 ```
 
