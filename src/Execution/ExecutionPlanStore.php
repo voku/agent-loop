@@ -221,7 +221,12 @@ final readonly class ExecutionPlanStore
 
     public function find(string $taskId): ?ExecutionPlan
     {
-        $path = $this->path($taskId);
+        return $this->findAt($this->path($taskId), $taskId);
+    }
+
+    /** The plan of a current or an archived Run, with the same checks. */
+    public function findAt(string $path, string $taskId): ?ExecutionPlan
+    {
         if (!is_file($path)) {
             return null;
         }
