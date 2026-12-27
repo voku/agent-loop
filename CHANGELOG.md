@@ -11,6 +11,12 @@
 - The stage that changes the code gets what the earlier stages of its Run noted. The prompt of a `build` carries the accepted summary of `investigate`, and the prompt of a repair also those of every build before it, as untrusted data of at most 4 KB each and 16 KB in all. Until now neither reached any later prompt, so a build in a fresh context started without the investigation. `investigate` and `build` are told who reads their summary and what belongs in it. Reviews do not get these summaries, so that they judge the change and not its explanation. What each stage gets and adds is in `docs/execution-runner-boundary.md`.
 - A repair is told which line numbers of its Recall briefing can be wrong. The briefing lists classes and methods with their line ranges and is not compiled again after a build, so the ranges of the changed files no longer fit: in one recorded repair prompt 129 of 457 method positions were wrong. The stage prompt now says so and names the changed files that the briefing lists. A build that starts again after a question gets the sentence too, because its earlier attempt can have edited files.
 
+## [0.24.7] - 2026-12-27
+
+### Changed
+
+- Require `voku/agent-recall-compiler` `^0.31.7` and `voku/agent-skills` `^0.3.8`. The continuation recipe asks agents to recheck repairs and seek a fresh review when permitted. The evidence report highlights what a human should inspect first.
+
 ## [0.24.6] - 2026-12-26
 
 ### Fixed
