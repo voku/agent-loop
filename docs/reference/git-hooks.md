@@ -27,6 +27,14 @@ Edit the tracked source and run `setup install-assets` again; see
 
 Without `.agent-loop/githooks.json` the hooks do nothing.
 
+Git does not copy hooks into a new clone, so a fresh checkout has the rules but
+nothing that runs them. `quick` and `enter` then warn with
+`quick.git_hooks_inactive` or `enter.git_hooks_inactive` and name the command
+that activates them. Run it after `finish` and before you commit, because the
+hook files it writes are outside the scope of the open task. Both stay silent as
+soon as Git runs any `commit-msg` or `pre-commit` hook, because that hook may
+apply the rules; `setup doctor` reports whether it is current.
+
 ## `post_commit` checks
 
 `post_commit.checks` has the same entry shape as `pre_commit.checks` (`name`,
