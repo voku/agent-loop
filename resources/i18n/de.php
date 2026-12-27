@@ -13,6 +13,7 @@ return [
     'Revision %d is the first revision of this Contract; no earlier revision exists.' => 'Revision %d ist die erste Revision dieses Contracts; es gibt keine frühere Revision.',
     'Revision %d answers the change request %s made on revision %d: %s' => 'Revision %d beantwortet die Änderungsanforderung von %s an Revision %d: %s',
     'Revision %d replaces revision %d, which %s rejected: %s' => 'Revision %d ersetzt Revision %d, die %s abgelehnt hat: %s',
+    'Revision %d starts without the changes made under revision %d; they stay in its worktree %s.' => 'Revision %d beginnt ohne die Änderungen aus Revision %d; sie bleiben in deren Worktree %s.',
     'Revision %d replaces revision %d, which was never approved.' => 'Revision %d ersetzt Revision %d, die nie freigegeben wurde.',
     'No Run exists for revision %d yet; nothing has been validated.' => 'Für Revision %d gibt es noch keinen Run; nichts wurde validiert.',
     'Decision required: Contract approval' => 'Entscheidung erforderlich: Contract-Freigabe',

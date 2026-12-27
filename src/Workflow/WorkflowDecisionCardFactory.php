@@ -10,6 +10,7 @@ use Throwable;
 use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentLoop\AgentGuidance\HostSessionBinding;
 use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
@@ -126,6 +127,7 @@ final readonly class WorkflowDecisionCardFactory
                 ...$this->deltaLines($delta),
                 'previous_revision' => $delta['from_revision'],
             ];
+            $whyNow['summary'] .= $this->workLeftBehind($contract);
         }
 
         $bound = $runBound ? $this->manifestProof($contract->taskId) : null;
@@ -1003,6 +1005,27 @@ final readonly class WorkflowDecisionCardFactory
     private function t(string $english): string
     {
         return $this->catalog->text($english);
+    }
+
+    /**
+     * What approving this revision leaves behind: the Run of an earlier one worked in its own worktree, and the changes
+     * there do not move to the worktree of the next. Empty when there is no such Run or it changed nothing.
+     */
+    private function workLeftBehind(TaskContract $contract): string
+    {
+        $text = '';
+        try {
+            $run = (new GovernedRunStore($this->rootPath))->find($contract->taskId);
+            $workspace = $run === null || $run->contractRevision === $contract->revision ? null : (new ExecutionPlanStore($this->rootPath))->boundWorkspace($contract->taskId);
+            if ($run !== null && $workspace !== null && $contract->baseCommit !== null && is_dir($workspace)
+                && (new CandidateWorkspaceIdentity())->holdsWork($workspace, $contract->baseCommit)) {
+                $text = ' ' . sprintf($this->t('Revision %d starts without the changes made under revision %d; they stay in its worktree %s.'), $contract->revision, $run->contractRevision, $workspace);
+            }
+        } catch (RuntimeException) {
+            // An unreadable Run or worktree must not break planning; `enter` names what stands in its way.
+        }
+
+        return $text;
     }
 
     /**

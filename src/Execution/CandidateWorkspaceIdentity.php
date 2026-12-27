@@ -347,6 +347,13 @@ final readonly class CandidateWorkspaceIdentity
         $this->git($ownerWorkspace, ['worktree', 'add', '--detach', '--quiet', $path, $baseCommit . '^{commit}']);
     }
 
+    /** Whether $workspace holds work that $baseCommit has not: changed or untracked files, or commits of its own. */
+    public function holdsWork(string $workspace, string $baseCommit): bool
+    {
+        return $this->changedPaths($workspace) !== []
+            || trim($this->git($workspace, ['rev-list', '--max-count=1', 'HEAD', '--not', $baseCommit . '^{commit}'])) !== '';
+    }
+
     /**
      * The paths `git status` reports in $workspace, untracked files included and ignored files left out (#1724): what
      * a change there would add to the candidate.

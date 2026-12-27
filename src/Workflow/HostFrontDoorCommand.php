@@ -448,6 +448,14 @@ final readonly class HostFrontDoorCommand
         foreach ($externalCi['warnings'] as $warning) {
             $warnings[] = ['code' => 'enter.external_ci_invalid', 'owner' => 'agent-loop', 'message' => substr($warning, strlen('[WARN] '))];
         }
+        $baseCommit = $boundWorkspace === null || $policy->state !== 'incomplete' ? null : (new TaskContractStore($this->rootPath))->load($taskId->value)->baseCommit;
+        foreach ($boundWorkspace === null || $baseCommit === null ? [] : (new ExecutionPlanStore($this->rootPath))->earlierWork($boundWorkspace, $baseCommit) as $earlier) {
+            $warnings[] = [
+                'code' => 'enter.earlier_worktree_holds_work',
+                'owner' => 'agent-loop',
+                'message' => 'An earlier Run of this task left changes in ' . $earlier . '. This Run started without them: take over what the approved Contract still needs.',
+            ];
+        }
         if ($preparationResult?->searchWarning !== null) {
             $warnings[] = [
                 'code' => 'enter.ranked_search_unavailable',

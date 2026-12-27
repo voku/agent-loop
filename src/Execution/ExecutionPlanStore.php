@@ -255,6 +255,38 @@ final readonly class ExecutionPlanStore
         return $bound;
     }
 
+    /**
+     * The worktrees that earlier isolated Runs of the task left with work in them, while the Run in $workspace has none
+     * yet. A new revision starts in a new worktree at the Contract base, so nothing of that work is in it.
+     *
+     * @return list<string>
+     */
+    public function earlierWork(string $workspace, string $baseCommit): array
+    {
+        $identity = new CandidateWorkspaceIdentity();
+        if (!is_dir($workspace) || $identity->holdsWork($workspace, $baseCommit)) {
+            return [];
+        }
+        // The same task: only the Run at the end of the name differs.
+        $name = '/^' . preg_quote(substr(basename($workspace), 0, -12), '/') . '[0-9a-f]{12}$/D';
+        $found = [];
+        foreach (scandir(dirname($workspace)) ?: [] as $entry) {
+            $path = dirname($workspace) . '/' . $entry;
+            if ($path === $workspace || preg_match($name, $entry) !== 1 || !is_dir($path)) {
+                continue;
+            }
+            try {
+                if ($identity->holdsWork($path, $baseCommit)) {
+                    $found[] = $path;
+                }
+            } catch (RuntimeException) {
+                // No readable worktree of this repository, so there is no work to name.
+            }
+        }
+
+        return $found;
+    }
+
     public function load(string $taskId): ExecutionPlan
     {
         return $this->find($taskId) ?? throw new RuntimeException('No execution plan exists for task ' . $taskId . '.');
