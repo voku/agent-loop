@@ -23,8 +23,9 @@ use voku\AgentRecallCompiler\Output\CompiledRecallOutputReader;
 
 /**
  * What an agent needs to start one `quick` fix: where the method is that the goal names, the text of the
- * project rules, the tests, and what is unknown. Map, Recall and Learning answer; nothing is guessed, and
- * what cannot be read is reported as unknown, never as absent.
+ * project rules, the tests, and what is unknown. Map, Recall and Learning answer. When the goal names no
+ * method, a word search says where to read first, and it is labelled as that. What cannot be read is reported
+ * as unknown, never as absent.
  */
 final readonly class QuickTaskContext
 {
@@ -49,7 +50,8 @@ final readonly class QuickTaskContext
      */
     public function build(TaskContract $contract, array $policy, array $skipped, int $maxLines, int $maxBytes): array
     {
-        [$methods, $tests] = $this->methodsAndTests($contract);
+        [$methods, $tests, $validationHint] = $this->methodsAndTests($contract);
+        $tests .= $validationHint;
         [$ruleTitle, $rules] = $this->rules($contract->taskId);
         [$noteTitle, $notes] = $this->notes($contract->taskId);
         $end = [...$policy, ...array_map(static fn (string $message): string => '[SKIP] ' . $message, $skipped)];
@@ -96,20 +98,40 @@ final readonly class QuickTaskContext
         ];
     }
 
-    /** @return array{list<string>, string} */
+    /**
+     * The same methods and tests for the first stages of a governed Run. Empty when the map knows none of the
+     * files, for example when the scope is a directory, or when it read one of them in another state: its line
+     * numbers would be wrong.
+     *
+     * @return list<string>
+     */
+    public function places(TaskContract $contract): array
+    {
+        $map = $this->map(['files']);
+        foreach ($contract->scope as $path) {
+            $file = $map?->file($path);
+            if ($file !== null && 'sha256:' . @hash_file('sha256', $this->rootPath . '/' . $path) !== $file->sha256) {
+                return [];
+            }
+        }
+        [$methods, $tests] = $this->methodsAndTests($contract);
+
+        return $tests === 'Tests: unknown' && count($methods) === 1 ? [] : [...$methods, $tests];
+    }
+
+    /** @return array{list<string>, string, string} methods, tests, and what to run when finish runs only a lint */
     private function methodsAndTests(TaskContract $contract): array
     {
         $map = $this->map(['files']);
         $files = $map === null ? [] : array_values(array_filter(array_map($map->file(...), $contract->scope), static fn (?FileEntry $file): bool => $file !== null));
         if ($map === null || $files === []) {
-            return [['Method to change: unknown, there is no readable map of these files. Search the source.'], 'Tests: unknown' . self::validationHint($contract, [])];
+            return [['Method to change: unknown, there is no readable map of these files. Search the source.'], 'Tests: unknown', self::validationHint($contract, [])];
         }
 
         $named = $this->namedMethods($map, $files, $contract->goal);
-        $lines = $named === [] ? ['Method to change: unknown, the goal names no single method of these files in the map as Class::method. Search the source.'] : [];
+        $lines = $tests = $commands = [];
         // Relations are by far the largest part of a map, so they are read only when there is a method to look up.
         $map = $named === [] ? $map : $this->map(['files', 'relations']) ?? $map;
-        $tests = $commands = [];
         foreach ($named as $method) {
             $name = $method->owner->fqn . '::' . $method->method->name;
             $lines[] = sprintf('Named in the goal: %s %s:%d-%d', $name, $method->file->path, $method->method->lineStart, $method->method->lineEnd);
@@ -121,7 +143,29 @@ final readonly class QuickTaskContext
                 : array_map(static fn (array $file): string => $file['path'] . ' (by name)', $report->companionTestFiles)));
         }
 
-        return [$lines, 'Tests: ' . ($tests === [] ? 'unknown' : self::atMost($tests, self::MAX_PLACES)) . self::validationHint($contract, $commands)];
+        $read = $found = [];
+        $paths = array_map(static fn (FileEntry $file): string => $file->path, $files);
+        $search = new GoalWordSearch($this->rootPath);
+        try {
+            $read = $named === [] ? $search->methods($map, $paths, $contract->goal, self::MAX_METHODS) : [];
+            $found = $tests === [] ? $search->tests($map, $paths, $contract->goal) : [];
+        } catch (Throwable) {
+            // Without the search the place or the tests stay unknown.
+        }
+        if ($named === []) {
+            $lines = [
+                'Method to change: unknown, the goal names no single method of these files in the map as Class::method. '
+                    . ($read === [] ? 'Search the source.' : 'Most words in common with the goal, so read these first:'),
+                ...array_map(static fn (string $method): string => '  - ' . $method, $read),
+            ];
+        }
+        $tests = match (true) {
+            $tests !== [] => self::atMost($tests, self::MAX_PLACES),
+            $found !== [] => self::atMost($found, self::MAX_PLACES) . ' (tests that name a class of these files, the most likely first)',
+            default => 'unknown',
+        };
+
+        return [$lines, 'Tests: ' . $tests, self::validationHint($contract, $commands)];
     }
 
     /** @param list<string> $sections */

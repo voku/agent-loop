@@ -532,11 +532,13 @@ backticks, and the quoted command of a nested shell, such as `sh -c "…"`.
 
 - the location, callers and tests of up to three methods that the goal names as `Class::method`, or as `name()`
   when only one method of the files has that name;
+- when the goal names no method: up to three methods of the files and up to five tests to read first. agent-map
+  searches the words of the goal there, so this is a reading order and no evidence;
 - the text of the project rules that match the files, also of a rule that `MEMORY.md` already holds;
 - up to three learning notes, as earlier cases and not as instructions;
 - the Git actions, configuration warnings and every policy setting that you changed.
 
-What the map or Recall cannot answer is `unknown`. Name the method in the goal to get its location. The block is
+What the map or Recall cannot answer is `unknown`. Name the method in the goal to get its callers too. The block is
 limited to 40 lines and 4,000 bytes; only rules and notes are left out, and the output then counts them and names
 the file with their full text. `--max-lines` and `--max-bytes` change the limit, `--details` adds the complete
 context. Once the task exists, `workflow context <task-id>` prints the complete context.

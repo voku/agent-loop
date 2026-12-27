@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Changed
+
+- `quick` says where to read first when the goal names no method: up to three methods of the task's files and up to five tests that name their classes, found with the words of the goal. It said `unknown` for both, and most goals name no method. This is a search by agent-map and no evidence, and the output says so. ([Quick start](docs/quick-start.md))
+- The `investigate` stage of a pipeline and a first `build` get the same lines under `# Where to look first`. Their prompt listed every method of the files and no test. The lines are absent when the map knows none of the files or a file has changed. ([Execution runner boundary](docs/execution-runner-boundary.md))
+
 ## [0.24.6] - 2026-12-26
 
 ### Fixed

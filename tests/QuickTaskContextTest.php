@@ -11,6 +11,11 @@ use RuntimeException;
 use voku\AgentLoop\AgentGuidance\InteractionPreferenceStore;
 use voku\AgentLoop\AgentLoopVerifier;
 use voku\AgentLoop\Dispatcher;
+use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionProfileName;
+use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
+use voku\AgentLoop\Execution\StageOutcome;
+use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\RunManifestProjector;
@@ -106,29 +111,80 @@ final class QuickTaskContextTest extends TestCase
         self::assertSame(str_replace('SHOP-1', 'SHOP-3', $context), $repeated);
     }
 
-    public function testAGoalWithoutAMethodNameGetsNoGuess(): void
+    public function testAGoalWithoutAMethodNameSaysWhereToReadFirst(): void
     {
         // A class of the map that is not one of the task's files.
         $this->write('src/Basket.php', "<?php\n\nnamespace Shop;\n\nfinal class Basket\n{\n    public function remove(): void\n    {\n    }\n}\n");
+        $this->write('tests/BasketTest.php', "<?php\n\nnamespace Shop\\Tests;\n\nfinal class BasketTest\n{\n    // An unknown item is ignored, also by the cart.\n}\n");
+        $this->write('tests/CheckoutTest.php', "<?php\n\nnamespace Shop\\Tests;\n\nuse Shop\\Cart;\n\nfinal class CheckoutTest\n{\n    // An unknown item\n}\n");
+        $this->write('tests/AccountTest.php', "<?php\n\nnamespace Shop\\Tests;\n\nuse Shop\\Cart;\n\nfinal class AccountTest\n{\n}\n");
         $this->commit();
-        $this->quick('SHOP-0', 'Basket::remove() must do nothing.', file: 'src/Basket.php,src/Cart.php');
+        $unnamed = 'Method to change: unknown, the goal names no single method of these files in the map as Class::method. ';
         foreach ([
-            'Removing an unknown item from the cart must do nothing.',
-            'clear() must also reset the total.', // two methods of the file have this name
-            'Basket::remove() must ignore an unknown item.',
-            '$cart->remove() must ignore an unknown item.',
-        ] as $index => $goal) {
-            [$text, $context] = $this->context($this->quick('SHOP-' . ($index + 1), $goal));
+            'It must be possible to unset an unknown item.' => ['  - Shop\\Cart::remove src/Cart.php:11-14', '  - Shop\\Cart::add src/Cart.php:7-9'],
+            // Two methods of the file have this name.
+            'clear() must also reset the total.' => ['  - Shop\\Cart::clear src/Cart.php:16-18', '  - Shop\\Wishlist::clear src/Cart.php:23-25'],
+        ] as $goal => $places) {
+            [$text, $context] = $this->context($this->quick('SHOP-' . strlen($goal), $goal));
 
-            self::assertSame('Method to change: unknown, the goal names no single method of these files in the map as Class::method. Search the source.', $context[0], $goal);
-            self::assertStringNotContainsString('src/Cart.php:', $text);
-            self::assertStringNotContainsString('src/Basket.php', implode("\n", $context));
-            self::assertContains('Project rules for these files: none recorded', $context);
-            self::assertContains('Tests: unknown. finish runs only php -l; run the tests yourself.', $context);
+            self::assertSame($unnamed . 'Most words in common with the goal, so read these first:', $context[0], $goal);
+            self::assertEqualsCanonicalizing($places, array_slice($context, 1, 2), $goal);
+            self::assertSame($places[0], $context[1], $goal);
+            self::assertSame('Project rules for these files: none recorded', $context[3], $goal);
+            self::assertStringNotContainsString('Basket', implode("\n", $context), $text);
         }
+        self::assertContains(
+            'Tests: tests/CartTest.php, tests/CheckoutTest.php, tests/AccountTest.php (tests that name a class of these files, the most likely first). finish runs only php -l; run the tests yourself.',
+            $this->context($this->quick('SHOP-1', 'It must be possible to unset an unknown item.'))[1],
+            'The own test first, then the words of the goal. The one without any of them stays in the list.',
+        );
+
+        [, $context] = $this->context($this->quick('SHOP-8', 'Der Betrag stimmt nicht.'));
+        self::assertSame($unnamed . 'Search the source.', $context[0], 'No word in common: no place to name.');
+        self::assertSame([], glob(sys_get_temp_dir() . '/agent-loop-goal-words-*'));
 
         [, $context] = $this->context($this->quick('SHOP-9', 'add() must refuse an empty item.'));
         self::assertSame('Named in the goal: Shop\\Cart::add src/Cart.php:7-9', $context[0], 'One method of the file has this name.');
+    }
+
+    public function testTheFirstStagesOfAGovernedRunGetTheSamePlaces(): void
+    {
+        $this->write('.gitignore', "/.agent-loop/*\n");
+        $this->commit();
+        $goal = 'It must be possible to unset an unknown item.';
+        [, $quick] = $this->context($this->quick('SHOP-1', $goal));
+        $start = "\n\n# Where to look first\n" . implode("\n", array_slice($quick, 0, 3))
+            . "\nTests: tests/CartTest.php (tests that name a class of these files, the most likely first)";
+
+        $contracts = new TaskContractStore($this->root);
+        $contract = $contracts->create('SHOP-2', $goal, ['src/Cart.php', 'tests/CartTest.php'], [], ['php -l src/Cart.php'], 'tester', baseCommit: GitWorkTree::headCommit($this->root));
+        $contracts->approve('SHOP-2', 'reviewer', $contract->revision);
+        (new ExecutionProfileSelectionStore($this->root))->select('SHOP-2', ExecutionProfileName::STANDARD, 'reviewer');
+        [$exit, $output] = $this->frontDoor('enter', ['SHOP-2']);
+        self::assertSame(0, $exit, $output);
+
+        $gateway = new ExecutionGateway($this->root);
+        $bundle = $gateway->prepareStage('SHOP-2', 'investigate');
+        self::assertStringEndsWith($start, $bundle->prompt);
+        $gateway->submitStageResult(new StageResult(
+            'submission:investigate',
+            $bundle->taskId,
+            $bundle->runId,
+            $bundle->contractRevision,
+            $bundle->executionPlanDigest,
+            $bundle->stageId,
+            $bundle->attempt,
+            StageOutcome::COMPLETED,
+            $bundle->candidateRevision,
+            [],
+            [],
+            'Cart::remove() is the place.',
+        ));
+        self::assertStringContainsString($start, $gateway->prepareStage('SHOP-2', 'build')->prompt);
+
+        // The map no longer reads the file as it is, and the builder knows the place by now.
+        $this->write('src/Cart.php', str_replace('unset(', "// first\n        unset(", (string) file_get_contents($this->root . '/src/Cart.php')));
+        self::assertStringNotContainsString('# Where to look first', $gateway->prepareStage('SHOP-2', 'build')->prompt);
     }
 
     public function testDetailsPrintTheShortContextAndThenEverythingElse(): void

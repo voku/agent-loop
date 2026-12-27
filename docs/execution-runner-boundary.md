@@ -390,6 +390,14 @@ per covered command; `finish` reuses it as described above. A named human can
 still attest with `--by`. When CI is unavailable,
 `pipeline run <task-id> --local-verify` runs the acceptance list on the host.
 
+### Where a stage looks first
+
+The prompt of `investigate`, and of `build` while no file has changed, ends with `# Where to look first`: the
+methods that the goal names with their callers and tests, or, when it names none, the methods and tests that share
+most words with it. It is the text that [`quick`](quick-start.md) prints. agent-map searches only the task's files
+and the tests that name their classes; the order is a reading order and no evidence. The section is absent when the
+map knows none of the files, for example when the scope is a directory, and for a stage with an execution contract.
+
 ## Typed consumer API
 
 External process hosts consume `voku\AgentLoop\Execution\ExecutionGateway`.
