@@ -63,6 +63,12 @@ final readonly class WorkflowReportCommand
                 return 0;
             }
 
+            if ($options['format'] === 'card') {
+                echo implode("\n", (new WorkflowContextCard(WorkflowPresentationLanguage::resolve($this->rootPath)->catalog()))->lines($report)) . "\n";
+
+                return 0;
+            }
+
             $this->printText($report);
 
             return 0;
@@ -79,7 +85,7 @@ final readonly class WorkflowReportCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{format: 'text'|'json'|'html', changedFiles: list<string>}
+     * @return array{format: 'text'|'json'|'html'|'card', changedFiles: list<string>}
      */
     private function parse(array $tokens): array
     {
@@ -106,11 +112,11 @@ final readonly class WorkflowReportCommand
             };
         }
 
-        if (!in_array($format, ['text', 'json', 'html'], true)) {
-            throw new InvalidArgumentException('--format must be text, json or html.');
+        if (!in_array($format, ['text', 'json', 'html', 'card'], true)) {
+            throw new InvalidArgumentException('--format must be text, json, html or card.');
         }
 
-        /** @var 'text'|'json'|'html' $format */
+        /** @var 'text'|'json'|'html'|'card' $format */
         return [
             'format' => $format,
             'changedFiles' => array_values(array_unique($changedFiles)),
@@ -160,6 +166,7 @@ final readonly class WorkflowReportCommand
             'remote_verification' => $remote,
             'remote_verification_error' => $verificationError,
             'verification' => $this->verificationReport($taskId),
+            'pipeline' => (new RunPipelineReport($this->rootPath))->project($taskId),
             'recall' => $this->recallReport($taskId),
             'review' => $this->reviewReport($taskId),
             'learning' => $this->learningReport($taskId),
@@ -609,6 +616,12 @@ final readonly class WorkflowReportCommand
         ) . "\n";
         $review = $report['review'];
         echo sprintf($catalog->text('Review: %s'), $review['exists'] ? ($review['invalid'] ? $catalog->text('invalid') : $review['status']) : $missing) . "\n";
+        if ($report['pipeline']['status'] === 'unreadable') {
+            echo (new WorkflowContextCard($catalog))->unreadable() . "\n";
+        } elseif ($report['pipeline']['review_stages'] !== []) {
+            echo $catalog->text('Reviewer results') . ":\n"
+                . implode("\n", (new WorkflowContextCard($catalog))->reviewLines($report['pipeline']['review_stages'])) . "\n";
+        }
         $learning = $report['learning'];
         echo sprintf(
             $catalog->text('Learning: %s, %d finding(s), %d proposal(s), %d outcome(s), Run decision %s'),

@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Added
+
+- `workflow report <task-id> --format card` prints the short form of the report, to pick a task up again after a break or in a new context: goal, Contract revision, last accepted state, the files its results name, the latest result of every check and reviewer, and the findings of a review that did not pass. It comes from the report data, needs no file of its own and changes nothing. It marks a result that belongs to an earlier state, counts what it leaves out and never says that a finding is resolved. A history that is damaged or belongs to another plan shows no result.
+- `workflow report` now shows what the pipeline of the Run recorded; a Run with several build and review rounds showed only `Review: stale`. The text lists the latest result of each reviewer. JSON, additive: `pipeline` with `status`, `current_stage`, `current_attempt`, `attention`, `candidate_revision`, `build_attempts`, `files`, `checks` and `review_stages`.
+
 ## [0.24.6] - 2026-12-26
 
 ### Fixed
