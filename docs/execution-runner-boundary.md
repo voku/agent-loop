@@ -584,6 +584,12 @@ check what a summary says, so the prompt asks the stage to check a statement
 against the code before it relies on it. Apart from a dispute, a review does not
 get these summaries: it judges the candidate, not the builder's explanation of it.
 
+When an agent stage stops with `needs_clarification`, `blocked` or `failed`, its
+report and the recorded answer of a person go to every later `investigate`,
+`build` and `hardening` stage of the Run, each in an `<answered-stop-json>` block
+with the same limits. A stop that got no answer is passed on until its stage
+completes. A review gets only its own earlier result and the answers to it.
+
 ### What a review prompt carries
 
 A review stage here is a read-only agent stage after the build. Its prompt

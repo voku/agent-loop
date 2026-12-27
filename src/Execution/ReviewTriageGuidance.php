@@ -47,6 +47,9 @@ final class ReviewTriageGuidance
     /** A mutating stage whose summary every later mutating stage receives. */
     public const string BUILD_NOTES = 'When you submit completed, each later stage that changes the code, such as a repair, gets your summary and may run in another context. Name each decision that the diff does not explain, with its reason, and what you tried and dropped. Keep it short, the most important first: a long text is cut at its end.';
 
+    /** The same stages, when they stop instead: the report comes back with the answer of a person. */
+    public const string STOP_NOTES = 'When you stop with a question or a blocker instead, name in the summary what you ask, what is already done and what you tried: the next attempt gets it with the answer and may run in another context.';
+
     /** Lead of the premise check for the first review round of a Run. */
     public const string PREMISE_CHECK_FIRST_ROUND = 'This repair answers the first review round of this Run. Check the premise now only when concrete evidence calls for it; from the second round on it is required.';
 
