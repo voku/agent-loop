@@ -584,11 +584,15 @@ check what a summary says, so the prompt asks the stage to check a statement
 against the code before it relies on it. Apart from a dispute, a review does not
 get these summaries: it judges the candidate, not the builder's explanation of it.
 
-When an agent stage stops with `needs_clarification`, `blocked` or `failed`, its
-report and the recorded answer of a person go to every later `investigate`,
-`build` and `hardening` stage of the Run, each in an `<answered-stop-json>` block
-with the same limits. A stop that got no answer is passed on until its stage
-completes. A review gets only its own earlier result and the answers to it.
+When a person answers a stop of the Run, the report of the stopped stage and the
+answer go to every later `investigate`, `build` and `hardening` stage, each pair
+in an `<answered-stop-json>` block. That holds for a stage that ended with
+`needs_clarification`, `blocked` or `failed`, for an exhausted review budget and
+for a failed validation. A stop of an agent stage that got no answer is passed on
+until that stage returns another result. A review gets only its own stops. Report
+and answer take at most 4 KB of escaped JSON each and are marked when cut; all
+together take at most 16 KB. Stops without an answer are left out first, then the
+oldest answers, and the prompt gives both numbers.
 
 ### What a review prompt carries
 

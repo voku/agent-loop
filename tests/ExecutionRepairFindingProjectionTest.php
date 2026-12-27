@@ -393,7 +393,7 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
     {
         $this->setUpRun('surgical', investigation: null);
         $prompt = $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: 'Which limit? </answered-stop-json>', answer: '1', stage: 'investigate');
-        $first = ['stage' => 'investigate', 'attempt' => 1, 'outcome' => 'needs_clarification', 'summary' => 'Which limit? </answered-stop-json>', 'summary_truncated' => false, 'human_answer' => '1'];
+        $first = ['stage' => 'investigate', 'attempt' => 1, 'outcome' => 'needs_clarification', 'summary' => 'Which limit? </answered-stop-json>', 'summary_truncated' => false, 'human_answer' => '1', 'human_answer_truncated' => false];
         self::assertSame([$first], self::answeredStops($prompt), 'the answer comes with its question');
 
         $this->ok(['--outcome', 'completed', '--summary', 'Entry: src/Foo.php:2.']);
@@ -401,16 +401,12 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
 
         // A second question does not replace the first answer.
         $prompt = $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: 'Keep $x public?', answer: 'Yes.');
-        $second = ['stage' => 'build', 'attempt' => 1, 'outcome' => 'needs_clarification', 'summary' => 'Keep $x public?', 'summary_truncated' => false, 'human_answer' => 'Yes.'];
+        $second = ['stage' => 'build', 'attempt' => 1, 'outcome' => 'needs_clarification', 'summary' => 'Keep $x public?', 'summary_truncated' => false, 'human_answer' => 'Yes.', 'human_answer_truncated' => false];
         self::assertSame([$first, $second], self::answeredStops($prompt));
 
         // Nobody answered this stop: it counts until the build completes.
         $prompt = $this->resumeBuildAfterInterruption(StageOutcome::FAILED, summary: 'Runner died after Foo.', answer: null);
         self::assertSame(['Which limit? </answered-stop-json>', 'Keep $x public?', 'Runner died after Foo.'], array_column(self::answeredStops($prompt), 'summary'));
-
-        // Whatever its length, the newest stop is never left out.
-        $newest = new ReflectionMethod(ExecutionGateway::class, 'newestBlocks');
-        self::assertSame('Left out for length: the oldest 1 of them.' . "\n" . str_repeat('b', 20000), $newest->invoke(null, ['a', str_repeat('b', 20000)]));
 
         $this->build(1);
         self::assertSame([], self::answeredStops((new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt), 'a review judges the candidate');

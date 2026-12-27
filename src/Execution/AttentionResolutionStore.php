@@ -166,10 +166,10 @@ final readonly class AttentionResolutionStore
         try {
             $data = json_decode($json, true, 64, JSON_THROW_ON_ERROR);
         } catch (JsonException $exception) {
-            throw new RuntimeException('ATTENTION_RESOLUTION_STALE: invalid Attention resolution JSON.', 0, $exception);
+            throw new RuntimeException('ATTENTION_RESOLUTION_STALE: invalid Attention resolution JSON: ' . $path, 0, $exception);
         }
         if (!is_array($data) || ($data['schema_version'] ?? null) !== '1.0' || ($data['kind'] ?? null) !== 'execution_attention_resolution') {
-            throw new RuntimeException('ATTENTION_RESOLUTION_STALE: unsupported Attention resolution schema.');
+            throw new RuntimeException('ATTENTION_RESOLUTION_STALE: unsupported Attention resolution schema: ' . $path);
         }
         $revision = $data['contract_revision'] ?? null;
         $attempt = $data['attempt'] ?? null;
