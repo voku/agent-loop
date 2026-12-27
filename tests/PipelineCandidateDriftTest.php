@@ -1101,6 +1101,21 @@ final class PipelineCandidateDriftTest extends TestCase
                 self::assertTrue($payload['complete'], $command);
                 self::assertSame('agent-loop finish VER-1', $payload['next_action'], $command);
             }
+
+            // Called anyway, it is refused, and without a PHP message: the Run has neither a result nor a recovery.
+            file_put_contents($manual->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 5; }\n");
+            $level = ob_get_level();
+            ob_start();
+            try {
+                $exit = (new WorkflowPipelineCommand($manual->root))->run(['recover', 'VER-1', '--candidate', $manual->candidate(), '--workspace=' . $manual->workspace, '--format=json']);
+                $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+            } finally {
+                while (ob_get_level() > $level) {
+                    ob_end_clean();
+                }
+            }
+            self::assertSame(1, $exit);
+            self::assertStringContainsString('RECOVERY_BLOCKED', $payload['message']);
         } finally {
             $manual->remove();
         }
