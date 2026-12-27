@@ -356,7 +356,7 @@ final readonly class ExecutionStateStore
                 throw new RuntimeException('RECOVERY_BLOCKED: candidate revisions differ but no unambiguous changed files were observed.');
             }
 
-            $lastAccepted = $state->history[array_key_last($state->history)] ?? null;
+            $lastAccepted = $state->history === [] ? null : $state->history[array_key_last($state->history)];
             if ($verifyPending) {
                 // A verify that already failed on this candidate, and whose Attention
                 // was resolved back to verify, does not change what the reviews passed.
