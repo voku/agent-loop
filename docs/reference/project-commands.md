@@ -122,6 +122,7 @@ source, freshness and capabilities before drawing conclusions.
 | Project rules across languages | Add reviewed paths to `contract.interview_context` and inspect `workflow interview TASK-ID --format=json` | Preserve file and line citations. Retrieval does not establish application. |
 | Declarations and references | Inspect `references.target_evidence` from `enter TASK-ID --target 'web/price.ts#cents' --format=json` | A stale map can abstain. A resolved declaration with `not_indexed_for_language` provides no caller evidence. Even empty PHP structural references cannot prove safe deletion. |
 | Source-linked PHP rules | When installed, use `vendor/bin/itp-context-source-hints --root=. --file=src/Example.php` | Optional development tooling. Exit zero with `abstained` and zero inspected files leaves the question open. |
+| Linked architecture rules of a task | `quick`, `workflow context` and every pipeline stage name `vendor/bin/itp-context-summarize <file>` when a PHP file of the scope carries `#[Rule(...)]` and the command is installed | Run it before a change. agent-loop only looks for the attribute; it does not run the command or read the rules. A directory or a pattern in the scope is not searched. |
 
 See the [mixed-language context probe](https://github.com/voku/agent-loop/issues/1762#issuecomment-7704700904).
 Treat context as evidence only. Keep authority with the existing decision and

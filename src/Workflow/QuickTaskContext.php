@@ -61,7 +61,8 @@ final readonly class QuickTaskContext
         $fullText = '. Full text: ' . $layout->display($briefing);
 
         // One line stays free for the count of what is left out.
-        $short = [...$methods, $ruleTitle, ...$noteTitle, $tests, ...$end, $more];
+        $linked = LinkedCodeRules::lines($this->rootPath, $contract->scope);
+        $short = [...$methods, ...$linked, $ruleTitle, ...$noteTitle, $tests, ...$end, $more];
         $lines = $maxLines - count($short) - 1;
         $bytes = $maxBytes - strlen(implode("\n", $short)) - strlen($fullText) - 60;
         $omitted = [];
@@ -91,7 +92,7 @@ final readonly class QuickTaskContext
         }
 
         return [
-            'lines' => [...$methods, $ruleTitle, ...$rules, $tests, ...$noteTitle, ...$notes, ...$end, $more],
+            'lines' => [...$methods, ...$linked, $ruleTitle, ...$rules, $tests, ...$noteTitle, ...$notes, ...$end, $more],
             'omitted' => $omitted,
         ];
     }

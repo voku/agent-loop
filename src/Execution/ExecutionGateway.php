@@ -18,6 +18,7 @@ use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Workflow\DeclaredValidationShell;
 use voku\AgentLoop\Workflow\ExecutionContractStore;
 use voku\AgentLoop\Workflow\FocusedTestCoverageClaims;
+use voku\AgentLoop\Workflow\LinkedCodeRules;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\TaskValidity;
@@ -3674,6 +3675,7 @@ final readonly class ExecutionGateway
             '',
             'Goal: ' . $contract->goal,
             'Allowed scope: ' . implode(', ', $contract->scope),
+            ...LinkedCodeRules::lines($plan->boundWorkspace() ?? $this->rootPath, $contract->scope),
             // A subagent may get only this prompt, not the output around it, and would then open the main checkout.
             ...($plan->boundWorkspace() === null ? [] : ['Workspace: ' . $plan->boundWorkspace() . ' (the project files of this Run are in this worktree, not in the main checkout; run agent-loop itself from the main checkout)']),
             // Approved Contract text, so it stands here and not only in the Recall block, which is untrusted data and is
