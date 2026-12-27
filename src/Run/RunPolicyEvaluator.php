@@ -326,6 +326,16 @@ final readonly class RunPolicyEvaluator
                     ? $this->pipelineCommand($taskId, $references)
                     : $this->blockedExecutionReviewAction($references);
             }
+            // Nothing is left to implement: finish runs the validation that has no current evidence, and names the way
+            // back when the workspace changed after the reviews. Stale evidence is the integrity gate; finish renews the
+            // report bound to it in the same call.
+            if (
+                $this->completedPipeline($references)
+                && $this->referenceState($references, 'verification') === 'blocked'
+                && in_array($references['verification']['gate'] ?? null, ['validation', 'integrity'], true)
+            ) {
+                return $this->command('agent-loop', ['finish', $taskId]);
+            }
 
             return [
                 'action' => $this->hostImplementationAction($taskId, $references),
@@ -406,6 +416,23 @@ final readonly class RunPolicyEvaluator
             . implode(', ', $stages)
             . ' (agent-loop pipeline status ' . $taskId . ' --format=json names the current stage)'
             . $finish;
+    }
+
+    /**
+     * Whether every stage of the prepared plan passed. A manual profile has no stages: its pipeline is complete from the
+     * start and says nothing about the work.
+     *
+     * @param array<string, array<string, mixed>> $references
+     */
+    private function completedPipeline(array $references): bool
+    {
+        $plan = $references['execution_plan'] ?? [];
+        $pipeline = $plan['pipeline'] ?? null;
+
+        return ($plan['state'] ?? null) === 'prepared'
+            && ($plan['stages'] ?? []) !== []
+            && is_array($pipeline)
+            && ($pipeline['state'] ?? null) === 'complete';
     }
 
     /**

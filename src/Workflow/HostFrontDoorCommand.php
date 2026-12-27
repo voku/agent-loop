@@ -1341,6 +1341,16 @@ final readonly class HostFrontDoorCommand
                 $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                 if ($this->repeatedFastPathRefusal($manifest, $policy) !== null) {
                     $policy = self::leaveFastPath($policy, $taskId->value);
+                } elseif ($policy->mutationAllowed && $policy->nextActionInvocation?->arguments === ['finish', $taskId->value]) {
+                    // The policy still asks for what finish just could not do: it must not name itself.
+                    $policy = new RunPolicyEvaluation(
+                        $policy->state,
+                        $policy->mutationAllowed,
+                        $policy->ordinaryCloseAllowed,
+                        $policy->blockers,
+                        'resolve why finish stopped: ' . rtrim($exception->getMessage(), '.') . '; then repeat finish',
+                        RunPolicyEvaluation::KIND_HOST_WORK,
+                    );
                 }
             }
         }
