@@ -1204,8 +1204,20 @@ These remain useful when additional inspection is needed:
 vendor/bin/agent-loop workflow status <task-id> --format=json [--details]
 vendor/bin/agent-loop workflow context <task-id> --format=json
 vendor/bin/agent-loop workflow report <task-id> --format json
+vendor/bin/agent-loop workflow report <task-id> --format card
 vendor/bin/agent-loop verify --task-id=<task-id>
 ```
+
+`--format card` is the short form of the report, to pick a task up again after a
+break or in a new context: goal, Contract revision, last accepted state, latest
+check and review results, and what a review that did not pass asks for. It is
+derived from the report on every call; nothing stores it. `from an earlier round`
+marks a result from before the latest build, a hardening that changed files, or a
+recovery. A build counts also when it only disputed a finding and changed
+nothing. A finding stays until
+its reviewer gives a new verdict; the card never says that one is resolved. The
+card replaces neither the stage prompt (`pipeline stage`) nor the approved
+Contract. The working tree can be ahead of the last accepted state.
 
 While a human decision is pending, `workflow status <task-id>` carries it as
 `human_decision` (subject, card and brief, as `enter` and `finish` project it)

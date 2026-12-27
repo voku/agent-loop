@@ -570,6 +570,30 @@ with its lens (`Review round: <stage-id> reviews this same candidate separately,
 with the <reviewer> lens: …`) and asks the reviewer not to repeat that review's checks; a
 blocking defect outside the own lens is still reported.
 
+### What the stages of a Run hand on
+
+The approved Contract, the validation commands and the Recall briefing (or the
+execution contract that replaces it) are in the prompt of every agent stage. The
+rest grows with the Run:
+
+| Stage | Gets from earlier stages | Adds for later ones |
+| --- | --- | --- |
+| `investigate` | nothing | its summary |
+| `build`, first time | the summary of the investigation | its summary |
+| a review | the candidate, the passed pre-review checks, its own earlier result, and a repair's summary only when that repair disputes its finding | its verdict, findings and remarks |
+| `build` as a repair | the findings and remarks of the reviews or the failed command, the summaries of the investigation and of every build | its summary |
+| `hardening` (only `hardened`) | the summaries of the investigation and of every build, and on a repair the findings or the failed command | its summary, which later builds get too |
+
+A `build` or `hardening` stage gets the summaries as untrusted data, oldest
+first, each in its own `<stage-notes-json>` block with stage, attempt and whether
+it belongs to the current candidate. One summary takes at most 4 KB of escaped
+JSON and is cut at its end, which is marked; all together take at most 16 KB, and
+the prompt says how many of the oldest are left out. Only `completed` results
+count, and one submitted without a summary passes on nothing. agent-loop does not
+check what a summary says, so the prompt asks the stage to check a statement
+against the code before it relies on it. Apart from a dispute, a review does not
+get these summaries: it judges the candidate, not the builder's explanation of it.
+
 ### What a review prompt carries
 
 A review stage here is a read-only agent stage after the build. Its prompt
