@@ -326,23 +326,15 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $notes = self::stageNotes((new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt);
         self::assertSame([['investigate', 1], ['build', 1], ['build', 2]], array_map(static fn (array $note): array => [$note['stage'], $note['attempt']], $notes));
         self::assertSame('Changed the default to 2.', $notes[2]['summary']);
+    }
 
-        // A result of another Run, revision or plan is no note of this one.
+    public function testAResultOfAnotherRunRevisionOrPlanIsNoNoteOfThisOne(): void
+    {
+        $this->setUpRun('standard', investigation: 'Only Foo::$x is read.');
         $plan = (new ExecutionPlanStore($this->root))->find('SUB-1');
         self::assertNotNull($plan);
         $method = new ReflectionMethod(ExecutionGateway::class, 'stageNotesContext');
-        $current = $this->state();
-        $investigated = new ExecutionState(
-            $current->taskId,
-            $current->runId,
-            $current->contractRevision,
-            $current->executionPlanDigest,
-            $current->currentStageId,
-            $current->currentAttempt,
-            $current->candidateRevision,
-            null,
-            array_slice($current->history, 0, 1),
-        );
+        $investigated = $this->state();
         self::assertStringContainsString('Only Foo::$x is read.', (string) $method->invoke(null, $plan, $investigated, $plan->stage('build')));
         foreach ([
             'Run' => $this->withLastResult($investigated, runId: 'run:SUB-1:0000000000000000'),
