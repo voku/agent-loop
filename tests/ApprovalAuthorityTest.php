@@ -254,10 +254,9 @@ final class ApprovalAuthorityTest extends TestCase
         self::assertSame('incomplete', $this->finish()[1]['state']);
         $this->write(ProjectLayout::CONFIG_RELATIVE, self::DELEGATED_WITHOUT_REVIEW);
 
-        $decision = $this->finish('--details')[1]['human_decision'];
+        $decision = $this->assertConfigDecisionAcrossConsumers();
 
         self::assertSame('human_authority', $decision['type']);
-        self::assertSame('Undo the change of .agent-loop/init.json, or keep it?', $decision['card']['question']);
         self::assertSame(
             [
                 'undo_config_change' => null,
@@ -267,9 +266,7 @@ final class ApprovalAuthorityTest extends TestCase
             array_column($decision['card']['choices'], 'command', 'id'),
         );
         self::assertSame(['Changed in the working tree. Show it: ' . self::SHOWS_WORKING_TREE], $decision['card']['why_now']['changes']);
-        // A host offers what the owner reports: no acknowledgement or Learning form beside this question.
         $decisions = new WorkflowHumanDecisionService($this->root);
-        self::assertSame([], $decisions->availableActions('T-1')->actions);
 
         // Whoever answers the earlier question anyway gets the open one, and nothing is recorded.
         $report = (new WorkflowReviewReportReader($this->root))->read('T-1')['sha256'];
@@ -392,7 +389,37 @@ final class ApprovalAuthorityTest extends TestCase
         $this->write(ProjectLayout::CONFIG_RELATIVE, self::DELEGATED_WITHOUT_REVIEW);
         rename($this->root . '/.agent-loop/recall', $this->root . '/recall-moved');
 
-        self::assertSame('Undo the change of .agent-loop/init.json, or keep it?', $this->finish('--details')[1]['human_decision']['card']['question']);
+        $this->assertConfigDecisionAcrossConsumers();
+    }
+
+    /** @return array<string, mixed> */
+    private function assertConfigDecisionAcrossConsumers(): array
+    {
+        [$exit, $finish] = $this->finish('--details');
+        self::assertSame('blocked', $finish['state']);
+        self::assertSame('decision_required', $finish['next_action_kind']);
+        self::assertSame(2, $exit);
+        $card = $finish['human_decision']['card'];
+        self::assertSame('Undo the change of .agent-loop/init.json, or keep it?', $card['question']);
+        foreach ([
+            'status' => $this->workflow('status', self::TASK, '--format=json', '--details'),
+            'enter' => $this->frontDoor('enter', self::TASK, '--format=json', '--details'),
+        ] as $command => [$code, $output]) {
+            self::assertSame(2, $code, $command);
+            $result = $this->decode($output);
+            self::assertSame('blocked', $result['state'], $command);
+            if ($command === 'enter') {
+                self::assertSame('decision_required', $result['next_action_kind']);
+                self::assertFalse($result['mutation_ready']);
+            }
+            self::assertSame($card['question'], $result['human_decision']['card']['question'], $command);
+            foreach (['id', 'label', 'command', 'effect'] as $field) {
+                self::assertSame(array_column($card['choices'], $field), array_column($result['human_decision']['card']['choices'], $field), $command);
+            }
+        }
+        self::assertSame([], (new WorkflowHumanDecisionService($this->root))->availableActions(self::TASK)->actions);
+
+        return $finish['human_decision'];
     }
 
     public function testTheConfigQuestionComesBeforeAFailedReview(): void
