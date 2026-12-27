@@ -268,7 +268,7 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
             // revision as explicit authorization, including for direct store callers, and a
             // refused or stale attempt writes nothing.
             $rejectedBytes = file_get_contents($contracts->load('UI-9')->path);
-            foreach ([null => 'only a human may decide to re-plan', 2 => 'does not name the current rejected revision 1'] as $authorization => $expected) {
+            foreach (['' => 'only a human may decide to re-plan', 2 => 'does not name the current rejected revision 1'] as $authorization => $expected) {
                 try {
                     $contracts->revise('UI-9', 'Revised goal', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'planner', replanRejectedRevision: $authorization === '' ? null : $authorization);
                     self::fail('Re-planning after a rejection must require the exact rejected revision.');

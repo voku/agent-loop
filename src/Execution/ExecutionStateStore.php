@@ -326,7 +326,7 @@ final readonly class ExecutionStateStore
                 return $this->projectionFromState($plan, $state);
             }
 
-            $lastRecovery = $state->recoveryHistory[array_key_last($state->recoveryHistory)] ?? null;
+            $lastRecovery = $state->recoveryHistory === [] ? null : $state->recoveryHistory[array_key_last($state->recoveryHistory)];
             if (is_array($lastRecovery)
                 && hash_equals($lastRecovery['previous_candidate_revision'], $previousCandidateRevision)
                 && hash_equals($lastRecovery['observed_candidate_revision'], $observedCandidateRevision)
