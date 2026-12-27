@@ -125,7 +125,9 @@ final readonly class ProcessReviewCommand
         $linked = 0;
         $scopeGrowth = 0;
         foreach ($rows as $row) {
-            if (in_array($row['outcome'], ['approved', 'rejection', 'change_request'], true)) {
+            // `quick` approves its own Contract. The history keeps that as `approved`, but nobody decided.
+            $automatic = $row['outcome'] === 'approved' && ($row['actor'] ?? null) === TaskContract::FAST_PATH_APPROVER;
+            if (!$automatic && in_array($row['outcome'], ['approved', 'rejection', 'change_request'], true)) {
                 ++$choices;
                 if ($row['association'] === 'associated') {
                     ++$linked;
