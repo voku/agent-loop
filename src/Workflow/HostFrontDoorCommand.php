@@ -1762,9 +1762,32 @@ final readonly class HostFrontDoorCommand
             $lineCount -= min($linesBefore, $diff->lineCounts[$file] ?? 0);
         }
 
-        return $lineCount > 60
-            ? sprintf('Fast-path line limit exceeded: %d modified lines (limit: 60). Undo the lines that the task does not need and run finish again, or escalate %s', $lineCount, $escalation)
-            : null;
+        if ($lineCount <= 60) {
+            return null;
+        }
+        // Counted all the same: agent-loop cannot tell who wrote them.
+        $earlier = [];
+        foreach ($this->observesOwnerCheckout() ? $this->readFastPathBaseline($contract)['earlier_lines'] ?? [] : [] as $file => $linesBefore) {
+            $earlier[$file] = min($linesBefore, $diff->lineCounts[$file] ?? 0);
+        }
+        $earlier = array_filter($earlier);
+        if ($earlier === []) {
+            return sprintf('Fast-path line limit exceeded: %d modified lines (limit: 60). Undo the lines that the task does not need and run finish again, or escalate %s', $lineCount, $escalation);
+        }
+
+        return sprintf(
+            'Fast-path line limit exceeded: %d modified lines (limit: 60). Up to %d of them were there when the task started (%s): keep those. Undo only lines of your own that the task does not need and run finish again. If that is not enough, undo your change, ask the developer to commit the earlier lines and start a new quick task, or escalate %s',
+            $lineCount,
+            array_sum($earlier),
+            implode(', ', array_keys($earlier)),
+            $escalation,
+        );
+    }
+
+    /** False while finish reads another worktree: it began at the base commit, without the owner checkout's changes. */
+    private function observesOwnerCheckout(): bool
+    {
+        return in_array(ObservedWorkspace::bound($this->rootPath), [null, realpath($this->rootPath)], true);
     }
 
     /**
@@ -1849,10 +1872,10 @@ final readonly class HostFrontDoorCommand
     }
 
     /**
-     * What exists before the task starts: the changes outside the scope, by their fingerprint, and how many lines of a
-     * changelog in the scope are already changed. Null when there is nothing to record.
+     * What exists before the task starts: the changes outside the scope, by their fingerprint, and how many lines of the
+     * files in the scope are already changed, those of a changelog on their own. Null when there is nothing to record.
      *
-     * @return array{entries: array<string, string>, changelog_lines: array<string, int>}|null
+     * @return array{entries: array<string, string>, changelog_lines: array<string, int>, earlier_lines: array<string, int>}|null
      */
     private function fastPathScopeBaseline(TaskContract $contract): ?array
     {
@@ -1879,15 +1902,16 @@ final readonly class HostFrontDoorCommand
             $entries[$changedPath] = $fingerprint;
         }
         ksort($entries, SORT_STRING);
-        $changelogLines = [];
-        foreach (array_filter($contract->scope, self::isChangelog(...)) as $file) {
-            $changelogLines[$file] = $diff->lineCounts[$file] ?? 0;
+        $changelogLines = $earlierLines = [];
+        foreach ($contract->scope as $file) {
+            $lines = $diff->lineCounts[$file] ?? 0;
+            self::isChangelog($file) ? $changelogLines[$file] = $lines : $earlierLines[$file] = $lines;
         }
 
-        return ['entries' => $entries, 'changelog_lines' => array_filter($changelogLines)];
+        return ['entries' => $entries, 'changelog_lines' => array_filter($changelogLines), 'earlier_lines' => array_filter($earlierLines)];
     }
 
-    /** @param array{entries: array<string, string>, changelog_lines: array<string, int>}|null $baseline */
+    /** @param array{entries: array<string, string>, changelog_lines: array<string, int>, earlier_lines: array<string, int>}|null $baseline */
     private function captureFastPathScopeBaseline(TaskContract $contract, GovernedRun $run, ?array $baseline): void
     {
         if (!in_array('fast_path', $contract->tags, true)) {
@@ -1953,7 +1977,7 @@ final readonly class HostFrontDoorCommand
         }
     }
 
-    /** @return null|array{entries: array<string, string>, changelog_lines: array<string, int>} */
+    /** @return null|array{entries: array<string, string>, changelog_lines: array<string, int>, earlier_lines: array<string, int>} */
     private function readFastPathBaseline(TaskContract $contract): ?array
     {
         $path = $this->fastPathScopeBaselinePath($contract);
@@ -1987,14 +2011,16 @@ final readonly class HostFrontDoorCommand
             $entries[$path] = $fingerprint;
         }
         // A baseline of an earlier release has no such lines; then every line counts, as it did there.
-        $changelogLines = [];
-        foreach (is_array($data['changelog_lines'] ?? null) ? $data['changelog_lines'] : [] as $path => $lines) {
-            if (is_string($path) && is_int($lines) && $lines > 0) {
-                $changelogLines[$path] = $lines;
+        $lines = ['changelog_lines' => [], 'earlier_lines' => []];
+        foreach (array_keys($lines) as $kind) {
+            foreach (is_array($data[$kind] ?? null) ? $data[$kind] : [] as $path => $count) {
+                if (is_string($path) && is_int($count) && $count > 0) {
+                    $lines[$kind][$path] = $count;
+                }
             }
         }
 
-        return ['entries' => $entries, 'changelog_lines' => $changelogLines];
+        return ['entries' => $entries, ...$lines];
     }
 
     private function fastPathScopeBaselinePath(TaskContract $contract): string
@@ -2919,6 +2945,14 @@ final readonly class HostFrontDoorCommand
         }
         if ($changelog['left_out'] !== null) {
             $warnings[] = ['code' => 'quick.changelog_left_out', 'owner' => 'agent-loop', 'message' => $changelog['left_out']];
+        }
+        $earlier = (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId->value) === null ? $this->readFastPathBaseline($contract)['earlier_lines'] ?? [] : [];
+        if ($earlier !== []) {
+            $warnings[] = ['code' => 'quick.earlier_lines', 'owner' => 'agent-loop', 'message' => sprintf(
+                'Already changed and not committed: %s. These lines count towards the 60 of this fix, so %s. Keep them. If the fix needs more, change nothing yet: ask the developer to commit them, then start a new quick task.',
+                implode(', ', array_map(static fn (string $file, int $lines): string => sprintf('%s (%d lines)', $file, $lines), array_keys($earlier), $earlier)),
+                array_sum($earlier) > 60 ? 'finish will refuse it' : sprintf('%d are left', 60 - array_sum($earlier)),
+            )];
         }
         array_push($warnings, ...$this->hostSetupDriftWarnings('quick'));
 

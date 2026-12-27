@@ -335,13 +335,50 @@ final class QuickDefaultValidationTest extends TestCase
         self::assertSame('', $this->finish('QUICK-THIRD'));
     }
 
+    public function testEarlierUncommittedLinesCountButNobodyIsToldToUndoThem(): void
+    {
+        $this->commit('{}');
+        $workInProgress = "<?php\n" . str_repeat("// unfinished\n", 63);
+        file_put_contents($this->root . '/src/Foo.php', $workInProgress);
+        $warnings = array_column($this->quick('QUICK-WIP', 'src/Foo.php')['warnings'], 'message', 'code');
+        self::assertSame(
+            'Already changed and not committed: src/Foo.php (63 lines). These lines count towards the 60 of this fix, so finish will refuse it.'
+            . ' Keep them. If the fix needs more, change nothing yet: ask the developer to commit them, then start a new quick task.',
+            $warnings['quick.earlier_lines'] ?? null,
+        );
+
+        file_put_contents($this->root . '/src/Foo.php', $workInProgress . "// fixed\n");
+        $refusal = $this->finish('QUICK-WIP');
+        self::assertStringContainsString('64 modified lines (limit: 60). Up to 63 of them were there when the task started (src/Foo.php): keep those. Undo only lines of your own', $refusal);
+
+        // What both texts advise: the earlier lines committed without the fix, then a new task.
+        file_put_contents($this->root . '/src/Foo.php', $workInProgress);
+        self::assertSame(0, $this->exitCode('git add src/Foo.php && git -c user.email=x@y.test -c user.name=X commit -qm wip'));
+        self::assertArrayNotHasKey('quick.earlier_lines', array_column($this->quick('QUICK-AGAIN', 'src/Foo.php')['warnings'] ?? [], 'message', 'code'));
+        file_put_contents($this->root . '/src/Foo.php', $workInProgress . "// fixed\n");
+        self::assertSame('', $this->finish('QUICK-AGAIN'));
+
+        file_put_contents($this->root . '/src/app.ts', str_repeat("// new\n", 61));
+        self::assertArrayNotHasKey('quick.earlier_lines', array_column($this->quick('QUICK-CLEAN', 'src/Bar.php')['warnings'] ?? [], 'message', 'code'));
+    }
+
+    public function testAFewEarlierLinesLeaveRoomForTheRest(): void
+    {
+        $this->commit('{}');
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n" . str_repeat("// earlier\n", 5));
+        self::assertStringContainsString('so 55 are left.', implode("\n", array_column($this->quick('QUICK-SOME', 'src/Foo.php')['warnings'], 'message')));
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n" . str_repeat("// earlier\n", 5) . str_repeat("// fixed\n", 55));
+        self::assertSame('', $this->finish('QUICK-SOME'));
+    }
+
     /** An isolated Run changes its own worktree, while the uncommitted entries are in the developer's checkout. */
     public function testEarlierEntriesMakeNoRoomForCodeInAnIsolatedRun(): void
     {
         file_put_contents($this->root . '/CHANGELOG.md', "# Changelog\n");
         $this->commit('{"contract": {"workspace": "isolated"}}');
         file_put_contents($this->root . '/CHANGELOG.md', "# Changelog\n" . str_repeat("- earlier\n", 100));
-        $this->quick('QUICK-ISO', 'src/Foo.php');
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n" . str_repeat("// unfinished\n", 70));
+        self::assertNotContains('quick.earlier_lines', array_column($this->quick('QUICK-ISO', 'src/Foo.php')['warnings'] ?? [], 'code'));
         $workspace = (new ExecutionPlanStore($this->root))->boundWorkspace('QUICK-ISO');
         self::assertIsString($workspace);
         self::assertNotSame($this->root, $workspace);
@@ -349,7 +386,9 @@ final class QuickDefaultValidationTest extends TestCase
         try {
             file_put_contents($workspace . '/src/Foo.php', "<?php\n" . str_repeat("// more\n", 61));
             file_put_contents($workspace . '/CHANGELOG.md', "# Changelog\n- entry\n- entry\n");
-            self::assertStringContainsString('Fast-path line limit exceeded', $this->finish('QUICK-ISO'));
+            $refusal = $this->finish('QUICK-ISO');
+            self::assertStringContainsString('Fast-path line limit exceeded', $refusal);
+            self::assertStringNotContainsString('when the task started', $refusal, 'the worktree began without them');
         } finally {
             exec('git -C ' . escapeshellarg($this->root) . ' worktree remove --force ' . escapeshellarg($workspace) . ' 2>&1');
         }
