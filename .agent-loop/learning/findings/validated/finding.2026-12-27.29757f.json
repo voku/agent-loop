@@ -1,0 +1,42 @@
+{
+    "id": "finding.2026-12-27.29757f",
+    "task_id": "GH-1868",
+    "session": "2026-12-27-gh-1868-pipefail-note-scope",
+    "created_at": "2026-12-27T16:44:27+00:00",
+    "created_by": "claude",
+    "scope": [
+        ".github/workflows/release-tag.yml",
+        "tests/ReleaseTagWorkflowTest.php"
+    ],
+    "observation": "The lesson of finding.2026-09-19.95209d is about the shell check in the release tag workflow. Its scope also named CHANGELOG.md, the file that check reads. learning-note.2026-11-19.54b941 inherited that scope, so Recall delivered it to almost every change: 40 of the last 42 merges that changed a file under src/ also changed CHANGELOG.md, and none of them changed the workflow or its test.",
+    "evidence": [
+        {
+            "type": "file_reference",
+            "path": "tests/ReleaseTagWorkflowTest.php",
+            "line": 41,
+            "sha256": "37237045d06475ec8660da03678572ef7cfbaa7176730c28aec0a7fa8a84788c"
+        },
+        {
+            "type": "commit",
+            "commit": "897bf061c96404839f6a14c7c27f154879a07211",
+            "summary": "Original fix of the release tag workflow, recorded as finding.2026-09-19.95209d."
+        },
+        {
+            "type": "manual_verification",
+            "summary": "Counted on main at 099cc10d: of the last 100 merges, 42 changed a file under src/. CHANGELOG.md changed in 40 of them, release-tag.yml and ReleaseTagWorkflowTest.php in none."
+        }
+    ],
+    "hypothesis": "A predicate consumer that exits after an early match can close a producer pipe before the producer has emitted the remaining changelog, so pipefail treats the pipeline as failed.",
+    "validated_conclusion": "For a potentially large producer under Bash pipefail, do not use an early-exiting predicate pipeline as the validation result; capture the source once and inspect it without a producer-consumer pipe, while retaining the same exact-content check.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal",
+    "classification": "ADD_LEARNING_NOTE",
+    "pattern_key": "shell.pipefail.capture.before.predicate",
+    "validation_case": {
+        "given": "a Bash script running with pipefail that checks content emitted by a potentially large command",
+        "when": "the check pipes the producer into a predicate that exits immediately after a match",
+        "then": "the check can fail on producer SIGPIPE even though the required content exists, so the producer output is captured and inspected without that early-exit pipeline"
+    }
+}
