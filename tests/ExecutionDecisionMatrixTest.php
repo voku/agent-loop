@@ -323,6 +323,29 @@ final class ExecutionDecisionMatrixTest extends TestCase
         self::assertSame('decided', $this->manifestReference('learning'), 'and records the automatic Learning decision');
     }
 
+    /** A Contract with the fast_path tag can run a pipeline with reviews. finish closes it like a quick fix. */
+    public function testAFastPathRunWithReviewsIsNotCalledUnreviewed(): void
+    {
+        $run = $this->run = new VerifyStageRunFixture(true);
+        $run->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", profile: ExecutionProfileName::STANDARD, tags: ['fast_path']);
+        $gateway = new ExecutionGateway($this->root());
+        $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $run->workspace);
+        $candidate = $gateway->projection('VER-1')->candidateRevision;
+        foreach (['correctness-review', 'blindspot-review'] as $review) {
+            $run->submit($gateway, $gateway->prepareStage('VER-1', $review), StageOutcome::PASS, $candidate, 'ctx:' . $review);
+        }
+        $gateway->runDeterministicStage('VER-1', 'verify', $run->workspace);
+
+        $finish = $this->frontDoor('finish');
+
+        self::assertSame('complete', $finish['state']);
+        self::assertArrayNotHasKey('not_reviewed', $finish);
+        [$exit, $report] = LifecycleCellFixture::cliIn($this->root(), ['workflow', 'report', 'VER-1']);
+        self::assertSame(0, $exit, $report);
+        self::assertStringContainsString('Reviewer results:', $report);
+        self::assertStringNotContainsString('nobody reviewed', $report);
+    }
+
     /**
      * The human answers the review question with a response that needs a wider scope. The answer resumes the review
      * (the decision moves on), and the wider scope is a new Contract revision that again needs a human approval:

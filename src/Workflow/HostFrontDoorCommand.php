@@ -1396,6 +1396,8 @@ final readonly class HostFrontDoorCommand
             $payload['isolated_workspace'] = ['path' => $isolatedResult, 'host_work' => $this->isolatedResultHostWork($isolatedResult)];
         }
         $notReviewed = $complete && (new ReviewAcknowledgementStore($this->rootPath))->find($taskId->value)?->acknowledgedBy === ReviewAcknowledgement::FAST_PATH_ACTOR
+            // A governed Contract with the fast_path tag closes the same way, after its reviews.
+            && (new RunPipelineLines((new RunPipelineReport($this->rootPath))->project($taskId->value)))->withoutReviews()
             ? 'No person and no other agent reviewed this change; only its validation ran. Say so when you report it.'
             : null;
         if ($notReviewed !== null) {
