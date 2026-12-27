@@ -45,6 +45,50 @@ jobs:
         env:
           AGENT_MAP_REQUIRE_TYPESCRIPT: '1'
 
+  commit-messages:
+    # A local hook is missing in a fresh clone and can be skipped, so the same rules run here once more. Renovate
+    # writes no reason; its commits say which dependency changed.
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'renovate[bot]'
+    name: Commit messages follow the project rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Check each commit of the pull request
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          commits="$(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA")"
+          failed=0
+          for commit in $commits; do
+            git log -1 --format=%B "$commit" > "$RUNNER_TEMP/message.txt"
+            if ! php bin/agent-loop githooks commit-msg "$RUNNER_TEMP/message.txt"; then
+              echo "::error::Commit $commit does not follow .agent-loop/githooks.json"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
   source-linked-itp-dogfood:
     if: github.event_name == 'pull_request'
     name: Existing annotated-source ITP context proof
