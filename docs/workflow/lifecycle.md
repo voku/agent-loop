@@ -1218,8 +1218,16 @@ derived from the report on every call; nothing stores it. `from an earlier round
 marks a result from before the latest build, a hardening that changed files, or a
 recovery. A build counts also when it only disputed a finding and changed
 nothing. A finding stays until
-its reviewer gives a new verdict; the card never says that one is resolved. The
-card replaces neither the stage prompt (`pipeline stage`) nor the approved
+its reviewer gives a new verdict; the card never says that one is resolved.
+When a person answered a question of the Run (`workflow attention --resolve`),
+the result says who, and the answer stands below the question, cut when it is
+long. A resolution without a text says so. The text report lists every answer of
+the Run, also after its stage went on; the JSON has each in full as
+`pipeline.results[].answer` (`resolved_by`, `resolved_at`, `route`, `response`).
+The answer to a review round stands at the review that the Run stopped on and
+names the other reviews that asked for changes in that round (`also_for`). A
+damaged record is named (`pipeline.unreadable_answers`), not skipped. The card
+replaces neither the stage prompt (`pipeline stage`) nor the approved
 Contract. The working tree can be ahead of the last accepted state.
 
 While a human decision is pending, `workflow status <task-id>` carries it as

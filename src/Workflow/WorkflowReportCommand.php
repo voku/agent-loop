@@ -632,6 +632,8 @@ final readonly class WorkflowReportCommand
             . $card->reviewNote($report) . "\n";
         $reviews = $pipeline->reviews($catalog);
         echo $reviews === [] ? '' : implode("\n", $reviews) . "\n";
+        $answers = $pipeline->answers($catalog);
+        echo $answers === [] ? '' : implode("\n", $answers) . "\n";
         $learning = $report['learning'];
         echo sprintf(
             $catalog->text('Learning: %s, %d finding(s), %d proposal(s), %d outcome(s), Run decision %s'),
