@@ -45,6 +45,11 @@ final class ProductionDevDependencyBoundaryTest extends TestCase
                 ], '', $contents);
             }
 
+            // This file searches the source text for the attribute's name, to name the command; it calls nothing of ITP.
+            if ($file->getPathname() === $sourceRoot . '/Workflow/LinkedCodeRules.php') {
+                $contents = str_replace("private const string ATTRIBUTE = 'ItpContext\\\\Attribute\\\\Rule';", '', $contents);
+            }
+
             foreach ([
                 'ItpContext\\' => '~ItpContext\\\\~',
                 'voku\\AgentLoop\\Context\\ArchitectureRules' => '~voku\\\\AgentLoop\\\\Context\\\\(?:ArchitectureRules|\\{[^}]*\\bArchitectureRules\\b[^}]*\\})~',

@@ -246,6 +246,9 @@ final readonly class WorkflowContextCommand
             foreach ($contract['scope'] as $scope) {
                 $budget->add('scope', '  ' . $scope);
             }
+            foreach (LinkedCodeRules::lines($this->rootPath, $contract['scope']) as $line) {
+                $budget->add('scope', '  ' . $line);
+            }
             if ($contract['non_goals'] !== []) {
                 $budget->section('Non-goals');
                 foreach ($contract['non_goals'] as $nonGoal) {

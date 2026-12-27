@@ -615,6 +615,35 @@ final class QuickTaskContextTest extends TestCase
         return [$output, explode("\n", rtrim($parts[1], "\n"))];
     }
 
+    public function testTheCommandForLinkedArchitectureRulesIsNamedOnlyWhereItHasSomethingToPrint(): void
+    {
+        $this->write('src/Linked.php', "<?php\n\nnamespace Shop;\n\nuse ItpContext\\Attribute\\Rule;\n\n#[Rule(Rules::Totals)]\nfinal class Linked\n{\n}\n");
+        $this->write('src/Reader.php', "<?php\n\nnamespace Shop;\n\nuse ItpContext\\Attribute\\Rule;\n\nfinal class Reader\n{\n    public string \$type = Rule::class;\n}\n");
+        $this->commit();
+        $linked = 'This code has architecture rules. Read them before you change or review it: vendor/bin/itp-context-summarize src/Linked.php';
+
+        self::assertStringNotContainsString('architecture rules', $this->quick('SHOP-1', self::NAMED, [], 'src/Linked.php'), 'The project does not have the command.');
+
+        $this->write('vendor/bin/itp-context-summarize', "#!/usr/bin/env php\n");
+        $this->commit();
+        self::assertContains($linked, $this->context($this->quick('SHOP-2', self::NAMED, [], 'src/Linked.php,src/Reader.php'))[1]);
+        self::assertStringContainsString("\n  " . $linked . "\n", $this->contextCommand('SHOP-2'));
+        self::assertStringNotContainsString('architecture rules', $this->quick('SHOP-3', self::NAMED), 'No file of the task has a rule.');
+    }
+
+    private function contextCommand(string $taskId): string
+    {
+        ob_start();
+        try {
+            $exit = (new WorkflowContextCommand($this->root))->run([$taskId]);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+        self::assertSame(0, $exit, $output);
+
+        return $output;
+    }
+
     /** @param array<string, mixed>|null $constraint the constraint that enforces the rule */
     private function writeRule(string $id, string $text, bool $inMemory = false, ?array $constraint = null): void
     {

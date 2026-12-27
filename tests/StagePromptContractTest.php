@@ -91,6 +91,7 @@ final class StagePromptContractTest extends TestCase
 
     private function assertStatesTheApprovedContract(string $prompt): void
     {
+        self::assertStringContainsString("\nAllowed scope: src/Foo.php\nThis code has architecture rules. Read them before you change or review it: vendor/bin/itp-context-summarize src/Foo.php\n", $prompt);
         // Everything before the completion protocol is the owner's text; the Recall data or the execution contract follows it.
         $trusted = strstr($prompt, '# Completion protocol', true);
         self::assertIsString($trusted);
@@ -115,7 +116,9 @@ final class StagePromptContractTest extends TestCase
     {
         mkdir($this->root . '/.agent-loop/learning', 0o775, true);
         mkdir($this->root . '/src', 0o775, true);
-        file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
+        mkdir($this->root . '/vendor/bin', 0o775, true);
+        file_put_contents($this->root . '/vendor/bin/itp-context-summarize', "#!/usr/bin/env php\n");
+        file_put_contents($this->root . '/src/Foo.php', "<?php\nuse ItpContext\\Attribute\\Rule;\n#[Rule(Rules::Foo)]\nfinal class Foo {}\n");
         file_put_contents($this->root . '/.gitignore', "/.agent-loop/\n");
         file_put_contents($this->root . '/operating-prompts.json', json_encode([
             'schema_version' => '1.0',
