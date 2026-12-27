@@ -317,6 +317,40 @@ final class ExecutionPreReviewValidationTest extends TestCase
         }
     }
 
+    public function testAFailureNamesTheChecksThatDidNotRun(): void
+    {
+        $fixture = new VerifyStageRunFixture();
+        try {
+            $failing = 'php -r "fwrite(STDERR, \'style is wrong\'); exit(7);"';
+            $fixture->reachPreReviewWith("<?php\nfinal class Foo {}\n", ['php -v', $failing, 'php tests/unit.php', 'php tests/slow.php']);
+            $gateway = new ExecutionGateway($fixture->root);
+
+            $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->workspace);
+            $history = (new ExecutionStateStore($fixture->root))->find('VER-1')->history ?? [];
+            $failed = end($history);
+            self::assertNotFalse($failed);
+            $expected = '[FAIL] ' . $failing . " (exit 7)\nNot run after this failure: php tests/unit.php; php tests/slow.php\nstyle is wrong";
+            self::assertStringContainsString($expected, $failed->result->summary);
+            self::assertStringContainsString(substr((string) json_encode($expected, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), -90, -1), $gateway->prepareStage('VER-1', 'build')->prompt);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testTheLastCheckHasNoneAfterIt(): void
+    {
+        $fixture = new VerifyStageRunFixture();
+        try {
+            $fixture->reachPreReviewWith("<?php\nfinal class Foo {}\n", ['php -v', 'php -r "exit(7);"']);
+            $gateway = new ExecutionGateway($fixture->root);
+
+            $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->workspace);
+            self::assertStringNotContainsString('Not run after', $gateway->prepareStage('VER-1', 'build')->prompt);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
     public function testLongFailingCommandKeepsItsIdentityExitCodeAndDiagnosticInRepairPrompt(): void
     {
         $fixture = new VerifyStageRunFixture();
