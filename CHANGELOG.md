@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.24.7] - 2026-12-27
+
+### Changed
+
+- Require `voku/agent-recall-compiler` `^0.31.7` and `voku/agent-skills` `^0.3.8`. The continuation recipe asks agents to recheck repairs and seek a fresh review when permitted. The evidence report highlights what a human should inspect first.
+
 ## [0.24.6] - 2026-12-26
 
 ### Fixed
