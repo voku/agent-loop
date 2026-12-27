@@ -124,14 +124,7 @@ final readonly class RunPipelineReport
      */
     private function accepted(ExecutionState $state, ExecutionPlan $plan): array
     {
-        // The results before the latest build or recovery no longer count. The candidate alone does not tell that: a
-        // repair that only disputes a finding keeps it, and so does a recovery until the next build is accepted.
-        $roundStart = max([0, ...array_column($state->recoveryHistory, 'history_count')]);
-        foreach ($state->history as $index => $accepted) {
-            if ($accepted->result->outcome === StageOutcome::COMPLETED && $plan->stage($accepted->result->stageId)->mayMutate) {
-                $roundStart = max($roundStart, $index);
-            }
-        }
+        $roundStarts = self::roundStarts($state, $plan);
         $evidence = new ExecutionEvidenceStore($this->rootPath);
         $built = false;
         $results = [];
@@ -140,7 +133,7 @@ final readonly class RunPipelineReport
         foreach ($state->history as $index => $accepted) {
             $result = $accepted->result;
             self::assertBinding($plan, $result->runId, $result->contractRevision, $result->executionPlanDigest);
-            $current = $index >= $roundStart && $result->candidateRevision === $state->candidateRevision;
+            $current = $index >= $roundStarts[$result->stageId] && $result->candidateRevision === $state->candidateRevision;
             $built = $built || ($plan->stage($result->stageId)->mayMutate && $result->outcome === StageOutcome::COMPLETED);
             $sources = self::sources($evidence, $plan, $result);
             if ($result->candidateRevision === $state->candidateRevision) {
@@ -157,6 +150,31 @@ final readonly class RunPipelineReport
             'excluded_files' => self::sorted($excluded),
             'results' => $results,
         ];
+    }
+
+    /**
+     * The history index from which on a result of a stage counts. The candidate alone does not tell that: a repair that
+     * only disputes a finding keeps it, and so does a recovery until the next build is accepted. A completed build or
+     * hardening makes the stages after it in the plan run again, not the ones before it.
+     *
+     * @return array<string, int>
+     */
+    private static function roundStarts(ExecutionState $state, ExecutionPlan $plan): array
+    {
+        $completed = [];
+        foreach ($state->history as $index => $accepted) {
+            if ($accepted->result->outcome === StageOutcome::COMPLETED) {
+                $completed[$accepted->result->stageId] = $index;
+            }
+        }
+        $start = max([0, ...array_column($state->recoveryHistory, 'history_count')]);
+        $starts = [];
+        foreach ($plan->stages as $stage) {
+            $start = $stage->mayMutate ? max($start, $completed[$stage->id] ?? 0) : $start;
+            $starts[$stage->id] = $start;
+        }
+
+        return $starts;
     }
 
     /** @return PipelineResult */

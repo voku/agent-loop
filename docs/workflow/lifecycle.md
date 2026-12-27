@@ -1212,8 +1212,9 @@ vendor/bin/agent-loop verify --task-id=<task-id>
 break or in a new context: goal, Contract revision, last accepted state, latest
 check and review results, and what a review that did not pass asks for. It is
 derived from the report on every call; nothing stores it. `from an earlier round`
-marks a result from before the latest build or recovery, also when that build
-only disputed a finding and changed nothing. A finding stays until
+marks a result from before the latest build, a hardening that changed files, or a
+recovery. A build counts also when it only disputed a finding and changed
+nothing. A finding stays until
 its reviewer gives a new verdict; the card never says that one is resolved. The
 card replaces neither the stage prompt (`pipeline stage`) nor the approved
 Contract. The working tree can be ahead of the last accepted state.

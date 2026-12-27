@@ -160,6 +160,19 @@ final class WorkflowContextCardTest extends TestCase
         self::assertStringContainsString("  - independent-verification: changes_required, attempt 1\n", $this->report('text'));
     }
 
+    public function testAHardeningThatChangesNoFileKeepsTheReviewsBeforeIt(): void
+    {
+        $this->enter('hardened');
+        $this->build(20, 1);
+        $this->review('correctness-review', 'pass', 'Fine.');
+        $this->review('architecture-review', 'pass', 'Fine.');
+        $this->silent(fn (): int => $this->pipeline(['--outcome', 'completed', '--context-id', 'ctx:hardening', '--auto-verify']));
+
+        $card = $this->report('card');
+        self::assertStringContainsString("  - correctness-review: pass, attempt 1\n  - architecture-review: pass, attempt 1\n", $card);
+        self::assertStringNotContainsString('from an earlier round', $card);
+    }
+
     public function testResultsBeforeARecoveryAreNotCurrent(): void
     {
         $this->enter('surgical');
