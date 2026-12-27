@@ -129,7 +129,9 @@ final class ExecutionValidationAttentionResponseTest extends TestCase
 
         $nextBuild = $this->gateway->prepareStage('VER-1', 'build');
         self::assertSame([], $nextBuild->routedValidationAttentionResolutions);
-        self::assertStringNotContainsString(self::RESPONSE, $nextBuild->prompt);
+        self::assertStringNotContainsString('# Pending human response for failed validation', $nextBuild->prompt);
+        self::assertSame(1, substr_count($nextBuild->prompt, self::RESPONSE), 'It is settled, but the next repair must not undo what it decided.');
+        self::assertStringContainsString('"human_answer":"' . self::RESPONSE . '"', $nextBuild->prompt);
     }
 
     public function testResponseFromAnotherRunIsRejectedInsteadOfProjected(): void

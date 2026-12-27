@@ -6,11 +6,23 @@
 - The verification receipt in `workflow report` names its Contract revision when that is not the current one; it read as if it belonged to the task as planned now.
 - `workflow report` now shows what the pipeline of the Run recorded; a Run with several build and review rounds showed only `Review: stale`. The text lists the latest result of each review; the HTML page is unchanged. JSON, additive: `pipeline` with `status`, `retired_as`, `current_stage`, `current_attempt`, `attention`, `accepted_state`, `files`, `excluded_files`, `stages` and `results`.
 
+### Changed
+
+- The managed block in a project's `AGENTS.md` states the rules of `quick` itself. It told agents to read `quick --help` first, and in four of six measured small fixes that was a step of its own, which sends the whole context again; with the rules in the block it was none in six. The block is about 600 characters longer; run `setup sync-policy` to get it.
+- `quick` leaves room for the changelog entry of a fix. It allowed two files, which the code and its test fill, so none of six measured small fixes got an entry; when only the limit was lifted, three of three agents wrote one afterwards and were refused by `finish`. Now `quick` puts the project's own `CHANGELOG` (`.md`, `.markdown`, `.rst` or `.txt`) into the scope by itself, or says why not, for example because it is not committed yet. It does not count as one of the two files. Its lines count towards the limit of 60, except those that were uncommitted before the fix began. Without `--verify` it brings only a check for conflict markers and no longer the project's declared checks, also when it is named beside PHP files with `--file`.
+
 ### Fixed
 
 - The stage that changes the code gets what the earlier stages of its Run noted. The prompt of a `build` carries the accepted summary of `investigate`, and the prompt of a repair also those of every build before it, as untrusted data of at most 4 KB each and 16 KB in all. Until now neither reached any later prompt, so a build in a fresh context started without the investigation. `investigate` and `build` are told who reads their summary and what belongs in it. Reviews do not get these summaries, so that they judge the change and not its explanation. What each stage gets and adds is in `docs/execution-runner-boundary.md`.
 - A repair is told which line numbers of its Recall briefing can be wrong. The briefing lists classes and methods with their line ranges and is not compiled again after a build, so the ranges of the changed files no longer fit: in one recorded repair prompt 129 of 457 method positions were wrong. The stage prompt now says so and names the changed files that the briefing lists. A build that starts again after a question gets the sentence too, because its earlier attempt can have edited files.
 - A `quick` fix says that nobody reviewed it. Its report read `approved by fast-path-preapproval` and `Review: warn`, which sounds like a decision and a review. `finish` now states it in the text and, as `not_reviewed`, in the JSON; `workflow report` states it beside the approval and the review, and `--format card` beside the approval. A review that a person acknowledges by name reads as before.
+- An answer that a person gives in a Run stays known for the rest of it, together with the question. Until now a `build` that asked got the answer without its question, a second question replaced the first answer, and an answer to `investigate` reached no build. `investigate`, `build` and `hardening` now get every stop with its answer, also the answers to a review budget or a failed validation; a review gets those it had a part in. Each question and each answer takes at most 4 KB, all together at most 16 KB; when that is not enough, unanswered stops and long reports give way before an answer does.
+
+## [0.24.7] - 2026-12-27
+
+### Changed
+
+- Require `voku/agent-recall-compiler` `^0.31.7` and `voku/agent-skills` `^0.3.8`. The continuation recipe asks agents to recheck repairs and seek a fresh review when permitted. The evidence report highlights what a human should inspect first.
 
 ## [0.24.6] - 2026-12-26
 
