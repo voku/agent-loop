@@ -1256,6 +1256,7 @@ final class WorkflowPipelineCommandTest extends TestCase
     /**
      * @param list<string> $validation
      * @param list<string> $files
+     * @param list<string> $preReview
      */
     private function prepareSurgicalRun(string $taskId, array $validation = ["php -l src/Foo.php"], array $files = ["src/Foo.php"], array $preReview = []): void
     {
