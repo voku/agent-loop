@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Execution;
 
+use ItpContext\Attribute\Rule;
 use RuntimeException;
 use Throwable;
 use voku\AgentLoop\AgentLoopVerifier;
+use voku\AgentLoop\Context\ArchitectureRules;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitValidationReuseSettings;
 use voku\AgentLoop\PathResolver;
@@ -3575,6 +3577,7 @@ final readonly class ExecutionGateway
      *
      * @param list<AcceptedStageResult> $history
      */
+    #[Rule(ArchitectureRules::RecordedFactsAreRead)]
     private static function routedReviewResponseHeading(AttentionResolution $resolution, array $history): string
     {
         $kind = $resolution->attentionKind;

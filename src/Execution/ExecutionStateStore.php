@@ -7,9 +7,11 @@ namespace voku\AgentLoop\Execution;
 use DateTimeImmutable;
 use DateTimeInterface;
 use InvalidArgumentException;
+use ItpContext\Attribute\Rule;
 use JsonException;
 use RuntimeException;
 use voku\AgentRecallCompiler\Review\BlindSpotFinding;
+use voku\AgentLoop\Context\ArchitectureRules;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Run\CanonicalJson;
@@ -972,6 +974,7 @@ final readonly class ExecutionStateStore
      *
      * @param list<AcceptedStageResult> $history
      */
+    #[Rule(ArchitectureRules::RecordedFactsAreRead)]
     private function sameFailureStreak(string $stageId, array $history, ?string $signature): int
     {
         if ($signature === null) {

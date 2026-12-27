@@ -148,6 +148,12 @@ Examples in real codebases:
 - Code style / formatting safety: custom PHP-CS-Fixer rule or PHPCS sniff (e.g. `noRedirectInUnitCest`);
 - Architectural boundaries: deptrac or PHPStan architecture rules.
 
+#### When no machine can decide it
+
+Some lessons depend on what the code means, so no static check can recognise the next case and a test protects only the place that is already known. When such a lesson is a decision about how the code has to be built, it belongs in an ADR under `docs/adr/` or `docs/decisions/`, which a human accepts by merging it. `workflow interview` already searches both folders for passages that mention the scope or the goal of a task.
+
+[`voku/itp-context`](https://github.com/voku/itp-context) links the ADR to the code: a rule names the ADR in its `refs`, and `#[Rule(...)]` stands on the class or method it is about. `vendor/bin/itp-context-summarize <file>` prints the rules of a file with the reason, the ADR and what to look at before a change. [ADR 0001](../adr/0001-read-the-recorded-fact.md) is the first one written this way, from three validated Findings.
+
 ### 9. Guidance retirement: "Zero token overhead for machine-proven rules"
 
 Once deterministic enforcement is wired into CI:

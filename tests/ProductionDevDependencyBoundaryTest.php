@@ -15,10 +15,14 @@ use voku\AgentLoop\Workflow\WorkflowLearningRecorder;
 
 final class ProductionDevDependencyBoundaryTest extends TestCase
 {
-    public function testProductionSourceUsesOnlyTheApprovedOptionalItpAnnotation(): void
+    public function testProductionSourceUsesOnlyTheApprovedOptionalItpAnnotations(): void
     {
         $sourceRoot = dirname(__DIR__) . '/src';
-        $annotatedSource = $sourceRoot . '/Workflow/WorkflowLearningRecorder.php';
+        $annotatedSources = [
+            $sourceRoot . '/Execution/ExecutionGateway.php' => '#[Rule(ArchitectureRules::RecordedFactsAreRead)]',
+            $sourceRoot . '/Execution/ExecutionStateStore.php' => '#[Rule(ArchitectureRules::RecordedFactsAreRead)]',
+            $sourceRoot . '/Workflow/WorkflowLearningRecorder.php' => '#[Rule(ArchitectureRules::WorkflowActorIsAttribution)]',
+        ];
         $violations = [];
 
         $files = new RecursiveIteratorIterator(
@@ -31,11 +35,13 @@ final class ProductionDevDependencyBoundaryTest extends TestCase
 
             $contents = file_get_contents($file->getPathname());
             self::assertIsString($contents, 'Production source must be readable: ' . $file->getPathname());
-            if ($file->getPathname() === $annotatedSource) {
+            $annotation = $annotatedSources[$file->getPathname()] ?? null;
+            if ($annotation !== null) {
+                self::assertStringContainsString($annotation, $contents, 'The approved ITP annotation must remain attached to ' . $file->getPathname());
                 $contents = str_replace([
                     'use ItpContext\\Attribute\\Rule;',
                     'use voku\\AgentLoop\\Context\\ArchitectureRules;',
-                    '#[Rule(ArchitectureRules::WorkflowActorIsAttribution)]',
+                    $annotation,
                 ], '', $contents);
             }
 
@@ -55,12 +61,7 @@ final class ProductionDevDependencyBoundaryTest extends TestCase
         self::assertSame(
             [],
             $violations,
-            'Production code may carry only the approved source-linked ITP annotation; it must not call ITP or otherwise depend on dev-only architecture metadata.',
-        );
-        self::assertStringContainsString(
-            '#[Rule(ArchitectureRules::WorkflowActorIsAttribution)]',
-            (string) file_get_contents($annotatedSource),
-            'The narrow optional ITP annotation must remain attached to the actor-validation boundary.',
+            'Production code may carry only the approved source-linked ITP annotations; it must not call ITP or otherwise depend on dev-only architecture metadata.',
         );
     }
 
