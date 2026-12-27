@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+## [0.24.8] - 2026-12-27
+
+An agent that continues a task gets what is already known about it: findings, answers and notes, also after a question or a new Contract revision. A stopped decision and `workflow report` show what is open. After the update run `setup install-assets --agent=<agent>` and start a new agent session, so that the agent gets the new instructions.
+
 ### Added
 
 - A task names the architecture rules that are linked to its code. When a PHP file of the scope carries `#[Rule(...)]` of `voku/itp-context` and the project has `vendor/bin/itp-context-summarize`, `quick`, `workflow context` and every stage of the pipeline name that command for the file. It prints the rule with its reason, its decision record and what to check before a change. An agent had to notice the attribute by itself. agent-loop does not run the command and does not read the rules; a directory or a pattern in the scope is not searched.
@@ -11,7 +15,7 @@
 ### Changed
 
 - The learning guidance names a place for a lesson that no test and no PHPStan rule can hold: an ADR in the project's folder for them, linked with `#[Rule(...)]` of `voku/itp-context` to the class or method it is about. It named only a deterministic check, so such a lesson stayed a Finding that a later task gets only when its scope matches. ADR 0001 is the first one, made from three Findings of this repository.
-- The managed block in a project's `AGENTS.md` states the rules of `quick` itself. It told agents to read `quick --help` first, and in four of six measured small fixes that was a step of its own, which sends the whole context again; with the rules in the block it was none in six. The block is about 600 characters longer; run `setup sync-policy` to get it.
+- The managed block in a project's `AGENTS.md` states the rules of `quick` itself. It told agents to read `quick --help` first, and in four of six measured small fixes that was a step of its own, which sends the whole context again; with the rules in the block it was none in six. The block is about 600 characters longer; run `setup install-assets --agent=<agent>` to get it.
 - `quick` leaves room for the changelog entry of a fix. It allowed two files, which the code and its test fill, so none of six measured small fixes got an entry; when only the limit was lifted, three of three agents wrote one afterwards and were refused by `finish`. Now `quick` puts the project's own `CHANGELOG` (`.md`, `.markdown`, `.rst` or `.txt`) into the scope by itself, or says why not, for example because it is not committed yet. It does not count as one of the two files. Its lines count towards the limit of 60, except those that were uncommitted before the fix began. Without `--verify` it brings only a check for conflict markers and no longer the project's declared checks, also when it is named beside PHP files with `--file`.
 
 ### Fixed
