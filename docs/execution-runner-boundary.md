@@ -560,6 +560,28 @@ with its lens (`Review round: <stage-id> reviews this same candidate separately,
 with the <reviewer> lens: …`) and asks the reviewer not to repeat that review's checks; a
 blocking defect outside the own lens is still reported.
 
+### What the stages of a Run hand on
+
+The approved Contract, the validation commands and the Recall briefing (or the
+execution contract that replaces it) are in the prompt of every agent stage. The
+rest grows with the Run:
+
+| Stage | Gets from earlier stages | Adds for later ones |
+| --- | --- | --- |
+| `investigate` | nothing | its summary |
+| `build`, first time | the summary of the investigation | its summary |
+| a review | the candidate, the passed pre-review checks, its own earlier result, and a repair's summary only when that repair disputes its finding | its verdict, findings and remarks |
+| `build` as a repair | the findings and remarks of the reviews or the failed command, the summary of the investigation and of the last build | its summary, which replaces the earlier one |
+
+A `build` or `hardening` stage gets the summaries as untrusted data, each in its
+own `<stage-notes-json>` block with stage, attempt, whether it belongs to the
+current candidate, and at most 4 KB of text; a cut is marked. Only the latest
+`completed` result of each such stage is passed on, and a result submitted
+without a summary passes on nothing. agent-loop does not check what a summary
+says, so the prompt asks the stage to check a statement against the code before
+it relies on it. Apart from a dispute, a review does not get these summaries: it
+judges the candidate, not the builder's explanation of it.
+
 ### What a review prompt carries
 
 A review stage here is a read-only agent stage after the build. Its prompt

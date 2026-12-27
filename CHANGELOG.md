@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- The stage that changes the code gets what the earlier stages of its Run noted. The prompt of a `build` carries the accepted summary of `investigate`, and the prompt of a repair also that of the last build, as untrusted data of at most 4 KB each. Until now neither reached any later prompt, so a build in a fresh context started without the investigation. `investigate` and `build` are told who reads their summary and what belongs in it. Reviews do not get these summaries, so that they judge the change and not its explanation. What each stage gets and adds is in `docs/execution-runner-boundary.md`.
+
 ## [0.24.6] - 2026-12-26
 
 ### Fixed
