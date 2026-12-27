@@ -185,18 +185,15 @@ final readonly class GitWorkTree
     }
 
     /**
-     * How many lines of a file differ between HEAD and the working tree, added plus removed. Null when Git cannot tell,
-     * also for a binary file.
+     * How many lines of a file differ between a commit and the working tree, added plus removed. 0 when Git cannot tell,
+     * and for a change that it treats as binary.
      */
-    public static function uncommittedLines(string $rootPath, string $relativePath): ?int
+    public static function linesChangedSince(string $rootPath, string $commit, string $relativePath): int
     {
         // --relative keeps the pathspec inside a project that is a subdirectory of its repository.
-        $numbers = self::ask($rootPath, ['git', '--no-replace-objects', 'diff', '--numstat', '--no-renames', '--no-ext-diff', '--no-textconv', '--relative', 'HEAD', '--', ':(literal)' . $relativePath]);
-        if ($numbers === '') {
-            return 0;
-        }
+        $numbers = self::ask($rootPath, ['git', '--no-replace-objects', 'diff', '--numstat', '--no-renames', '--no-ext-diff', '--no-textconv', '--relative', $commit, '--', ':(literal)' . $relativePath]);
 
-        return $numbers !== null && preg_match('/^(\d+)\t(\d+)\t/', $numbers, $match) === 1 ? (int) $match[1] + (int) $match[2] : null;
+        return preg_match('/^(\d+)\t(\d+)\t/', (string) $numbers, $match) === 1 ? (int) $match[1] + (int) $match[2] : 0;
     }
 
     /**

@@ -8,8 +8,8 @@
 
 ### Changed
 
-- The managed block in a project's `AGENTS.md` states the rules of `quick` itself. It told agents to read `quick --help` first, and that step was a request of its own in all six small fixes measured. The block is about 500 characters longer; run `setup sync-policy` to get it.
-- `quick` leaves room for the changelog entry of a fix. It allowed two files, which the code and its test fill, so none of six measured small fixes got an entry; when only the limit was lifted, three of three agents wrote one afterwards, were refused by `finish` and took it out again. Now `quick` puts the project's `CHANGELOG` (also `.md`, `.markdown`, `.rst`, `.txt`) into the scope by itself. It does not count as one of the two files, its lines still count towards the limit of 60, and it brings only a check for conflict markers. It is left out when Git does not track it or when it already has more than 20 uncommitted changed lines; name it with `--file` then.
+- The managed block in a project's `AGENTS.md` states the rules of `quick` itself. It told agents to read `quick --help` first, and in four of six measured small fixes that was a step of its own, which sends the whole context again; with the rules in the block it was none in six. The block is about 600 characters longer; run `setup sync-policy` to get it.
+- `quick` leaves room for the changelog entry of a fix. It allowed two files, which the code and its test fill, so none of six measured small fixes got an entry; when only the limit was lifted, three of three agents wrote one afterwards and were refused by `finish`. Now `quick` puts the project's own `CHANGELOG` (`.md`, `.markdown`, `.rst` or `.txt`) into the scope by itself, or says why not, for example because it is not committed yet. It does not count as one of the two files. Its lines count towards the limit of 60, except those that were uncommitted before the fix began. Without `--verify` it brings only a check for conflict markers and no longer the project's declared checks, also when it is named beside PHP files with `--file`.
 
 ### Fixed
 

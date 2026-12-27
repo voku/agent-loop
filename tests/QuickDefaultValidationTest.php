@@ -279,7 +279,7 @@ final class QuickDefaultValidationTest extends TestCase
     {
         file_put_contents($this->root . '/src/FooTest.php', "<?php\n");
         file_put_contents($this->root . '/CHANGELOG.md', "# Changelog\n");
-        $base = $this->commit('{"contract": {"validation": {"checks": ["composer ci"]}}}');
+        $this->commit('{"contract": {"validation": {"checks": ["composer ci"]}}}');
 
         $payload = $this->quick('QUICK-LOG', 'src/Foo.php,src/FooTest.php,CHANGELOG.md');
 
@@ -287,7 +287,7 @@ final class QuickDefaultValidationTest extends TestCase
         self::assertSame([
             "php -l 'src/Foo.php'",
             "php -l 'src/FooTest.php'",
-            "git -c core.whitespace=-trailing-space,-space-before-tab,cr-at-eol diff --check '{$base}' -- 'CHANGELOG.md'",
+            self::markerCheck('CHANGELOG.md'),
         ], $payload['validation']);
         self::assertNotContains('quick.scope_not_indexed', array_column($payload['warnings'] ?? [], 'code'), 'nobody expects a changelog in the map');
     }
@@ -296,46 +296,98 @@ final class QuickDefaultValidationTest extends TestCase
     public function testQuickAddsTheProjectsOwnChangelogToTheScope(): void
     {
         file_put_contents($this->root . '/Changelog.md', "# Changelog\n");
-        $base = $this->commit('{}');
-        $check = "git -c core.whitespace=-trailing-space,-space-before-tab,cr-at-eol diff --check '{$base}' -- 'Changelog.md'";
+        $this->commit('{}');
 
         $payload = $this->quick('QUICK-OWN', 'src/Foo.php');
         self::assertSame(['src/Foo.php', 'Changelog.md'], $payload['scope']);
-        self::assertSame(["php -l 'src/Foo.php'", $check], $payload['validation']);
+        self::assertSame(["php -l 'src/Foo.php'", self::markerCheck('Changelog.md')], $payload['validation']);
 
         file_put_contents($this->root . '/src/Foo.php', "<?php\n// fixed\n");
-        file_put_contents($this->root . '/Changelog.md', "# Changelog\n- Foo is fixed.\n");
-        ob_start();
-        $exit = (new HostFrontDoorCommand($this->root))->run('finish', ['QUICK-OWN']);
-        self::assertSame(0, $exit, (string) ob_get_clean());
-
-        // The entry of an earlier fix that is not committed yet does not take the room away.
-        file_put_contents($this->root . '/Changelog.md', "# Changelog\n" . str_repeat("- x\n", 20));
-        self::assertSame(['src/Foo.php', 'Changelog.md'], $this->quick('QUICK-SECOND', 'src/Foo.php')['scope']);
-
-        // Many uncommitted lines would count towards the limit of a fix that did not write them.
-        file_put_contents($this->root . '/Changelog.md', "# Changelog\n" . str_repeat("- x\n", 21));
-        self::assertSame(['src/Foo.php'], $this->quick('QUICK-DIRTY', 'src/Foo.php')['scope']);
-        self::assertSame(['src/Foo.php', 'Changelog.md'], $this->quick('QUICK-NAMED', 'src/Foo.php,Changelog.md')['scope'], 'by name it is allowed');
+        file_put_contents($this->root . '/Changelog.md', "# Changelog\n\nv1.10.0\n=======\n\n- Foo is fixed.\n");
+        self::assertSame('', $this->finish('QUICK-OWN'), 'a heading of seven characters is no conflict marker');
     }
 
-    public function testQuickAddsNoChangelogThatGitDoesNotTrackOrThatIsNotTheOnlyOne(): void
+    /** They counted as lines of the fix, and finish told the agent to undo what the developer had written. */
+    public function testEarlierUncommittedEntriesDoNotCountTowardsTheLineLimit(): void
     {
-        $this->commit('{}');
         file_put_contents($this->root . '/CHANGELOG.md', "# Changelog\n");
-        self::assertSame(['src/Foo.php'], $this->quick('QUICK-UNTRACKED', 'src/Foo.php')['scope']);
+        $this->commit('{}');
+        $entries = "# Changelog\n" . str_repeat("- earlier\n", 100);
+        file_put_contents($this->root . '/CHANGELOG.md', $entries);
+        self::assertSame(['src/Foo.php', 'CHANGELOG.md'], $this->quick('QUICK-SECOND', 'src/Foo.php')['scope']);
+
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n" . str_repeat("// fixed\n", 59));
+        self::assertSame('', $this->finish('QUICK-SECOND'), 'untouched');
+
+        file_put_contents($this->root . '/CHANGELOG.md', $entries . "- one\n- two\n");
+        $this->quick('QUICK-THIRD', 'src/app.ts');
+        file_put_contents($this->root . '/CHANGELOG.md', $entries . str_repeat("- new\n", 63));
+        self::assertStringContainsString('Fast-path line limit exceeded: 61 modified lines', $this->finish('QUICK-THIRD'), 'its own entries count');
+        file_put_contents($this->root . '/src/app.ts', str_repeat("// line\n", 61));
+        file_put_contents($this->root . '/CHANGELOG.md', "# Changelog\n");
+        self::assertStringContainsString('Fast-path line limit exceeded', $this->finish('QUICK-THIRD'), 'removed entries make no room for code');
+
+        file_put_contents($this->root . '/src/app.ts', "const a = 2;\n");
+        file_put_contents($this->root . '/CHANGELOG.md', $entries . str_repeat("- new\n", 58));
+        self::assertSame('', $this->finish('QUICK-THIRD'));
+    }
+
+    public function testQuickSaysWhyItLeavesAChangelogOut(): void
+    {
+        mkdir($this->root . '/changelog.md', 0o775);
+        file_put_contents($this->root . '/changelog', "#!/bin/sh\n");
+        $this->commit('{}');
+        $payload = $this->quick('QUICK-NONE', 'src/Foo.php');
+        self::assertSame(['src/Foo.php'], $payload['scope'], 'a directory and a script are no changelog');
+        self::assertNotContains('quick.changelog_left_out', array_column($payload['warnings'], 'code'));
+
+        file_put_contents($this->root . '/CHANGELOG.md', "# Changelog\n");
+        $this->assertLeftOut('CHANGELOG.md to the scope: it is not committed yet.', 'QUICK-UNTRACKED');
 
         file_put_contents($this->root . '/CHANGELOG.txt', "x\n");
-        exec('git -C ' . escapeshellarg($this->root) . ' add CHANGELOG.md CHANGELOG.txt && git -C ' . escapeshellarg($this->root) . ' -c user.email=x@y.test -c user.name=X commit -qm logs', $output, $exit);
+        $this->assertLeftOut('CHANGELOG.md and CHANGELOG.txt to the scope: there is more than one.', 'QUICK-TWO');
+
+        unlink($this->root . '/CHANGELOG.txt');
+        unlink($this->root . '/CHANGELOG.md');
+        symlink('README.md', $this->root . '/CHANGELOG.md');
+        file_put_contents($this->root . '/README.md', "x\n");
+        exec('git -C ' . escapeshellarg($this->root) . ' add CHANGELOG.md README.md && git -C ' . escapeshellarg($this->root) . ' -c user.email=x@y.test -c user.name=X commit -qm link', $output, $exit);
         self::assertSame(0, $exit);
-        self::assertSame(['src/Foo.php'], $this->quick('QUICK-TWO', 'src/Foo.php')['scope']);
+        $this->assertLeftOut('CHANGELOG.md to the scope: it is a link to another file.', 'QUICK-LINK');
+    }
+
+    private function assertLeftOut(string $reason, string $taskId): void
+    {
+        $payload = $this->quick($taskId, 'src/Foo.php');
+        self::assertSame(['src/Foo.php'], $payload['scope']);
+        $messages = array_column($payload['warnings'], 'message', 'code');
+        self::assertStringContainsString('quick did not add ' . $reason, $messages['quick.changelog_left_out'] ?? '');
+    }
+
+    /** @return string why finish refused; empty when the task is complete */
+    private function finish(string $taskId): string
+    {
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorCommand($this->root))->run('finish', [$taskId, '--format=json']);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+
+        return $exit === 0 ? '' : 'refused: ' . $output;
+    }
+
+    private static function markerCheck(string $file): string
+    {
+        return 'php -r ' . escapeshellarg('exit(is_file($argv[1]) && preg_match(\'/^(<{7}|>{7})( |\\r?$)/m\', (string) file_get_contents($argv[1])) === 1 ? 1 : 0);') . ' -- ' . escapeshellarg($file);
     }
 
     #[DataProvider('tooManyFiles')]
     public function testOnlyOneChangelogDoesNotCountAsAFile(string $files): void
     {
         mkdir($this->root . '/lib');
-        foreach (['CHANGELOG.md', 'lib/CHANGELOG.md', 'src/Changelog.php', 'README.md'] as $file) {
+        mkdir($this->root . '/bin');
+        foreach (['CHANGELOG.md', 'lib/CHANGELOG.md', 'bin/changelog', 'src/Changelog.php', 'README.md'] as $file) {
             file_put_contents($this->root . '/' . $file, "x\n");
         }
         $this->commit('{}');
@@ -352,6 +404,7 @@ final class QuickDefaultValidationTest extends TestCase
         yield 'three files' => ['src/Foo.php,src/app.ts,src/config.json'];
         yield 'three files and a changelog' => ['src/Foo.php,src/app.ts,src/config.json,CHANGELOG.md'];
         yield 'two files and two changelogs' => ['src/Foo.php,src/app.ts,CHANGELOG.md,lib/CHANGELOG.md'];
+        yield 'a script of that name is code' => ['src/Foo.php,src/app.ts,bin/changelog'];
         yield 'a class of that name is code' => ['src/Foo.php,src/app.ts,src/Changelog.php'];
         yield 'another document' => ['src/Foo.php,src/app.ts,README.md'];
     }
