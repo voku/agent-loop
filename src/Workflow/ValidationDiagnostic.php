@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use voku\AgentLoop\Presentation\TerminalText;
+
 /**
  * Immutable diagnostic record for a failed validation command.
  *
@@ -112,6 +114,40 @@ final readonly class ValidationDiagnostic
         }
 
         return $details . $gap($omitted);
+    }
+
+    /**
+     * Why the command failed, as one bounded line: the first recognised error with its location, else the end of the
+     * output. `complete` says whether `repair` has nothing to add to it.
+     *
+     * @return array{text: string, complete: bool}|null null when the command printed nothing
+     */
+    public function failureDetail(): ?array
+    {
+        $error = $this->errors[0] ?? null;
+        if ($error === null || ($this->exitCode !== 0 && trim($this->rawOutput) === '')) {
+            return null;
+        }
+        if ($error['message'] === self::lastLines($this->rawOutput)) {
+            $text = TerminalText::line($error['message']);
+            $cut = mb_strlen($text) > self::DETAIL_WIDTH;
+
+            return ['text' => $cut ? '…' . mb_substr($text, 1 - self::DETAIL_WIDTH) : $text, 'complete' => !$cut];
+        }
+        $location = isset($error['file']) ? $error['file'] . (isset($error['line']) ? ':' . $error['line'] : '') . ' - ' : '';
+        $message = explode("\n", $error['message'], 2);
+        $text = TerminalText::line($location . $message[0]);
+        $shown = mb_strimwidth($text, 0, self::DETAIL_WIDTH, '…', 'UTF-8');
+
+        return ['text' => $shown, 'complete' => $shown === $text && !isset($message[1]) && count($this->errors) === 1];
+    }
+
+    /** The end of an output in which no error was recognised, joined to one line. */
+    private static function lastLines(string $output): string
+    {
+        $lines = array_filter(array_map('trim', explode("\n", $output)), static fn (string $line): bool => $line !== '');
+
+        return implode(' | ', array_slice($lines, -5));
     }
 
     /**
@@ -279,20 +315,12 @@ final readonly class ValidationDiagnostic
         }
 
         if ($errors === []) {
-            $nonEmpty = array_values(array_filter(
-                array_map('trim', explode("\n", $output)),
-                static fn (string $l): bool => $l !== '',
-            ));
-            $summaryLines = array_slice($nonEmpty, -5);
-            if ($summaryLines !== []) {
-                $errors[] = [
-                    'message' => implode(' | ', $summaryLines),
-                ];
-            } else {
-                $errors[] = [
-                    'message' => 'Validation command exited with non-zero status.',
-                ];
+            // A script that dies: the last lines are its stack trace, the message stands above them.
+            if (preg_match('/^(?:PHP )?((?:Fatal|Parse) error:)\s*(\S.*?) in (\S.*?)(?::| on line )(\d+)\s*$/m', $output, $matches) === 1) {
+                $errors[] = ['file' => $matches[3], 'line' => (int) $matches[4], 'message' => $matches[1] . ' ' . $matches[2]];
             }
+            $lastLines = self::lastLines($output);
+            $errors[] = ['message' => $lastLines !== '' ? $lastLines : 'Validation command exited with non-zero status.'];
         }
 
         return $errors;

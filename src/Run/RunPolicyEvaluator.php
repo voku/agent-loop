@@ -280,10 +280,14 @@ final readonly class RunPolicyEvaluator
             && ($references['verification']['validation_failed'] ?? false) === true
         ) {
             $reason = $references['verification']['reason'] ?? null;
+            $detail = $references['verification']['failure_detail'] ?? null;
+            $repair = $references['verification']['repair_action'] ?? null;
 
             return [
                 'action' => 'change the implementation so the declared validation passes'
                     . (is_string($reason) && $reason !== '' ? ': ' . $reason : '')
+                    . (is_array($detail) ? '; details: ' . $detail['text'] : '')
+                    . (is_array($detail) && !$detail['complete'] && is_string($repair) ? ' (' . $repair . ' shows more)' : '')
                     . '; if the cause was the environment rather than the code (for example a missing tool or a refused root run), fix the environment and repeat finish with --revalidate',
                 'kind' => RunPolicyEvaluation::KIND_HOST_WORK,
                 'invocation' => null,

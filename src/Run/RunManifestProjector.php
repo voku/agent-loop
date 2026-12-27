@@ -40,6 +40,7 @@ use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\WorkflowActorAttribution;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\ValidationDiagnostic;
 use voku\AgentLoop\Workflow\ValidationDiagnosticStore;
 use voku\AgentLoop\Workflow\EditResidueWork;
 use voku\AgentLoop\Workflow\WorkflowCloseReadiness;
@@ -1366,7 +1367,11 @@ final class RunManifestProjector
             $failure = $readiness->firstFailure();
             $repairAction = null;
             $diagnosticStore = new ValidationDiagnosticStore($this->rootPath);
-            if ($diagnosticStore->find($taskId) !== null && $diagnosticStore->canAttemptRepair($taskId)) {
+            $diagnostic = $diagnosticStore->find($taskId);
+            if ($diagnostic !== null && !$this->explainsFailedValidation($diagnostic, $contract, $readiness)) {
+                $diagnostic = null;
+            }
+            if ($diagnostic !== null && $diagnosticStore->canAttemptRepair($taskId)) {
                 $repairAction = 'agent-loop repair ' . $taskId;
             }
             $recallOutcomeDraft = ($failure['gate'] ?? null) === 'recall_outcomes'
@@ -1405,6 +1410,7 @@ final class RunManifestProjector
                     ? (new RunCommandInvocation('agent-loop', ['repair', $taskId]))->toArray()
                     : null,
                 'validation_failed' => $readiness->hasFailedValidationEvidence(),
+                'failure_detail' => $diagnostic?->failureDetail(),
                 'implementation_snapshot' => $readiness->boundary?->implementation->digest,
             ];
             if (($failure['gate'] ?? null) === 'edit_verification') {
@@ -1456,6 +1462,22 @@ final class RunManifestProjector
             'observation_mode' => 'checked',
             'path' => PathResolver::relativeTo($this->rootPath, $store->path($taskId)),
         ];
+    }
+
+    /**
+     * The diagnostic is stored per task and names no Run. finish writes it right after the evidence of the same
+     * failure, so one that is older than the evidence comes from an earlier Run or failure.
+     */
+    private function explainsFailedValidation(ValidationDiagnostic $diagnostic, TaskContract $contract, WorkflowCloseReadiness $readiness): bool
+    {
+        foreach ($readiness->validationObligations as $obligation) {
+            if ($obligation['status'] === 'failed' && $obligation['command'] === $diagnostic->command) {
+                return $diagnostic->contractRevision === $contract->revision
+                    && strtotime($diagnostic->recordedAt) >= strtotime((string) $obligation['executed_at']);
+            }
+        }
+
+        return false;
     }
 
     /** @return array<string, mixed> */
