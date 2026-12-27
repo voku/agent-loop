@@ -29,6 +29,9 @@ final readonly class TaskContract
      */
     public const string APPROVAL_POLICY_DELEGATED = 'delegated';
 
+    /** Who stands as approver of a Contract that `quick` approved by itself. */
+    public const string FAST_PATH_APPROVER = 'fast-path-preapproval';
+
     /** Tags `quick` writes; `fast_path` turns on the micro-task ceilings at finish. */
     public const array FAST_PATH_TAGS = ['fast_path', 'micro_task', 'surgical'];
 

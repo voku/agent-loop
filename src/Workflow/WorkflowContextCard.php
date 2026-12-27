@@ -51,6 +51,7 @@ final readonly class WorkflowContextCard
         }
 
         return sprintf($this->catalog->text('approved by %s'), $approval['by'])
+            . ($approval['by'] === TaskContract::FAST_PATH_APPROVER ? $this->catalog->text(' (quick, no human approval)') : '')
             . (($approval['policy'] ?? null) === TaskContract::APPROVAL_POLICY_DELEGATED ? $this->catalog->text(' (delegated approval, not a human approval)') : '')
             . (is_int($approval['approval_carried_from_revision'] ?? null)
                 ? ', ' . sprintf($this->catalog->text(match ($approval['approval_carry_kind'] ?? null) {

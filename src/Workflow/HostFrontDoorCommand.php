@@ -1221,7 +1221,7 @@ final readonly class HostFrontDoorCommand
                             $explicitSha256 = $options['reviewedReportSha256'];
                             if ($ackStore->find($run->taskId) === null) {
                                 if ($explicitSha256 === null) {
-                                    $decisions->acknowledgeReview($taskId->value, $reviewSha256, 'fast-path-auto-review');
+                                    $decisions->acknowledgeReview($taskId->value, $reviewSha256, ReviewAcknowledgement::FAST_PATH_ACTOR);
                                 } elseif ($options['by'] !== null && hash_equals($reviewSha256, $explicitSha256)) {
                                     // An explicit acknowledgement in this call takes the automatic one's
                                     // place, keeping its own actor and recorder; anything else is refused
@@ -1395,6 +1395,14 @@ final readonly class HostFrontDoorCommand
         if ($isolatedResult !== null) {
             $payload['isolated_workspace'] = ['path' => $isolatedResult, 'host_work' => $this->isolatedResultHostWork($isolatedResult)];
         }
+        $notReviewed = $complete && (new ReviewAcknowledgementStore($this->rootPath))->find($taskId->value)?->acknowledgedBy === ReviewAcknowledgement::FAST_PATH_ACTOR
+            // A governed Contract with the fast_path tag closes the same way, after its reviews.
+            && (new RunPipelineLines((new RunPipelineReport($this->rootPath))->project($taskId->value)))->withoutReviews()
+            ? 'No person and no other agent reviewed this change; only its validation ran. Say so when you report it.'
+            : null;
+        if ($notReviewed !== null) {
+            $payload['not_reviewed'] = $notReviewed;
+        }
         // Advisory only (#1492): read after every routing field above is final and never fed back into them.
         $developerHints = $complete ? $this->developerHints($taskId->value) : [];
         if ($developerHints !== []) {
@@ -1455,6 +1463,9 @@ final readonly class HostFrontDoorCommand
             echo $catalog->text('State: ') . $policy->state . "\n";
             if (!$short) {
                 echo $catalog->text('Complete: ') . ($complete ? 'yes' : 'no') . "\n";
+            }
+            if ($notReviewed !== null) {
+                echo $catalog->text($notReviewed) . "\n";
             }
             if ($notRecorded !== []) {
                 echo self::terminalLines([self::notRecordedText($notRecorded, $policy, $catalog)]);
@@ -2680,7 +2691,7 @@ final readonly class HostFrontDoorCommand
             throw new InvalidArgumentException('Context budgets require at least --max-lines=12 and --max-bytes=512.');
         }
         $details = JsonAnswer::detailed($args);
-        $actor = OptionTokens::value($tokens, 'actor') ?? OptionTokens::value($tokens, 'by') ?? 'fast-path-preapproval';
+        $actor = OptionTokens::value($tokens, 'actor') ?? OptionTokens::value($tokens, 'by') ?? TaskContract::FAST_PATH_APPROVER;
         $recordedBy = WorkflowActorAttribution::recorder(OptionTokens::value($tokens, 'recorded-by'));
 
         $validations = OptionTokens::values($tokens, 'verify');

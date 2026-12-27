@@ -28,6 +28,12 @@ final readonly class RunPipelineLines
     {
     }
 
+    /** Whether the Run was planned without any review stage, as `quick` plans it; false when that cannot be read. */
+    public function withoutReviews(): bool
+    {
+        return $this->pipeline['status'] !== 'unreadable' && !in_array('review', array_column($this->pipeline['stages'], 'kind'), true);
+    }
+
     /**
      * The latest result of every review stage, or that the history cannot be read.
      *
