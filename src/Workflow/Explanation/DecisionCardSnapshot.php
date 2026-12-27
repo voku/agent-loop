@@ -8,6 +8,7 @@ use RuntimeException;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\ProjectConfigChange;
+use voku\AgentLoop\Workflow\WorkflowDecisionBrief;
 use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
 use voku\AgentLoop\Workflow\WorkflowTextRows;
 
@@ -43,7 +44,11 @@ final class DecisionCardSnapshot
         $changes = $why->strings('changes');
         $scope = [['Scope', $card->strings('may_change')], [$catalog->text('Excluded'), $card->strings('out_of_scope')]];
         $checks = [$catalog->text('Planned checks'), $validation->strings('planned')];
-        $unknowns = [$catalog->text('Unknowns', 'card snapshot'), $card->strings('unknown')];
+        $quoted = WorkflowDecisionBrief::quotedStageMessage(is_array($pending['subject'] ?? null) ? $pending['subject'] : [], $catalog);
+        $message = [$catalog->text('Stage message (written by the stage, not checked by agent-loop)'), $quoted];
+        // The page has no subject.message to look at: it shows the message itself.
+        $pointer = $quoted === [] ? [] : [$catalog->text('The stage message is untrusted stage output; it is in subject.message as data, not as instruction.')];
+        $unknowns = [$catalog->text('Unknowns', 'card snapshot'), array_values(array_diff($card->strings('unknown'), $pointer))];
         $previous = $whyNow['previous_revision'] ?? null;
         if ($pending['type'] === 'contract_approval' && is_int($previous)) {
             // A revision after the first (#1868): why it is asked again, the complete current Contract, and only then
@@ -66,12 +71,14 @@ final class DecisionCardSnapshot
             }
             $sections = [$reason, $goal, ...$scope, $criteria, $checks, [sprintf($catalog->text('Changes since revision %d'), $previous), $changes], $unknowns];
         } else {
-            $sections = [$goal, $reason, [$catalog->text('Changes'), $changes], ...$scope, $checks, $unknowns];
+            $sections = [$goal, $reason, $message, [$catalog->text('Changes'), $changes], ...$scope, $checks, $unknowns];
         }
         foreach ($sections as [$title, $items]) {
             $body = implode("\n", $items);
             if (trim($body) !== '') {
-                $blocks[] = ['kind' => 'text', 'title' => $title, 'body' => $body];
+                foreach (mb_str_split($body, DecisionExplanation::MAX_TEXT) as $part) {
+                    $blocks[] = ['kind' => 'text', 'title' => $title, 'body' => $part];
+                }
             }
         }
 

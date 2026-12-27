@@ -16,11 +16,11 @@ use voku\AgentLoop\Presentation\MessageCatalog;
 final readonly class RunPipelineLines
 {
     /** A finding is what a repair works on, so it is cut only when it is unusually long. */
-    private const int FINDING_ROWS = 10;
+    public const int FINDING_ROWS = 10;
     private const int SUMMARY_ROWS = 6;
 
     /** The findings per result and the files that the card names; the report holds all. */
-    private const int FINDINGS = 8;
+    public const int FINDINGS = 8;
     private const int FILES = 6;
 
     /** @param PipelineReport $pipeline */
@@ -148,12 +148,19 @@ final readonly class RunPipelineLines
             $rows->add('    ' . $result['summary'], self::SUMMARY_ROWS);
         }
         foreach (array_slice($findings, 0, self::FINDINGS) as $finding) {
-            $evidence = $finding['evidence'] === [] ? '' : ' (' . implode(', ', $finding['evidence']) . ')';
-            $rows->add('    [' . $finding['id'] . '] ' . $finding['severity'] . ' ' . $finding['message'] . $evidence, self::FINDING_ROWS);
+            $rows->add('    ' . self::finding($finding), self::FINDING_ROWS);
         }
         if (count($findings) > self::FINDINGS) {
             $rows->add('    ' . sprintf($rows->text('… (+%d more findings; the full report lists them)'), count($findings) - self::FINDINGS));
         }
+    }
+
+    /** @param array{id: string, severity: string, message: string, evidence: list<string>, ...} $finding */
+    public static function finding(array $finding): string
+    {
+        $evidence = $finding['evidence'] === [] ? '' : ' (' . implode(', ', $finding['evidence']) . ')';
+
+        return '[' . $finding['id'] . '] ' . $finding['severity'] . ' ' . $finding['message'] . $evidence;
     }
 
     /**

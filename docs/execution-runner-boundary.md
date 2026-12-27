@@ -706,7 +706,13 @@ the round's latest `CHANGES_REQUIRED`. When more than one review of the round
 asked for changes, the Attention message names each of them as
 `<stage-id>: <summary>` in plan order, one line each after its opening
 sentence, and the decision brief starts every finding on a row of its own and
-cuts each one separately, so a long finding hides no other.
+cuts each one separately, so a long finding hides no other. The message holds
+only the summaries. The typed `FAIL` findings of every review that asked for
+changes in that round are in `human_decision.subject.blocking_findings`
+(`stage_id`, `id`, `severity`, `message`, `evidence`), untrusted like the
+message. The brief and the decision page quote them below it, at most 8 per
+review and cut like in `workflow report <task-id> --format card`, which the
+choice `Inspect first` names here.
 The budget defaults to `MAX_REVIEW_ROUNDS` (3). A project may set
 `review.attention_every_changes_required` in `.agent-loop/init.json` to an
 integer from 1 to 10; it is read from the config as committed at the Contract
