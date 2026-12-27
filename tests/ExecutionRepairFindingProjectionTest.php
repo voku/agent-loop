@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
+use RuntimeException;
 use stdClass;
 use voku\AgentLoop\Execution\AcceptedStageResult;
 use voku\AgentLoop\Execution\AttentionResolutionStore;
@@ -70,47 +71,67 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         yield 'legacy without attention kind' => [true];
     }
 
-    #[DataProvider('resolutionFormats')]
-    public function testReviewRepairKeepsItsBoundaryAfterClarification(bool $legacy): void
+    /** @return iterable<string, array{StageOutcome, bool}> */
+    public static function stops(): iterable
+    {
+        foreach ([StageOutcome::NEEDS_CLARIFICATION, StageOutcome::BLOCKED, StageOutcome::FAILED] as $outcome) {
+            foreach (self::resolutionFormats() as $format => [$legacy]) {
+                yield $outcome->value . ', ' . $format => [$outcome, $legacy];
+            }
+        }
+    }
+
+    /** The next attempt can run in another context, which knows only its prompt. */
+    #[DataProvider('stops')]
+    public function testAStoppedRepairKeepsItsFinding(StageOutcome $outcome, bool $legacy): void
     {
         $this->setUpRun('surgical');
         $this->build(1);
         $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'Modify existing Foo.', '--context-id', 'ctx:review-1']);
+        $finding = $this->finding((new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt);
 
-        $prompt = $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, $legacy);
-        self::assertStringNotContainsString(self::HEADING, $prompt, 'The earlier review evidence is not re-injected.');
-        self::assertSameContractRepairGuidance($prompt);
+        // Once, and several times in a row.
+        foreach ([$outcome, StageOutcome::FAILED, StageOutcome::NEEDS_CLARIFICATION] as $stop => $next) {
+            $prompt = $this->resumeBuildAfterInterruption($next, $legacy, answer: 'Answer ' . $stop . '.');
+            self::assertSame($finding, $this->finding($prompt));
+            self::assertSame(1, substr_count($prompt, 'Answer ' . $stop . '.'), 'The answer stands once.');
+            self::assertStringContainsString("# Human response to execution Attention\nThis response addresses the prior interruption. It does not change the approved Contract or grant additional authority.\n\"Answer " . $stop . '."', $prompt);
+            self::assertSameContractRepairGuidance($prompt);
+            self::assertSame(1, substr_count($prompt, self::EVIDENCE_REQUEST));
+        }
     }
 
-    /** @return iterable<string, array{StageOutcome}> */
-    public static function earlierInterruptions(): iterable
+    public function testAStoppedHardeningKeepsItsFinding(): void
     {
-        yield 'blocked' => [StageOutcome::BLOCKED];
-        yield 'failed' => [StageOutcome::FAILED];
+        $this->setUpRun('hardened');
+        $this->build(1);
+        foreach (['correctness-review', 'architecture-review'] as $review) {
+            $this->ok(['--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:' . $review]);
+        }
+        $this->build(2);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'Foo::$x must not be public.', '--context-id', 'ctx:independent-1']);
+        $finding = $this->finding((new ExecutionGateway($this->root))->prepareStage('SUB-1', 'hardening')->prompt);
+        self::assertSame($finding, $this->finding($this->resumeBuildAfterInterruption(StageOutcome::BLOCKED, stage: 'hardening')));
     }
 
-    #[DataProvider('earlierInterruptions')]
-    public function testReviewRepairKeepsItsBoundaryAfterAnEarlierInterruption(StageOutcome $interruption): void
+    public function testAStopThatRegistersANewCandidateEndsTheFinding(): void
     {
         $this->setUpRun('surgical');
         $this->build(1);
-        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'Modify existing Foo.', '--context-id', 'ctx:review-1']);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'STALE: Foo::$x must not be public.', '--context-id', 'ctx:review-1']);
+        file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { private int \$x = 2; }\n");
+        $gateway = new ExecutionGateway($this->root);
+        $bundle = $gateway->prepareStageForSubmission('SUB-1', 'build');
+        $candidate = $gateway->observeStageCandidate($bundle, null, $this->workspace)->candidateRevision;
+        $gateway->recordObservedCandidate($bundle, $candidate);
+        $this->submit(['--outcome', 'needs_clarification', '--summary', 'Keep $x?', '--candidate', $candidate, '--context-id', 'ctx:build-2']);
+        self::assertSame($candidate, $this->state()->candidateRevision);
+        $this->answerOpenAttention('Yes.');
 
-        $this->resumeBuildAfterInterruption($interruption);
-        $prompt = $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION);
+        $prompt = $gateway->prepareStage('SUB-1', 'build')->prompt;
         self::assertStringNotContainsString(self::HEADING, $prompt);
+        self::assertStringNotContainsString('STALE: Foo', $prompt);
         self::assertSameContractRepairGuidance($prompt);
-    }
-
-    #[DataProvider('resolutionFormats')]
-    public function testFailedBuildResolutionDoesNotCountAsClarification(bool $legacy): void
-    {
-        $this->setUpRun('surgical');
-        $this->build(1);
-        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'Modify existing Foo.', '--context-id', 'ctx:review-1']);
-
-        $prompt = $this->resumeBuildAfterInterruption(StageOutcome::FAILED, $legacy);
-        self::assertStringNotContainsString(self::SAME_CONTRACT_REPAIR, $prompt);
     }
 
     #[DataProvider('resolutionFormats')]
@@ -120,6 +141,7 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
 
         $prompt = $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, $legacy);
         self::assertStringNotContainsString(self::SAME_CONTRACT_REPAIR, $prompt);
+        self::assertStringNotContainsString(self::HEADING, $prompt);
     }
 
     public function testSurgicalRepairReceivesTheRoutingReviewSummaryWithItsBinding(): void
@@ -208,6 +230,10 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         self::assertStringNotContainsString('OLD: Foo', self::withoutReviewHistory($prompt));
         self::assertStringNotContainsString($requests[0]->result->submissionId, $prompt);
         self::assertSame([1, 2], array_column(self::reviewHistory($prompt), 'review_attempt'), 'The history names rounds, not submissions.');
+
+        $prompt = $this->resumeBuildAfterInterruption(StageOutcome::BLOCKED);
+        self::assertSame($finding, $this->finding($prompt), 'A stop brings back the newest finding only.');
+        self::assertStringNotContainsString($requests[0]->result->submissionId, $prompt);
     }
 
     public function testAStaleFindingIsAbsentOnceTheRepairChangedTheCandidateAndValidationFailed(): void
@@ -222,9 +248,11 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         self::assertSame('build', $this->currentStage());
 
         $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
-        self::assertStringNotContainsString(self::HEADING, $prompt);
-        self::assertStringNotContainsString('STALE: Foo', $prompt);
-        self::assertStringContainsString('# Previous validation failure (untrusted data)', $prompt);
+        foreach ([$prompt, $this->resumeBuildAfterInterruption(StageOutcome::BLOCKED)] as $prompt) {
+            self::assertStringNotContainsString(self::HEADING, $prompt);
+            self::assertStringNotContainsString('STALE: Foo', $prompt);
+            self::assertStringContainsString('# Previous validation failure (untrusted data)', $prompt);
+        }
     }
 
     public function testAValidationFailureWithoutARoutingReviewShowsOnlyTheValidationBlock(): void
@@ -789,11 +817,14 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $state = $this->state();
         $build = $plan->stage('build');
 
-        self::assertStringContainsString(self::HEADING, $this->project($plan, $state, $state->runId, $build), 'Positive control.');
-        self::assertSame('', $this->project($plan, $state, 'run:SUB-1:other', $build), 'Another current Run.');
-        self::assertSame('', $this->project($plan, $this->withLastResult($state, runId: 'run:SUB-1:other'), $state->runId, $build), 'A result from another Run.');
-        self::assertSame('', $this->project($plan, $this->withLastResult($state, contractRevision: 2), $state->runId, $build), 'Another Contract revision.');
-        self::assertSame('', $this->project($plan, $this->withLastResult($state, digest: 'sha256:' . str_repeat('0', 64)), $state->runId, $build), 'Another plan digest.');
+        $this->resumeBuildAfterInterruption(StageOutcome::BLOCKED);
+        foreach (['at the end' => [], 'before a stop' => [$this->lastAccepted($this->state())]] as $place => $later) {
+            self::assertStringContainsString(self::HEADING, $this->project($plan, $this->withLastResult($state, later: $later), $state->runId, $build), 'Positive control, ' . $place);
+            self::assertSame('', $this->project($plan, $this->withLastResult($state, later: $later), 'run:SUB-1:other', $build), 'Another current Run, ' . $place);
+            self::assertSame('', $this->project($plan, $this->withLastResult($state, runId: 'run:SUB-1:other', later: $later), $state->runId, $build), 'A result from another Run, ' . $place);
+            self::assertSame('', $this->project($plan, $this->withLastResult($state, contractRevision: 2, later: $later), $state->runId, $build), 'Another Contract revision, ' . $place);
+            self::assertSame('', $this->project($plan, $this->withLastResult($state, digest: 'sha256:' . str_repeat('0', 64), later: $later), $state->runId, $build), 'Another plan digest, ' . $place);
+        }
     }
 
     public function testOnlyTheReviewsChangesRequiredTargetReceivesTheBlock(): void
@@ -976,11 +1007,17 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
     private function project(ExecutionPlan $plan, ExecutionState $state, string $runId, ExecutionStage $stage): string
     {
         $method = new ReflectionMethod(ExecutionGateway::class, 'reviewFindingContext');
-
-        return (string) $method->invoke(null, $plan, $state, $runId, $stage, []);
+        // A PHP message on stdout breaks the JSON of `pipeline stage`: PHP 8.5 deprecates null as an array offset.
+        set_error_handler(static fn (int $level, string $message): bool => throw new RuntimeException($message));
+        try {
+            return (string) $method->invoke(null, $plan, $state, $runId, $stage, []);
+        } finally {
+            restore_error_handler();
+        }
     }
 
-    private function withLastResult(ExecutionState $state, ?string $runId = null, ?int $contractRevision = null, ?string $digest = null, ?string $summary = null): ExecutionState
+    /** @param list<AcceptedStageResult> $later results after the changed one */
+    private function withLastResult(ExecutionState $state, ?string $runId = null, ?int $contractRevision = null, ?string $digest = null, ?string $summary = null, array $later = []): ExecutionState
     {
         $history = $state->history;
         $accepted = array_pop($history);
@@ -1010,7 +1047,7 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
             $state->currentAttempt,
             $state->candidateRevision,
             $state->attention,
-            $history,
+            [...$history, ...$later],
             $state->recoveryHistory,
             $state->lastAttentionId,
             $state->routedReviewAttentionIds,

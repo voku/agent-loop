@@ -87,7 +87,8 @@ neither the line nor the key.
 
 The repair briefing retains the latest failed validation for the same candidate
 if the build stage asks for human clarification and then resumes. A newer
-candidate replaces that diagnostic. Long command strings are identified by
+candidate replaces that diagnostic. A review's findings stay too, see
+[What the stages of a Run hand on](#what-the-stages-of-a-run-hand-on). Long command strings are identified by
 Contract command order, byte length, digest, and a bounded preview; the failure
 output and exit code remain available in the repair briefing.
 
@@ -574,6 +575,17 @@ rest grows with the Run:
 | a review | the candidate, the passed pre-review checks, its own earlier result and answered stops, and a repair's summary only when that repair disputes its finding | its verdict, findings and remarks |
 | `build` as a repair | the findings and remarks of the reviews or the failed command, the summaries of the investigation and of every build | its summary |
 | `hardening` (only `hardened`) | the summaries of the investigation and of every build, and on a repair the findings or the failed command | its summary, which later builds get too |
+
+A repair that ends with `needs_clarification`, `blocked` or `failed` is not over:
+its next attempt gets the findings and remarks it was started for again, also
+after several such stops in a row, next to the human answer. It gets none of them
+once the repair registered another candidate, once `pipeline recover` reopened
+`build` for a changed workspace, or when a newer result, such as a failed
+validation, is what the attempt has to answer. After an exhausted review budget
+the finding that the human answer is bound to has a block of its own,
+`<ruled-review-finding-json>`; the other findings of its round and the remarks
+stand beside it. That block and the remarks also stay when the repair disputes
+the finding and the validation of the unchanged candidate then fails.
 
 A `build` or `hardening` stage gets the summaries as untrusted data, oldest
 first, each in its own `<stage-notes-json>` block with stage, attempt and whether
