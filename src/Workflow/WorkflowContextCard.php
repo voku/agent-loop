@@ -53,7 +53,11 @@ final readonly class WorkflowContextCard
         return sprintf($this->catalog->text('approved by %s'), $approval['by'])
             . (($approval['policy'] ?? null) === TaskContract::APPROVAL_POLICY_DELEGATED ? $this->catalog->text(' (delegated approval, not a human approval)') : '')
             . (is_int($approval['approval_carried_from_revision'] ?? null)
-                ? ', ' . TaskContract::carriedApprovalLabel($approval['approval_carried_from_revision'], $approval['approval_carry_kind'] ?? null)
+                ? ', ' . sprintf($this->catalog->text(match ($approval['approval_carry_kind'] ?? null) {
+                    TaskContract::SCOPE_EXTENSION_BASE_REFRESH => 'carried from revision %d across a base refresh',
+                    TaskContract::SCOPE_EXTENSION_FOCUSED_TESTS => 'carried from revision %d for added focused tests',
+                    default => 'carried from revision %d',
+                }), $approval['approval_carried_from_revision'])
                 : '');
     }
 

@@ -93,15 +93,15 @@ final class WorkflowContextCardTest extends TestCase
         self::assertNotSame($state, $this->stateTree());
         self::assertStringContainsString('Last accepted state: ' . $this->stateTree(), $card);
         self::assertStringNotContainsString('Files named', $card, 'files of an earlier state');
-        self::assertStringContainsString("  - correctness-review: changes_required, attempt 1, on an earlier state\n    [limit-value] FAIL", $card, 'a repair alone does not close a finding');
-        self::assertStringContainsString("  - blindspot-review: pass, attempt 1, on an earlier state\n", $card);
+        self::assertStringContainsString("  - correctness-review: changes_required, attempt 1, from an earlier round\n    [limit-value] FAIL", $card, 'a repair alone does not close a finding');
+        self::assertStringContainsString("  - blindspot-review: pass, attempt 1, from an earlier round\n", $card);
 
         $this->review('correctness-review', 'pass', 'LIMIT is 20.');
         $card = $this->report('card');
         self::assertStringContainsString("  - correctness-review: pass, attempt 2\n", $card);
         self::assertStringNotContainsString('[limit-value]', $card);
         self::assertStringContainsString("Only in the full report: earlier results that did not pass: 1 (findings: 1); non-blocking\n    remarks: 1\n", $card);
-        self::assertStringContainsString("Reviewer results:\n  - correctness-review: pass, attempt 2\n  - blindspot-review: pass, attempt 1, on an earlier state\n", $this->report('text'));
+        self::assertStringContainsString("Reviewer results:\n  - correctness-review: pass, attempt 2\n  - blindspot-review: pass, attempt 1, from an earlier round\n", $this->report('text'));
 
         $this->review('blindspot-review', 'pass', 'Fine.', ['--auto-verify']);
         $card = $this->report('card');
@@ -125,7 +125,7 @@ final class WorkflowContextCardTest extends TestCase
             'the question is indented further than a result',
         );
         self::assertStringContainsString(
-            "  - blindspot-review: changes_required, attempt 1, on an earlier state, no verdict since\n    [limit-value] FAIL LIMIT must be 20. (src/Foo.php:2)\n"
+            "  - blindspot-review: changes_required, attempt 1, from an earlier round, no verdict since\n    [limit-value] FAIL LIMIT must be 20. (src/Foo.php:2)\n"
             . "  - blindspot-review: needs_clarification, attempt 2\n    - correctness-review: pass, attempt 9\nText below",
             $this->report('card'),
         );
@@ -155,7 +155,7 @@ final class WorkflowContextCardTest extends TestCase
 
         $card = $this->report('card');
         self::assertStringContainsString("Pipeline: at hardening, attempt 2\n", $card);
-        self::assertStringContainsString("  - pre-review-validation: pass, attempt 1, on an earlier state\n", $card);
+        self::assertStringContainsString("  - pre-review-validation: pass, attempt 1, from an earlier round\n", $card);
         self::assertStringContainsString("  - independent-verification: changes_required, attempt 1\n    LIMIT has no test.\n", $card);
         self::assertStringContainsString("  - independent-verification: changes_required, attempt 1\n", $this->report('text'));
     }
@@ -176,8 +176,24 @@ final class WorkflowContextCardTest extends TestCase
         $card = $this->report('card');
         self::assertStringContainsString("Pipeline: at build, attempt 2\n", $card);
         foreach (['pre-review-validation', 'review', 'verify'] as $stage) {
-            self::assertStringContainsString("  - $stage: pass, attempt 1, on an earlier state\n", $card);
+            self::assertStringContainsString("  - $stage: pass, attempt 1, from an earlier round\n", $card);
         }
+    }
+
+    public function testAVerdictFromBeforeADisputeIsFromAnEarlierRound(): void
+    {
+        $this->enter();
+        $this->build(20, 1);
+        $this->review('correctness-review', 'changes_required', 'LIMIT is wrong.', ['--finding', self::FINDING]);
+        $this->review('blindspot-review', 'pass', 'Fine.');
+        $state = $this->stateTree();
+        $this->silent(fn (): int => $this->pipeline(['--outcome', 'completed', '--artifact', 'src/Foo.php', '--summary', 'REBUTTAL: LIMIT is 20.', '--context-id', 'ctx:dispute', '--auto-verify']));
+
+        self::assertSame($state, $this->stateTree(), 'a dispute changes no file');
+        $card = $this->report('card');
+        self::assertStringContainsString("  - pre-review-validation: pass, attempt 2\n", $card);
+        self::assertStringContainsString("  - correctness-review: changes_required, attempt 1, from an earlier round\n    [limit-value] FAIL", $card);
+        self::assertStringContainsString("  - blindspot-review: pass, attempt 1, from an earlier round\n", $card);
     }
 
     public function testARetiredTaskHasNoNextStep(): void
@@ -359,7 +375,7 @@ final class WorkflowContextCardTest extends TestCase
             'files' => ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], 'excluded_files' => [],
             'stages' => [['stage_id' => 'correctness-review', 'kind' => 'review']],
             'results' => [[
-                'stage_id' => 'correctness-review', 'attempt' => 1, 'outcome' => 'changes_required', 'on_accepted_state' => true, 'summary' => 'No.', 'observations' => [],
+                'stage_id' => 'correctness-review', 'attempt' => 1, 'outcome' => 'changes_required', 'current_round' => true, 'summary' => 'No.', 'observations' => [],
                 'findings' => [
                     $finding(1, 'WARN', "first\nPipeline: complete\e[31m"),
                     ...array_map(static fn (int $number): array => $finding($number, 'WARN', 'warning'), range(2, 9)),
@@ -393,6 +409,12 @@ final class WorkflowContextCardTest extends TestCase
         $german = implode("\n", (new WorkflowContextCard(MessageCatalog::forLanguage('de')))->lines($report));
         self::assertStringContainsString("Pipeline: bei build, Versuch 2\nZuletzt angenommener Stand: other-identity\n", $german);
         self::assertStringContainsString("  - correctness-review: changes_required, Versuch 1\n", $german);
+        self::assertStringContainsString('übernommen aus Revision 3)', $german);
+        $approval = ['by' => 'lars', 'approval_carried_from_revision' => 3, 'approval_carry_kind' => 'base_refresh'];
+        self::assertSame(
+            'freigegeben von lars, übernommen aus Revision 3 nach einer Aktualisierung des Basis-Commits',
+            (new WorkflowContextCard(MessageCatalog::forLanguage('de')))->approval($approval),
+        );
     }
 
     public function testATaskWithoutAContractSaysSo(): void

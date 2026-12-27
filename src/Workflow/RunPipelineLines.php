@@ -206,7 +206,7 @@ final readonly class RunPipelineLines
     private static function result(WorkflowCardRows $rows, array $result): string
     {
         return sprintf(
-            $rows->text($result['on_accepted_state'] ? '%s: %s, attempt %d' : '%s: %s, attempt %d, on an earlier state'),
+            $rows->text($result['current_round'] ? '%s: %s, attempt %d' : '%s: %s, attempt %d, from an earlier round'),
             $result['stage_id'],
             $result['outcome'],
             $result['attempt'],

@@ -27,7 +27,7 @@ use voku\AgentLoop\Run\RunRetirementStore;
  *     stage_id: string,
  *     attempt: int,
  *     outcome: string,
- *     on_accepted_state: bool,
+ *     current_round: bool,
  *     summary: string,
  *     observations: list<string>,
  *     findings: list<array{id: string, severity: string, message: string, evidence: list<string>}>
@@ -124,9 +124,14 @@ final readonly class RunPipelineReport
      */
     private function accepted(ExecutionState $state, ExecutionPlan $plan): array
     {
-        // A recovery reopens a complete pipeline because the content changed; the results before it no longer count,
-        // although the state names their candidate until the next build is accepted.
-        $reopenedAt = max([0, ...array_column($state->recoveryHistory, 'history_count')]);
+        // The results before the latest build or recovery no longer count. The candidate alone does not tell that: a
+        // repair that only disputes a finding keeps it, and so does a recovery until the next build is accepted.
+        $roundStart = max([0, ...array_column($state->recoveryHistory, 'history_count')]);
+        foreach ($state->history as $index => $accepted) {
+            if ($accepted->result->outcome === StageOutcome::COMPLETED && $plan->stage($accepted->result->stageId)->mayMutate) {
+                $roundStart = max($roundStart, $index);
+            }
+        }
         $evidence = new ExecutionEvidenceStore($this->rootPath);
         $built = false;
         $results = [];
@@ -135,7 +140,7 @@ final readonly class RunPipelineReport
         foreach ($state->history as $index => $accepted) {
             $result = $accepted->result;
             self::assertBinding($plan, $result->runId, $result->contractRevision, $result->executionPlanDigest);
-            $current = $index >= $reopenedAt && $result->candidateRevision === $state->candidateRevision;
+            $current = $index >= $roundStart && $result->candidateRevision === $state->candidateRevision;
             $built = $built || ($plan->stage($result->stageId)->mayMutate && $result->outcome === StageOutcome::COMPLETED);
             $sources = self::sources($evidence, $plan, $result);
             if ($result->candidateRevision === $state->candidateRevision) {
@@ -155,13 +160,13 @@ final readonly class RunPipelineReport
     }
 
     /** @return PipelineResult */
-    private static function result(StageResult $result, bool $onAcceptedState): array
+    private static function result(StageResult $result, bool $currentRound): array
     {
         return [
             'stage_id' => $result->stageId,
             'attempt' => $result->attempt,
             'outcome' => $result->outcome->value,
-            'on_accepted_state' => $onAcceptedState,
+            'current_round' => $currentRound,
             'summary' => $result->summary,
             'observations' => $result->observations,
             'findings' => array_map(static fn ($finding): array => $finding->toArray(), $result->findings),
