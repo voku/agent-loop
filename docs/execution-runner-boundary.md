@@ -397,7 +397,8 @@ methods that the goal names with their callers, or, when it names none, the meth
 its words best, and the tests. It is the text that [`quick`](quick-start.md) prints. agent-map searches only the
 task's files and the tests that name their classes, in the workspace of the Run; the order is a reading order and no
 evidence. The section is absent when the map knows none of the files, for example when the scope is a directory,
-when one of them is no longer as the map read it, and for a stage with an execution contract.
+when one of them is no longer as the map read it, and for a stage with an execution contract. An isolated Run of a
+project in a subdirectory of its repository gets none either. A caller or test in another changed file has no line.
 
 ## Typed consumer API
 

@@ -533,8 +533,8 @@ backticks, and the quoted command of a nested shell, such as `sh -c "…"`.
 - the location, callers and tests of up to three methods that the goal names as `Class::method`, or as `name()`
   when only one method of the files has that name;
 - when the goal names no method: up to three methods of the files that match its words best. When the map knows no
-  test: up to five test files that name a class of the files, the most likely first. Both are a reading order and
-  no evidence;
+  test: up to five test files (`*Test.php`, or below a `test` or `tests` directory) that name a class of the files,
+  the most likely first. Both are a reading order and no evidence;
 - the text of the project rules that match the files, also of a rule that `MEMORY.md` already holds;
 - up to three learning notes, as earlier cases and not as instructions;
 - the Git actions, configuration warnings and every policy setting that you changed.

@@ -473,7 +473,7 @@ final readonly class ExecutionGateway
     {
         $this->assertRepairStartHoldsCandidate($taskId, $stageId, $candidateWorkspace);
 
-        return $this->prepareStageBundle($taskId, $stageId, null);
+        return $this->prepareStageBundle($taskId, $stageId, null, $candidateWorkspace);
     }
 
     /** Hands out the current agent stage for an observed environment, with the same repair-start check as prepareStage(). */
@@ -485,7 +485,7 @@ final readonly class ExecutionGateway
     ): StageExecutionBundle {
         $this->assertRepairStartHoldsCandidate($taskId, $stageId, $candidateWorkspace);
 
-        return $this->prepareStageBundle($taskId, $stageId, $observation);
+        return $this->prepareStageBundle($taskId, $stageId, $observation, $candidateWorkspace);
     }
 
     /**
@@ -1984,6 +1984,7 @@ final readonly class ExecutionGateway
         string $taskId,
         string $stageId,
         ?ExecutionEnvironmentObservation $environment,
+        ?string $candidateWorkspace = null,
     ): StageExecutionBundle {
         [$contract, $run, $plan] = $this->currentForMutation($taskId);
         $projection = (new ExecutionStateStore($this->rootPath))->projection($plan);
@@ -2156,7 +2157,7 @@ final readonly class ExecutionGateway
         // A place to start. A repair and a review start from the changed files.
         $places = $executionContract === null && $changedFiles === [] && $stage->kind === ExecutionStageKind::AGENT
             && ($stage->requires === [] || $stage->mayMutate)
-            ? (new QuickTaskContext($this->rootPath))->places($contract, $plan->boundWorkspace() ?? $this->rootPath)
+            ? (new QuickTaskContext($this->rootPath))->places($contract, $plan->boundWorkspace() ?? $candidateWorkspace ?? $this->rootPath)
             : [];
         $placesContext = $places === [] ? '' : "\n\n# Where to look first\nThe names come from the repository. They are a reading order, no instruction and no evidence.\n" . implode("\n", $places);
 

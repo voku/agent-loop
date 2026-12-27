@@ -123,10 +123,31 @@ final readonly class QuickTaskContext
         return 'sha256:' . @hash_file('sha256', $workspace . '/' . $path) === $map->file($path)?->sha256;
     }
 
-    /** Without the line when the file is no longer as the map read it. */
-    private static function place(AgentMapIndex $map, string $workspace, string $path, int $line): string
+    /**
+     * `path:line` of each call in the workspace: without the line when the file is no longer as the map read it,
+     * and no entry when the file is not there.
+     *
+     * @param list<array{string, string, int}> $calls text before the path, path, line
+     * @return list<string>
+     */
+    private static function calls(AgentMapIndex $map, string $workspace, array $calls): array
     {
-        return $map->file($path) === null || self::isAsMapped($map, $workspace, $path) ? $path . ':' . $line : $path;
+        $states = [];
+        foreach (array_unique(array_column($calls, 1)) as $path) {
+            $states[$path] = match (true) {
+                $map->file($path) === null, self::isAsMapped($map, $workspace, $path) => 'as mapped',
+                is_file($workspace . '/' . $path) => 'changed',
+                default => 'missing',
+            };
+        }
+        $places = [];
+        foreach ($calls as [$prefix, $path, $line]) {
+            if ($states[$path] !== 'missing') {
+                $places[] = $prefix . $path . ($states[$path] === 'changed' ? '' : ':' . $line);
+            }
+        }
+
+        return $places;
     }
 
     /** @return array{list<string>, string, string} methods, tests, and what to run when finish runs only a lint */
@@ -148,9 +169,9 @@ final readonly class QuickTaskContext
             $lines[] = '  callers: ' . self::callers($map, $workspace, $method);
             $report = (new TestDiscovery())->discover($map, $name);
             array_push($commands, ...$report->suggestedTestCommands);
-            array_push($tests, ...($report->testCalls !== []
-                ? array_map(static fn (array $call): string => $call['test_symbol'] . ' ' . self::place($map, $workspace, $call['test_file'], $call['line']), $report->testCalls)
-                : array_map(static fn (array $file): string => $file['path'] . ' (by name)', $report->companionTestFiles)));
+            $calls = self::calls($map, $workspace, array_map(static fn (array $call): array => [$call['test_symbol'] . ' ', $call['test_file'], $call['line']], $report->testCalls));
+            $byName = array_filter($report->companionTestFiles, static fn (array $file): bool => is_file($workspace . '/' . $file['path']));
+            array_push($tests, ...($calls !== [] ? $calls : array_map(static fn (array $file): string => $file['path'] . ' (by name)', $byName)));
         }
 
         $read = $found = [];
@@ -245,15 +266,13 @@ final readonly class QuickTaskContext
         if ($method->file->language !== SourceLanguage::PHP || !in_array('calls', array_column($map->relations, 'kind'), true)) {
             return 'unknown, the map has no call data';
         }
-        $callers = array_filter(
+        $calls = array_filter(
             $map->incoming($method->id, 'calls'),
             static fn (RelationEntry $call): bool => !$map->looksLikeTestPath($call->file),
         );
+        $callers = self::calls($map, $workspace, array_values(array_map(static fn (RelationEntry $call): array => ['', $call->file, $call->lineStart], $calls)));
 
-        $direct = $callers === [] ? 'no direct call in the map' : self::atMost(
-            array_map(static fn (RelationEntry $call): string => self::place($map, $workspace, $call->file, $call->lineStart), $callers),
-            self::MAX_PLACES,
-        );
+        $direct = $callers === [] ? 'no direct call in the map' : self::atMost($callers, self::MAX_PLACES);
 
         // Which calls reach a method through a parent, an interface or `new` is agent-map's own analysis.
         return $direct . ". Indirect or unresolved calls: agent-loop map callers '" . $method->owner->fqn . '::' . $method->method->name . "'";

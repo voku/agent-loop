@@ -149,7 +149,7 @@ final class QuickTaskContextTest extends TestCase
 
     public function testTheFirstStagesOfAGovernedRunGetTheSamePlaces(): void
     {
-        $this->write('.gitignore', "/.agent-loop/*\n");
+        $this->write('.gitignore', "/.agent-loop/*\n/var/\n");
         $this->commit();
         $goal = 'It must be possible to unset an unknown item.';
         [, $quick] = $this->context($this->quick('SHOP-1', $goal));
@@ -166,6 +166,11 @@ final class QuickTaskContextTest extends TestCase
         $gateway = new ExecutionGateway($this->root);
         $bundle = $gateway->prepareStage('SHOP-2', 'investigate');
         self::assertStringEndsWith($start, $bundle->prompt);
+        // The files as they are where the caller works, not as in the main checkout.
+        mkdir($this->root . '/var/worktree/src', 0o775, true);
+        copy($this->root . '/src/Cart.php', $this->root . '/var/worktree/src/Cart.php');
+        file_put_contents($this->root . '/var/worktree/src/Cart.php', "\n", FILE_APPEND);
+        self::assertStringNotContainsString('# Where to look first', $gateway->prepareStage('SHOP-2', 'investigate', $this->root . '/var/worktree')->prompt);
         $gateway->submitStageResult(new StageResult(
             'submission:investigate',
             $bundle->taskId,
@@ -236,7 +241,7 @@ final class QuickTaskContextTest extends TestCase
         self::assertSame('  - Shop\\Tests\\CartTest::testUnset tests/CartTest.php:7-10', $context[1]);
     }
 
-    public function testACallerInAChangedFileLosesItsLine(): void
+    public function testACallerInAChangedFileLosesItsLineAndAMissingFileIsLeftOut(): void
     {
         $this->write('src/Checkout.php', "<?php\n\nnamespace Shop;\n\nfinal class Checkout\n{\n}\n");
         $this->commit();
@@ -257,6 +262,8 @@ final class QuickTaskContextTest extends TestCase
 
         $this->write('src/Checkout.php', "<?php\n\n\n\nnamespace Shop;\n");
         self::assertStringStartsWith('  callers: src/Cart.php:1, src/Checkout.php. ', (new QuickTaskContext($this->root))->build($contract, [], [], 40, 4000)['lines'][1]);
+        unlink($this->root . '/src/Checkout.php');
+        self::assertStringStartsWith('  callers: src/Cart.php:1. ', (new QuickTaskContext($this->root))->build($contract, [], [], 40, 4000)['lines'][1]);
     }
 
     public function testDetailsPrintTheShortContextAndThenEverythingElse(): void

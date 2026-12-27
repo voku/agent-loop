@@ -8,6 +8,7 @@ use RuntimeException;
 use Throwable;
 use voku\AgentLoop\Process\CommandProcessRunner;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\Search\ChunkExtractor;
 use voku\AgentMap\Search\CodeChunk;
 use voku\AgentMap\Search\SearchIndexStore;
@@ -62,14 +63,18 @@ final readonly class GoalWordSearch
     {
         $names = $ownNames = $types = [];
         foreach ($files as $path) {
-            foreach ($map->file($path)->symbols ?? [] as $symbol) {
+            $file = $map->file($path);
+            if ($file === null) {
+                continue;
+            }
+            foreach ($file->symbols as $symbol) {
                 // `Shop\Cart` in PHP, `src/cart.ts#Cart` in TypeScript.
                 $name = (string) preg_replace('/^.*[\\\\#]/s', '', $symbol->fqn);
                 if ($name !== '' && $name !== 'default') {
                     // `CartTest` names `Cart` also when it reaches it only through a helper.
                     array_push($names, $name, $name . 'Test');
                     $ownNames[] = $name . 'Test';
-                    $types['*.' . pathinfo($path, PATHINFO_EXTENSION)] = true;
+                    array_push($types, ...SourceLanguage::EXTENSIONS[$file->language] ?? []);
                 }
             }
         }
@@ -81,7 +86,8 @@ final readonly class GoalWordSearch
         foreach (array_unique($names) as $name) {
             array_push($command, '-e', $name);
         }
-        $result = (new CommandProcessRunner())->run([...$command, '--', ...array_keys($types)], $this->rootPath, self::GIT_TIMEOUT_SECONDS);
+        $types = array_map(static fn (string $extension): string => '*' . $extension, array_values(array_unique($types)));
+        $result = (new CommandProcessRunner())->run([...$command, '--', ...$types], $this->rootPath, self::GIT_TIMEOUT_SECONDS);
         // 1 is no match.
         if ($result->exitCode > 1 || $result->timedOut) {
             throw new RuntimeException('git grep cannot search the tests: ' . trim($result->stderr));
@@ -124,7 +130,7 @@ final readonly class GoalWordSearch
 
         // tempnam() creates the file readable for this user only: it will hold source text.
         $directory = sys_get_temp_dir();
-        $database = is_writable($directory) ? tempnam($directory, 'agent-loop-goal-words-' . getmypid() . '-') : false;
+        $database = is_dir($directory) && is_writable($directory) ? tempnam($directory, 'agent-loop-goal-words-' . getmypid() . '-') : false;
         if ($database === false) {
             throw new RuntimeException('No temporary file for the search in ' . $directory);
         }
