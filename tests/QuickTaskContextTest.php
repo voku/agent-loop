@@ -100,6 +100,10 @@ final class QuickTaskContextTest extends TestCase
 
         $json = json_decode($this->quick('SHOP-2', self::NAMED, ['--format=json']), true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(['lines' => str_replace('SHOP-1', 'SHOP-2', $context)], $json['context']);
+
+        // Both spellings resolve to the same method. Its location, callers and test hint belong here once.
+        [, $repeated] = $this->context($this->quick('SHOP-3', self::NAMED . ' Keep remove() public.'));
+        self::assertSame(str_replace('SHOP-1', 'SHOP-3', $context), $repeated);
     }
 
     public function testAGoalWithoutAMethodNameGetsNoGuess(): void
