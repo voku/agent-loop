@@ -34,7 +34,7 @@ final readonly class WorkflowContextCard
         if ($report['accepted_risk']['recorded']) {
             $rows->add(sprintf($rows->text('Accepted risk: %s'), sprintf($rows->text('recorded at %s'), $report['accepted_risk']['path'])));
         }
-        $rows->add($rows->text('Full report: ') . 'agent-loop workflow report ' . $report['task_id'] . ' --format json');
+        $rows->add($rows->text('Full report: ') . self::fullReport($report));
 
         return $rows->lines();
     }
@@ -73,6 +73,16 @@ final readonly class WorkflowContextCard
 
         return sprintf($this->catalog->text('Verification receipt: %s'), $report['verification']['status'])
             . ($revision === null || $revision === $report['contract']['revision'] ? '' : sprintf($this->catalog->text(' (of revision %d, not of the current one)'), $revision));
+    }
+
+    /**
+     * The command that prints what the card leaves out.
+     *
+     * @param array<string, mixed> $report
+     */
+    public static function fullReport(array $report): string
+    {
+        return 'agent-loop workflow report ' . $report['task_id'] . ' --format json';
     }
 
     /** @param array<string, mixed> $contract */
