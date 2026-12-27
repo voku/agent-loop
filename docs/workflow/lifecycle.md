@@ -1086,9 +1086,10 @@ rules.
 The prompt of a review stage names the candidate it reviews (base commit,
 candidate tree, changed paths with added and removed lines), the command that
 prints the complete raw diff, and the pre-review validation commands that
-agent-loop ran itself and that passed on exactly this candidate. A re-review, which is a review stage with an accepted
-result on an earlier candidate, also gets that result, the paths that changed
-since, and the command that prints that delta. In the `surgical` and `standard`
+agent-loop ran itself and that passed on exactly this candidate. A re-review, which is
+a review stage with a verdict on an earlier candidate, also gets that verdict, the
+paths that changed since, and the command that prints that delta. It keeps them when
+it asks a question and starts again after the answer. In the `surgical` and `standard`
 profiles it reviews the delta when the earlier result is a verdict (`pass` or
 `changes_required`) and the delta could be computed: each earlier finding first,
 then what changed and what that can affect, and its outcome is still the verdict

@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
 use stdClass;
 use voku\AgentLoop\Execution\AcceptedStageResult;
+use voku\AgentLoop\Execution\AttentionResolutionStore;
 use voku\AgentLoop\Execution\ExecutionEvidenceClaim;
 use voku\AgentLoop\Execution\ExecutionEvidenceKind;
 use voku\AgentLoop\Execution\ExecutionEvidenceStore;
@@ -138,6 +139,38 @@ final class ExecutionReReviewPromptTest extends TestCase
         $earlier = $this->earlierResult($blindspot);
         self::assertSame(['changes_required', 'Blind spot: Foo::$x leaks state.'], [$earlier['outcome'], $earlier['summary']]);
         self::assertStringContainsString("\n" . ExecutionGateway::DELTA_RE_REVIEW . "\n", $blindspot);
+    }
+
+    public function testAReReviewThatAsksAQuestionKeepsItsOpenFinding(): void
+    {
+        $this->setUpRun('surgical');
+        $this->build(1);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'Foo::$x must not be public.', '--context-id', 'ctx:review-1']);
+        $this->build(2);
+        $before = $this->prompt('review');
+
+        $answer = $this->pipeline(['submit', 'SUB-1', '--outcome', 'needs_clarification', '--summary', 'Is Foo::$x part of the public API?', '--context-id', 'ctx:review-2', '--workspace', $this->workspace, '--format=json']);
+        self::assertSame('decision_required', $answer->next_action_kind ?? null, (string) json_encode($answer));
+        $attention = $this->state()->attention;
+        $plan = (new ExecutionPlanStore($this->root))->find('SUB-1');
+        self::assertNotNull($attention);
+        self::assertNotNull($plan);
+        (new AttentionResolutionStore($this->root))->record($plan, $attention, $this->state()->currentAttempt, 'lars', 'No, only Foo itself uses it.');
+        (new ExecutionGateway($this->root))->resolveAttention('SUB-1', $attention->id);
+
+        $after = $this->prompt('review');
+        self::assertSame($this->earlierResult($before), $this->earlierResult($after));
+        self::assertSame(['changes_required', 'Foo::$x must not be public.'], [$this->earlierResult($after)['outcome'], $this->earlierResult($after)['summary']]);
+        self::assertStringContainsString("\nDelta diff: git diff ", $after);
+        self::assertStringContainsString("\n" . ExecutionGateway::DELTA_RE_REVIEW . "\n", $after);
+        self::assertStringNotContainsString(self::COMPLETE_REVIEW, $after);
+        self::assertStringContainsString('Is Foo::$x part of the public API?', $after);
+        self::assertStringContainsString('No, only Foo itself uses it.', $after);
+
+        // Its verdict settles the finding: the next re-review gets this one, not the one before the question.
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'Foo has no constructor.', '--context-id', 'ctx:review-3']);
+        $this->build(3);
+        self::assertSame('Foo has no constructor.', $this->earlierResult($this->prompt('review'))['summary']);
     }
 
     public function testAHardenedReReviewGetsTheDataAndStillReviewsTheCompleteDiff(): void

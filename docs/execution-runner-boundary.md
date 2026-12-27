@@ -636,20 +636,26 @@ and `standard` it adds that the reviewer runs one of them again only to settle a
 doubt it names. A pass imported from a remote run is not listed: agent-loop did
 not observe which commands that run executed.
 
-A re-review is a review stage whose latest accepted result in this Run and
-execution plan is on another candidate. Its prompt also carries that result as
-untrusted data (attempt, outcome, candidate, summary, typed findings and
+A re-review is a review stage whose last verdict (`pass` or `changes_required`) in
+this Run and execution plan is on another candidate. A stop (`needs_clarification`,
+`blocked` or `failed`) is no verdict: when a re-review asks a question, its next
+attempt still gets the verdict from before, and the question with its answer as an
+answered stop. Only a stage without any verdict has its latest accepted result in
+that place. The prompt carries the result as untrusted data (attempt, outcome, candidate, summary, typed findings and
 observations, each within a byte budget, with a cut marked or counted), the paths
 that differ between the two candidates and the `git diff` command for that
-delta. In `surgical` and `standard`, when that earlier result is a verdict
-(`pass` or `changes_required`) and the delta could be computed, the reviewer is
-asked to judge each earlier finding first, then the delta and what it can
-affect; the outcome is still the verdict on the whole candidate. After an
-earlier result that is `blocked`, `needs_clarification` or `failed`, without a
-computable delta, and in `hardened`, the instruction to review the complete raw
+delta. In `surgical` and `standard`, when that earlier result is a verdict and the
+delta could be computed, the reviewer is asked to judge each earlier finding first, then the delta and what it can
+affect; the outcome is still the verdict on the whole candidate. Without a
+verdict, without a computable delta, and in `hardened`, the instruction to review the complete raw
 diff is unchanged and the earlier result is still carried as data. A candidate
 that cannot be inspected, and a delta that cannot be computed, are named as such
 without a command.
+
+A disputed finding and its rebuttal reach the review also when the repair asked a
+question before it disputed, then with that question and the answer, and they stay in the prompt while the review only
+stops. They are left out once the review gives a verdict, and when a person
+decided about the findings of that round (an exhausted review budget).
 
 These lines are facts for the reviewer. The accepted outcomes, the context
 separation and the rule that a `pass` cites every changed file are unchanged.
