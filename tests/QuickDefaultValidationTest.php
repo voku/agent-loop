@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
@@ -330,6 +331,54 @@ final class QuickDefaultValidationTest extends TestCase
         file_put_contents($this->root . '/src/app.ts', "const a = 2;\n");
         file_put_contents($this->root . '/CHANGELOG.md', $entries . str_repeat("- new\n", 58));
         self::assertSame('', $this->finish('QUICK-THIRD'));
+    }
+
+    /** An isolated Run changes its own worktree, while the uncommitted entries are in the developer's checkout. */
+    public function testEarlierEntriesMakeNoRoomForCodeInAnIsolatedRun(): void
+    {
+        file_put_contents($this->root . '/CHANGELOG.md', "# Changelog\n");
+        $this->commit('{"contract": {"workspace": "isolated"}}');
+        file_put_contents($this->root . '/CHANGELOG.md', "# Changelog\n" . str_repeat("- earlier\n", 100));
+        $this->quick('QUICK-ISO', 'src/Foo.php');
+        $workspace = (new ExecutionPlanStore($this->root))->boundWorkspace('QUICK-ISO');
+        self::assertIsString($workspace);
+        self::assertNotSame($this->root, $workspace);
+
+        try {
+            file_put_contents($workspace . '/src/Foo.php', "<?php\n" . str_repeat("// more\n", 61));
+            file_put_contents($workspace . '/CHANGELOG.md', "# Changelog\n- entry\n- entry\n");
+            self::assertStringContainsString('Fast-path line limit exceeded', $this->finish('QUICK-ISO'));
+        } finally {
+            exec('git -C ' . escapeshellarg($this->root) . ' worktree remove --force ' . escapeshellarg($workspace) . ' 2>&1');
+        }
+    }
+
+    public function testEarlierRestylingOfAChangelogMakesNoRoomForCode(): void
+    {
+        file_put_contents($this->root . '/CHANGELOG.md', str_repeat("v1.x\n------\n", 100));
+        $this->commit('{}');
+        file_put_contents($this->root . '/CHANGELOG.md', str_repeat("v1.x\n", 100));
+        $this->quick('QUICK-STYLE', 'src/Foo.php');
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n" . str_repeat("// more\n", 61));
+        self::assertStringContainsString('Fast-path line limit exceeded: 61 modified lines', $this->finish('QUICK-STYLE'));
+    }
+
+    public function testAnUncommittedChangelogThatIsNamedCountsOnlyItsNewLines(): void
+    {
+        $this->commit('{}');
+        file_put_contents($this->root . '/CHANGELOG.md', str_repeat("- old\n", 100));
+        $this->quick('QUICK-NEWLOG', 'src/Foo.php,CHANGELOG.md');
+        file_put_contents($this->root . '/CHANGELOG.md', str_repeat("- old\n", 100) . "- new\n");
+        self::assertSame('', $this->finish('QUICK-NEWLOG'));
+    }
+
+    public function testAChangelogThatQuotesAMarkerDoesNotFailEveryFix(): void
+    {
+        file_put_contents($this->root . '/CHANGELOG.md', "# Changelog\n<<<<<<< HEAD\n");
+        $this->commit('{}');
+        $this->quick('QUICK-QUOTE', 'src/Foo.php');
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n// fixed\n");
+        self::assertSame('', $this->finish('QUICK-QUOTE'));
     }
 
     public function testQuickSaysWhyItLeavesAChangelogOut(): void

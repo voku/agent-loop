@@ -185,18 +185,6 @@ final readonly class GitWorkTree
     }
 
     /**
-     * How many lines of a file differ between a commit and the working tree, added plus removed. 0 when Git cannot tell,
-     * and for a change that it treats as binary.
-     */
-    public static function linesChangedSince(string $rootPath, string $commit, string $relativePath): int
-    {
-        // --relative keeps the pathspec inside a project that is a subdirectory of its repository.
-        $numbers = self::ask($rootPath, ['git', '--no-replace-objects', 'diff', '--numstat', '--no-renames', '--no-ext-diff', '--no-textconv', '--relative', $commit, '--', ':(literal)' . $relativePath]);
-
-        return preg_match('/^(\d+)\t(\d+)\t/', (string) $numbers, $match) === 1 ? (int) $match[1] + (int) $match[2] : 0;
-    }
-
-    /**
      * Whether the trees of the commits $from and $to differ. False when they are the same tree (an empty commit), and
      * also when either is not a full commit id or Git cannot tell: callers use it to allow something.
      */

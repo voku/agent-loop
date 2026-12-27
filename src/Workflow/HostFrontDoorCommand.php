@@ -1719,24 +1719,34 @@ final readonly class HostFrontDoorCommand
         if ($unexpected !== []) {
             return sprintf('Fast-path scope violated: modified undeclared file(s): %s. Undo your change there and run finish again, or escalate %s', implode(', ', $unexpected), $escalation);
         }
-        $lineCount = 0;
-        foreach (explode("\n", $diff->patch) as $patchLine) {
-            if (str_starts_with($patchLine, '+++') || str_starts_with($patchLine, '---')) {
-                continue;
-            }
-            if (str_starts_with($patchLine, '+') || str_starts_with($patchLine, '-')) {
-                ++$lineCount;
-            }
-        }
-
-        // The entries of earlier fixes that were not committed when this one began are not its lines.
+        $lineCount = self::modifiedLines($diff->patch);
+        // The entries of earlier fixes that were not committed when this one began are not its lines. Never more than
+        // the changelog has in this patch, so that they make no room for code.
         foreach ($this->readFastPathBaseline($contract)['changelog_lines'] ?? [] as $file => $linesBefore) {
-            $lineCount -= min($linesBefore, GitWorkTree::linesChangedSince($this->rootPath, (string) $contract->baseCommit, $file));
+            $lineCount -= min($linesBefore, self::modifiedLines($diff->patch, $file));
         }
 
         return $lineCount > 60
             ? sprintf('Fast-path line limit exceeded: %d modified lines (limit: 60). Undo the lines that the task does not need and run finish again, or escalate %s', $lineCount, $escalation)
             : null;
+    }
+
+    /** The added and removed lines of a patch, or of one file in it. */
+    private static function modifiedLines(string $patch, ?string $file = null): int
+    {
+        $header = $file === null ? null : '~^diff --git (?:[a-z]/)?' . preg_quote($file, '~') . ' (?:[a-z]/)?' . preg_quote($file, '~') . '$~D';
+        $counted = $header === null;
+        $lines = 0;
+        foreach (explode("\n", $patch) as $line) {
+            if ($header !== null && str_starts_with($line, 'diff --git ')) {
+                $counted = preg_match($header, $line) === 1;
+            }
+            if ($counted && preg_match('/^(?:\+(?!\+\+)|-(?!--))/', $line) === 1) {
+                ++$lines;
+            }
+        }
+
+        return $lines;
     }
 
     /**
@@ -1821,9 +1831,10 @@ final readonly class HostFrontDoorCommand
     }
 
     /**
-     * The changes outside the scope that exist before the task starts; null when there is nothing to record.
+     * What exists before the task starts: the changes outside the scope, by their fingerprint, and how many lines of a
+     * changelog in the scope are already changed. Null when there is nothing to record.
      *
-     * @return array<string, string>|null path => fingerprint
+     * @return array{entries: array<string, string>, changelog_lines: array<string, int>}|null
      */
     private function fastPathScopeBaseline(TaskContract $contract): ?array
     {
@@ -1850,12 +1861,16 @@ final readonly class HostFrontDoorCommand
             $entries[$changedPath] = $fingerprint;
         }
         ksort($entries, SORT_STRING);
+        $changelogLines = [];
+        foreach (array_filter($contract->scope, self::isChangelog(...)) as $file) {
+            $changelogLines[$file] = self::modifiedLines($diff->patch, $file);
+        }
 
-        return $entries;
+        return ['entries' => $entries, 'changelog_lines' => array_filter($changelogLines)];
     }
 
-    /** @param array<string, string>|null $entries */
-    private function captureFastPathScopeBaseline(TaskContract $contract, GovernedRun $run, ?array $entries): void
+    /** @param array{entries: array<string, string>, changelog_lines: array<string, int>}|null $baseline */
+    private function captureFastPathScopeBaseline(TaskContract $contract, GovernedRun $run, ?array $baseline): void
     {
         if (!in_array('fast_path', $contract->tags, true)) {
             return;
@@ -1867,7 +1882,7 @@ final readonly class HostFrontDoorCommand
 
             return;
         }
-        if ($entries === null) {
+        if ($baseline === null) {
             return;
         }
 
@@ -1880,25 +1895,13 @@ final readonly class HostFrontDoorCommand
             'task_id' => $contract->taskId,
             'contract_revision' => $contract->revision,
             'base_commit' => $contract->baseCommit,
-            'entries' => $entries,
-            'changelog_lines' => $this->uncommittedChangelogLines($contract),
+            ...$baseline,
         ]);
         $tmp = $path . '.tmp.' . bin2hex(random_bytes(6));
         if (file_put_contents($tmp, $payload) === false || !rename($tmp, $path)) {
             @unlink($tmp);
             throw new RuntimeException('Unable to write fast-path scope baseline: ' . $path);
         }
-    }
-
-    /** @return array<string, int> path => lines that the changelogs of the scope already differ in from the base commit */
-    private function uncommittedChangelogLines(TaskContract $contract): array
-    {
-        $lines = [];
-        foreach (array_filter($contract->scope, self::isChangelog(...)) as $file) {
-            $lines[$file] = $contract->baseCommit === null ? 0 : GitWorkTree::linesChangedSince($this->rootPath, $contract->baseCommit, $file);
-        }
-
-        return array_filter($lines);
     }
 
     /**
@@ -2906,6 +2909,11 @@ final readonly class HostFrontDoorCommand
             : ['file' => null, 'left_out' => sprintf('quick did not add %s to the scope: %s. If this fix gets an entry there, run quick again with a --file for that file before you edit.', implode(' and ', $files), $reason)];
     }
 
+    private function hasConflictMarker(string $file): bool
+    {
+        return preg_match('/^(?:<{7}|>{7})(?: |\r?$)/m', (string) file_get_contents(PathResolver::join($this->rootPath, $file))) === 1;
+    }
+
     /** By its extension: a script named `changelog` is code. */
     private static function isChangelog(string $file): bool
     {
@@ -2961,14 +2969,15 @@ final readonly class HostFrontDoorCommand
             if (str_ends_with(strtolower($file), '.json')) {
                 // A file deleted by the change has nothing left to parse; that deletion is a valid change.
                 $validations[] = 'php -r ' . escapeshellarg('if (is_file($argv[1])) { json_decode((string) file_get_contents($argv[1]), flags: JSON_THROW_ON_ERROR); }') . ' -- ' . escapeshellarg($file);
-            } elseif (!self::isChangelog($file) && GitWorkTree::tracksPathAt($this->rootPath, $baseCommit, './' . $file)) {
+            } elseif ((!self::isChangelog($file) || $this->hasConflictMarker($file)) && GitWorkTree::tracksPathAt($this->rootPath, $baseCommit, './' . $file)) {
                 // `./` resolves the path from the project root, which can be a repository subdirectory.
                 // Whitespace rules are switched off: a Markdown hard line break or a CRLF file is a valid change.
                 $validations[] = 'git -c core.whitespace=-trailing-space,-space-before-tab,cr-at-eol diff --check ' . escapeshellarg($baseCommit) . ' -- ' . escapeshellarg($file);
             } else {
                 // git diff never sees a file the base commit does not track, so scan it for an opening or closing
                 // conflict marker. `=======` alone is left out: it is also a Markdown heading underline, which is common
-                // in a changelog (`v1.10.0`) and which `git diff --check` refuses.
+                // in a changelog (`v1.10.0`) and which `git diff --check` refuses. A changelog that already quotes a
+                // marker gets that check nevertheless, because it looks at new lines only.
                 $validations[] = 'php -r ' . escapeshellarg('exit(is_file($argv[1]) && preg_match(\'/^(<{7}|>{7})( |\\r?$)/m\', (string) file_get_contents($argv[1])) === 1 ? 1 : 0);') . ' -- ' . escapeshellarg($file);
             }
         }
