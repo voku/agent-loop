@@ -2,7 +2,7 @@
 
 ### Fixed
 
-- A repair is told which line numbers of its Recall briefing can be wrong. The briefing is compiled when the Run starts and lists classes and methods with their line ranges. After the first build the ranges of the changed files no longer fit: in one recorded repair prompt 129 of 457 method positions were wrong. The stage prompt now names the changed files that the briefing lists.
+- A repair is told which line numbers of its Recall briefing can be wrong. The briefing lists classes and methods with their line ranges and is not compiled again after a build, so the ranges of the changed files no longer fit: in one recorded repair prompt 129 of 457 method positions were wrong. The stage prompt now says so and names the changed files that the briefing lists. A build that starts again after a question gets the sentence too, because its earlier attempt can have edited files.
 
 ## [0.24.6] - 2026-12-26
 
