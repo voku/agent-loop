@@ -63,6 +63,12 @@ final readonly class WorkflowReportCommand
                 return 0;
             }
 
+            if ($options['format'] === 'card') {
+                echo implode("\n", (new WorkflowContextCard(WorkflowPresentationLanguage::resolve($this->rootPath)->catalog()))->lines($report)) . "\n";
+
+                return 0;
+            }
+
             $this->printText($report);
 
             return 0;
@@ -79,7 +85,7 @@ final readonly class WorkflowReportCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{format: 'text'|'json'|'html', changedFiles: list<string>}
+     * @return array{format: 'text'|'json'|'html'|'card', changedFiles: list<string>}
      */
     private function parse(array $tokens): array
     {
@@ -106,11 +112,11 @@ final readonly class WorkflowReportCommand
             };
         }
 
-        if (!in_array($format, ['text', 'json', 'html'], true)) {
-            throw new InvalidArgumentException('--format must be text, json or html.');
+        if (!in_array($format, ['text', 'json', 'html', 'card'], true)) {
+            throw new InvalidArgumentException('--format must be text, json, html or card.');
         }
 
-        /** @var 'text'|'json'|'html' $format */
+        /** @var 'text'|'json'|'html'|'card' $format */
         return [
             'format' => $format,
             'changedFiles' => array_values(array_unique($changedFiles)),
@@ -160,6 +166,7 @@ final readonly class WorkflowReportCommand
             'remote_verification' => $remote,
             'remote_verification_error' => $verificationError,
             'verification' => $this->verificationReport($taskId),
+            'pipeline' => (new RunPipelineReport($this->rootPath))->project($taskId),
             'recall' => $this->recallReport($taskId),
             'review' => $this->reviewReport($taskId),
             'learning' => $this->learningReport($taskId),
@@ -545,14 +552,7 @@ final readonly class WorkflowReportCommand
         if ($contract['status'] === 'missing') {
             echo sprintf($catalog->text('Contract: %s'), $missing) . "\n";
         } else {
-            $approval = $contract['approval']['by'] === null ? $catalog->text('not approved') : sprintf($catalog->text('approved by %s'), $contract['approval']['by']);
-            if (($contract['approval']['policy'] ?? null) === TaskContract::APPROVAL_POLICY_DELEGATED) {
-                $approval .= $catalog->text(' (delegated approval, not a human approval)');
-            }
-            if (is_int($contract['approval']['approval_carried_from_revision'] ?? null)) {
-                $approval .= ', ' . TaskContract::carriedApprovalLabel($contract['approval']['approval_carried_from_revision'], $contract['approval']['approval_carry_kind'] ?? null);
-            }
-            echo sprintf($catalog->text('Contract: %s revision %d (%s)'), $contract['status'], $contract['revision'], $approval) . "\n";
+            echo sprintf($catalog->text('Contract: %s revision %d (%s)'), $contract['status'], $contract['revision'], (new WorkflowContextCard($catalog))->approval($contract['approval'])) . "\n";
             if ($contract['acceptance_criteria'] !== []) {
                 echo $catalog->text('Acceptance criteria (required, not proof): ') . implode('; ', $contract['acceptance_criteria']) . "\n";
             }
@@ -598,8 +598,7 @@ final readonly class WorkflowReportCommand
             echo TerminalText::line('Verify · ' . $row['command'] . ' · ' . $row['url'] . ' · '
                 . ($row['coverage'] === 'declared' ? $catalog->text('Observed mapped steps. No human attested.') : sprintf($catalog->text('Attested by %s'), $row['attested_by']))) . "\n";
         }
-        $verification = $report['verification'];
-        echo sprintf($catalog->text('Verification receipt: %s'), $verification['status']) . "\n";
+        echo (new WorkflowContextCard($catalog))->receipt($report) . "\n";
         $recall = $report['recall'];
         echo sprintf(
             $catalog->text('Recall: %s, outcome draft %s, %d logged outcome(s)'),
@@ -609,6 +608,8 @@ final readonly class WorkflowReportCommand
         ) . "\n";
         $review = $report['review'];
         echo sprintf($catalog->text('Review: %s'), $review['exists'] ? ($review['invalid'] ? $catalog->text('invalid') : $review['status']) : $missing) . "\n";
+        $reviews = (new RunPipelineLines($report['pipeline']))->reviews($catalog);
+        echo $reviews === [] ? '' : implode("\n", $reviews) . "\n";
         $learning = $report['learning'];
         echo sprintf(
             $catalog->text('Learning: %s, %d finding(s), %d proposal(s), %d outcome(s), Run decision %s'),
