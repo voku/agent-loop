@@ -9,6 +9,8 @@ final readonly class HumanReviewDiff
     /**
      * @param list<string> $changedFiles
      * @param list<string> $untrackedFiles
+     * @param array<string, int|null> $lineCounts the added and removed lines of each file in the patch as Git counts
+     *                                            them; null where it has no count: a binary file, or one marked `-diff`
      */
     public function __construct(
         public bool $available,
@@ -17,6 +19,7 @@ final readonly class HumanReviewDiff
         public array $untrackedFiles,
         public string $patch,
         public ?string $unavailableReason = null,
+        public array $lineCounts = [],
     ) {
     }
 
