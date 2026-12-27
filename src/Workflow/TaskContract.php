@@ -242,6 +242,23 @@ final readonly class TaskContract
     }
 
     /**
+     * What a person asked for when this revision came back with a change request; null for every other revision.
+     *
+     * @param array<array-key, mixed> $contract toArray(), or the Contract reference of a manifest
+     * @return array{revision: int, requested_by: string, reason_in_own_words: string}|null
+     */
+    public static function changeRequest(array $contract): ?array
+    {
+        $revision = $contract['revision'] ?? null;
+        $requestedBy = $contract['rejected_by'] ?? null;
+        $reason = $contract['rejection_reason'] ?? null;
+
+        return ($contract['rejection_kind'] ?? null) === self::CHANGE_REQUEST && is_int($revision) && is_string($requestedBy) && is_string($reason)
+            ? ['revision' => $revision, 'requested_by' => $requestedBy, 'reason_in_own_words' => $reason]
+            : null;
+    }
+
+    /**
      * Whether a human may still retire this revision (GH-1241): it is a rejection that is not
      * retired yet. TaskContractStore::retireRejected() checks the same conditions under its lock,
      * each with its own refusal message.

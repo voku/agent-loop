@@ -16,6 +16,7 @@ use voku\AgentLoop\Init\GitActionPolicy;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\RepositoryActivation;
 use voku\AgentLoop\PathResolver;
+use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\RecallOutputRoot;
 use voku\AgentLoop\Run\GovernedRunStore;
@@ -236,6 +237,9 @@ final readonly class WorkflowContextCommand
                 . ($contract['approval']['by'] === null ? 'not approved' : 'approved by ' . $contract['approval']['by']
                     . (($contract['approval']['policy'] ?? null) === TaskContract::APPROVAL_POLICY_DELEGATED ? ' (delegated approval, not a human approval)' : '')),
             );
+            if (isset($contract['change_request'])) {
+                $budget->add('contract', (new WorkflowContextCard(MessageCatalog::forLanguage(MessageCatalog::SOURCE_LANGUAGE)))->changeRequest($taskId, $contract['change_request']));
+            }
             $budget->section('Goal');
             $budget->add('contract', '  ' . $contract['goal']);
             $budget->section($contract['status'] === TaskContract::APPROVED ? 'Approved scope' : 'Unapproved scope');

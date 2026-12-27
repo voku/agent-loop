@@ -93,6 +93,10 @@ final class JsonAnswer
             'state' => $manifest['state'] ?? null,
             'states' => array_map(static fn (array $reference): mixed => $reference['state'] ?? null, $references),
         ];
+        $changeRequest = TaskContract::changeRequest($references['contract'] ?? []);
+        if ($changeRequest !== null) {
+            $summary['change_request'] = $changeRequest;
+        }
         $verification = $references['verification'] ?? [];
         unset($references['verification']);
         // What the open close gate asks for: the review observations to decide on, the residue to fix, the prepared draft.

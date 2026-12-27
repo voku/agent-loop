@@ -358,7 +358,7 @@ final class WorkflowDecisionBriefTest extends TestCase
 
         self::assertSame(self::rows(<<<'TEXT'
             Decision: Approve Contract DEMO-1 revision 2?
-            Why now: Revision 2 answers the change request lars made on revision 1: Drop the docs page
+            Why now: Revision 2 follows the change request lars made on revision 1: Drop the docs page
               and add the changelog. Say what happens to a diagram that fails validation.
             Goal: Human review report: when the task has a valid explanation document, render its
               diagram blocks under Change overview (opt-in, same validation and Mermaid renderer as
@@ -411,8 +411,8 @@ final class WorkflowDecisionBriefTest extends TestCase
             TEXT), $english['brief']['lines']);
         self::assertSame(self::rows(<<<'TEXT'
             Entscheidung: Contract DEMO-1 Revision 2 freigeben?
-            Warum jetzt: Revision 2 beantwortet die Änderungsanforderung von lars an Revision 1: Drop
-              the docs page and add the changelog. Say what happens to a diagram that fails validation.
+            Warum jetzt: Revision 2 folgt auf die Änderungsanforderung von lars an Revision 1: Drop the
+              docs page and add the changelog. Say what happens to a diagram that fails validation.
             Ziel: Human review report: when the task has a valid explanation document, render its
               diagram blocks under Change overview (opt-in, same validation and Mermaid renderer as
               decisions, report stays valid and deterministic without one); add one reviewed review

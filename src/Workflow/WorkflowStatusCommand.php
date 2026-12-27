@@ -528,6 +528,10 @@ final readonly class WorkflowStatusCommand
         }
 
         echo "\n" . $catalog->text('Contract:') . "\n";
+        $changeRequest = TaskContract::changeRequest($contract);
+        if ($changeRequest !== null) {
+            echo implode("\n", WorkflowTextRows::wrap('  ' . (new WorkflowContextCard($catalog))->changeRequest($manifest->taskId, $changeRequest))) . "\n";
+        }
         echo '  ' . $catalog->text('Goal:') . "\n";
         foreach ($this->wrap(trim($goal)) as $line) {
             echo '    ' . $line . "\n";

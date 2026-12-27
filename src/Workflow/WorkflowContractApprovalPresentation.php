@@ -17,6 +17,8 @@ final readonly class WorkflowContractApprovalPresentation
      *        ContractApprovalPolicy::fields() of this candidate: empty under the plain human policy
      * @param ProjectConfigChange|null $projectConfigChange the change of the project config after the previous revision
      *        was approved; approving this one also accepts it
+     * @param TaskContract|null $changeRequested the revision directly before this one, when it came back with a change
+     *        request and the comparison goes further back, to the last approved revision
      */
     public function __construct(
         public TaskContract $contract,
@@ -25,6 +27,7 @@ final readonly class WorkflowContractApprovalPresentation
         public ?string $headCommit = null,
         public array $delegatedApproval = [],
         public ?ProjectConfigChange $projectConfigChange = null,
+        public ?TaskContract $changeRequested = null,
     ) {
     }
 

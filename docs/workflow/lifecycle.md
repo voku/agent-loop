@@ -132,6 +132,9 @@ The structured lifecycle result exposes the facts needed for routing:
 - `next_action` — the canonical next step;
 - `states` — one state per owner supporting that decision, with `reasons` where
   an owner gives one, and `verification` with what the open close gate asks for;
+- `change_request` — only when the current revision came back with a change
+  request: `revision`, `requested_by` and `reason_in_own_words`, what the person
+  wrote. `workflow report --format json` has it as `contract.change_request`;
 - `disagreements` — only when owners contradict each other.
 
 The JSON of `enter`, `finish`, `quick` and `workflow status <task-id>` is short:

@@ -212,7 +212,7 @@ final readonly class WorkflowReportCommand
     }
 
     /**
-     * @return array{status: string, revision: int|null, goal: string|null, acceptance_criteria: list<string>, behavior_anchors: list<string>, scope: list<string>, non_goals: list<string>, path: string|null, approval: array{revision: int|null, by: string|null, at: string|null, approval_carried_from_revision: int|null, approval_carry_kind: string|null, policy?: 'delegated'}}
+     * @return array{status: string, revision: int|null, goal: string|null, acceptance_criteria: list<string>, behavior_anchors: list<string>, scope: list<string>, non_goals: list<string>, path: string|null, approval: array{revision: int|null, by: string|null, at: string|null, approval_carried_from_revision: int|null, approval_carry_kind: string|null, policy?: 'delegated'}, change_request?: array{revision: int, requested_by: string, reason_in_own_words: string}}
      */
     private function contractReport(?TaskContract $contract): array
     {
@@ -230,6 +230,8 @@ final readonly class WorkflowReportCommand
             ];
         }
 
+        $changeRequest = TaskContract::changeRequest($contract->toArray());
+
         return [
             'status' => $contract->status,
             'revision' => $contract->revision,
@@ -246,7 +248,7 @@ final readonly class WorkflowReportCommand
                 'approval_carried_from_revision' => $contract->approvalCarriedFromRevision,
                 'approval_carry_kind' => $contract->approvalCarryKind(),
             ] + ($contract->isDelegatedApproval() ? ['policy' => TaskContract::APPROVAL_POLICY_DELEGATED] : []),
-        ];
+        ] + ($changeRequest === null ? [] : ['change_request' => $changeRequest]);
     }
 
     /**
@@ -567,6 +569,9 @@ final readonly class WorkflowReportCommand
             echo sprintf($catalog->text('Contract: %s'), $missing) . "\n";
         } else {
             echo sprintf($catalog->text('Contract: %s revision %d (%s)'), $contract['status'], $contract['revision'], (new WorkflowContextCard($catalog))->approval($contract['approval'])) . "\n";
+            if (isset($contract['change_request'])) {
+                echo (new WorkflowContextCard($catalog))->changeRequest($report['task_id'], $contract['change_request']) . "\n";
+            }
             if ($contract['acceptance_criteria'] !== []) {
                 echo $catalog->text('Acceptance criteria (required, not proof): ') . implode('; ', $contract['acceptance_criteria']) . "\n";
             }

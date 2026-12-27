@@ -232,11 +232,19 @@ recommendation is not approval and must never be recorded as the human's choice.
 
 The two kinds continue differently. After a change request, an agent may prepare
 the revised candidate: the next action is the `workflow plan --supersede`
-template, and that candidate still needs its own approval. After a rejection
-(including older records that carry no `rejection_kind`), the task stays
-blocked: the next action is `decision_required` with no invocation, and the
-`contract_rejection` decision card names the rejected revision, who rejected it
-and why. Only a human may decide to re-plan it, by passing that exact revision:
+template, and that candidate still needs its own approval. Until then `enter`,
+`workflow status`, `workflow context` and `workflow report` name who asked for
+changes on which revision, with the reason marked as the person's own words. A
+text shows at most 1000 characters of the reason and then names
+`workflow history`, which has all of it. The approval of the next revision says
+that it follows the change request, not that it answers it: agent-loop does not
+judge that. It also says so when no Contract field changed since then.
+
+After a rejection (including older records that carry no `rejection_kind`), the
+task stays blocked: the next action is `decision_required` with no invocation,
+and the `contract_rejection` decision card names the rejected revision, who
+rejected it and why. Only a human may decide to re-plan it, by passing that exact
+revision:
 `workflow plan <task-id> --supersede --replan-rejected <revision> --by <human> ...`.
 The Contract store refuses any revision of a rejected Contract without that
 revision (also for direct API callers), refuses a stale or mismatched one, and
