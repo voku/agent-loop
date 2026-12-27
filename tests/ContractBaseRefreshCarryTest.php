@@ -18,12 +18,14 @@ use voku\AgentLoop\Execution\ExecutionState;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Execution\StageResult;
+use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\TaskContract;
-use voku\AgentLoop\Workflow\Transparency\ContractBoundary;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\Transparency\ContractBoundary;
+use voku\AgentLoop\Workflow\WorkflowContextCard;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 use voku\AgentSession\SessionStore;
 
@@ -127,7 +129,10 @@ final class ContractBaseRefreshCarryTest extends TestCase
         ], $carried->scopeExtension);
         self::assertSame(TaskContract::SCOPE_EXTENSION_BASE_REFRESH, $carried->approvalCarryKind());
         self::assertSame(TaskContract::SCOPE_EXTENSION_BASE_REFRESH, ContractBoundary::fromContract($carried)->toArray()['approval_carry_kind']);
-        self::assertSame('carried from revision 1 across a base refresh', TaskContract::carriedApprovalLabel(1, $carried->approvalCarryKind()));
+        self::assertStringEndsWith(
+            ', carried from revision 1 across a base refresh',
+            (new WorkflowContextCard(MessageCatalog::forLanguage('en')))->approval(['by' => 'lars', 'approval_carried_from_revision' => 1, 'approval_carry_kind' => $carried->approvalCarryKind()]),
+        );
     }
 
     /** #1593: one unreadable archived revision degrades the refresh to an ordinary candidate instead of erroring out. */
