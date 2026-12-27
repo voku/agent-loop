@@ -81,7 +81,7 @@ The `execution_plan` reference names the pipeline stages that `finish` will requ
 - `missing_plan`: the plan file of the open Run is gone. Its required reviews are unknown, so it cannot close; `agent-loop enter <task-id>` restores the plan. When a new plan would not match the recorded stage results, or the Run continued from an earlier revision, `enter` refuses, writes no plan and names the way out: restore the file from a copy, or plan the task again with `workflow plan <task-id> --supersede`.
 - `stale`, `invalid` or `none`: otherwise.
 
-The post-approval host work reads only `prepared`. While that pipeline is not started or still pending, the host work names its stages. Once the pipeline is complete, it says so. For the `manual` profile it says that no stages are required. Otherwise the host work is the plain sentence. `selected` is informational for hosts before `enter`.
+The post-approval host work reads only `prepared`. While that pipeline is not started or still pending, the host work names its stages. Once the pipeline is complete, nothing is left to implement: while current validation evidence is missing or stale and none has failed, the next step is the command `agent-loop finish <task-id>`. When the workspace changed after the reviews, `finish` says so and names `pipeline recover`; at any other gate the host work says that the pipeline is complete. For the `manual` profile it says that no stages are required. Otherwise the host work is the plain sentence. `selected` is informational for hosts before `enter`.
 
 Every reference identifies its owner and observation mode. File-backed evidence
 uses project-relative paths and SHA-256 digests. Mutable state is not copied merely

@@ -269,6 +269,8 @@ final class RunPolicyEvaluatorTest extends TestCase
             'observation_mode' => 'checked',
             'profile' => 'manual',
             'stages' => [],
+            // As the manifest projects it: without stages the pipeline is complete before any work is done.
+            'pipeline' => ['state' => 'complete'],
         ];
 
         $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, []);
@@ -279,9 +281,45 @@ final class RunPolicyEvaluatorTest extends TestCase
         );
     }
 
-    public function testHostWorkSaysACompletedPipelineIsCompleteInsteadOfNamingItsStages(): void
+    public function testACompletedPipelineIsFinishedWhileOnlyCurrentValidationEvidenceIsMissing(): void
+    {
+        foreach (['validation', 'integrity'] as $gate) {
+            $references = $this->completedPipelineReferences($gate);
+
+            $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, []);
+
+            self::assertSame('agent-loop finish ABC-123', $policy->nextAction, $gate);
+            self::assertSame('command', $policy->nextActionKind, $gate);
+            self::assertSame(
+                ['executable' => 'agent-loop', 'arguments' => ['finish', 'ABC-123'], 'template' => false],
+                $policy->nextActionInvocation?->toArray(),
+                $gate,
+            );
+            self::assertTrue($policy->mutationAllowed, $gate . ': finish validates only while the Run is still open for changes.');
+        }
+    }
+
+    public function testACompletedPipelineKeepsTheHostWorkOfAFailedValidationAndOfOtherGates(): void
+    {
+        $references = $this->completedPipelineReferences('validation');
+        $references['verification']['validation_failed'] = true;
+        $failed = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, []);
+        self::assertSame('host_work', $failed->nextActionKind);
+        self::assertStringStartsWith('change the implementation so the declared validation passes', $failed->nextAction);
+
+        $other = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $this->completedPipelineReferences('implementation'), []);
+        self::assertSame('host_work', $other->nextActionKind);
+        self::assertSame(
+            'perform the approved host-native implementation for ABC-123 before calling agent-loop finish ABC-123; the standard execution pipeline of this Run is already complete',
+            $other->nextAction,
+        );
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    private function completedPipelineReferences(string $gate): array
     {
         $references = $this->hostWorkReferences();
+        $references['verification']['gate'] = $gate;
         $references['execution_plan'] = [
             'owner' => 'agent-loop',
             'state' => 'prepared',
@@ -290,12 +328,7 @@ final class RunPolicyEvaluatorTest extends TestCase
             'pipeline' => ['state' => 'complete'],
         ];
 
-        $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, []);
-
-        self::assertSame(
-            'perform the approved host-native implementation for ABC-123 before calling agent-loop finish ABC-123; the standard execution pipeline of this Run is already complete',
-            $policy->nextAction,
-        );
+        return $references;
     }
 
     /** @return iterable<string, array{array<string, mixed>}> */

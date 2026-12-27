@@ -20,6 +20,7 @@ use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowCloseReadinessInspector;
 use voku\AgentLoop\Workflow\WorkflowReviewPreparer;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
+use voku\AgentLoop\Workflow\WorkflowStatusCommand;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
@@ -123,27 +124,77 @@ final class CloseReadinessPipelineCompletionTest extends TestCase
     }
 
     /**
-     * GH-1142 item 3: once the pipeline is complete, the host work must not
-     * ask for the pipeline again; while a stage is pending, the manifest
-     * projects that stage from the bound execution state.
+     * Once the pipeline is complete, nothing is left to implement: every front door names finish, as pipeline status
+     * does, whether the validation evidence is missing or stale. While a stage is pending, the manifest projects that
+     * stage from the bound execution state (GH-1142 item 3).
      */
-    public function testHostWorkAfterACompletedPipelineSaysItIsCompleteInsteadOfNamingItsStages(): void
+    public function testACompletedPipelineIsFinishedInsteadOfImplementedAgain(): void
     {
         $pending = (new RunManifestProjector($this->run->root))->project('VER-1')->references['execution_plan'] ?? null;
         self::assertIsArray($pending);
         self::assertSame('prepared', $pending['state'] ?? null);
         self::assertSame(['state' => 'in_progress', 'current_stage' => 'verify'], $pending['pipeline'] ?? null);
 
+        $base = ImplementationSnapshot::capture($this->run->root, $this->contract());
         self::assertTrue((new ExecutionGateway($this->run->root))->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
         $this->adoptCandidate();
 
-        $manifest = (new RunManifestProjector($this->run->root))->project('VER-1');
-        self::assertSame(['state' => 'complete'], $manifest->references['execution_plan']['pipeline'] ?? null);
-        self::assertSame('host_work', $manifest->nextActionKind, $manifest->nextAction);
-        self::assertSame(
-            'perform the approved host-native implementation for VER-1 before calling agent-loop finish VER-1; the surgical execution pipeline of this Run is already complete',
-            $manifest->nextAction,
-        );
+        self::assertSame(['state' => 'complete'], (new RunManifestProjector($this->run->root))->project('VER-1')->references['execution_plan']['pipeline'] ?? null);
+        self::assertSame('validation', $this->readinessFirstFailure()['gate'] ?? null);
+        $this->assertEveryFrontDoorNamesFinish();
+
+        (new ValidationEvidenceStore())->record($this->session(), 1, 'php -l src/Foo.php', ValidationStatus::PASSED, 0, 10, 'fixture', implementationSnapshot: $base->digest);
+        self::assertSame('integrity', $this->readinessFirstFailure()['gate'] ?? null);
+        $this->assertEveryFrontDoorNamesFinish();
+
+        [, $finished] = $this->finish();
+        self::assertStringStartsWith('agent-loop finish VER-1 --reviewed-report-sha256 sha256:', (string) ($finished['next_action'] ?? ''));
+    }
+
+    public function testAFinishThatCannotValidateNamesTheReasonAndNotItself(): void
+    {
+        $this->run->remove();
+        $this->run = new VerifyStageRunFixture(inPlace: true);
+        // Changes the scope only once the ignored file vendor/broken exists, so verify passes and finish cannot validate.
+        $this->run->reachVerifyWith(self::CANDIDATE, [
+            'php -l src/Foo.php',
+            "php -r \"is_file('vendor/broken') && file_put_contents('src/Foo.php', PHP_EOL, FILE_APPEND);\"",
+        ]);
+        self::assertTrue((new ExecutionGateway($this->run->root))->runDeterministicStage('VER-1', 'verify', $this->run->root)->complete());
+        self::assertSame('agent-loop finish VER-1', $this->policy()->nextAction);
+        mkdir($this->run->root . '/vendor');
+        self::assertTrue(touch($this->run->root . '/vendor/broken'));
+
+        [$exit, $payload] = $this->finish();
+
+        self::assertSame(1, $exit);
+        self::assertSame('host_work', $payload['next_action_kind'] ?? null);
+        self::assertNull($payload['next_action_invocation'] ?? null);
+        self::assertStringStartsWith("resolve why finish stopped: Validation command 'php -r ", (string) ($payload['next_action'] ?? ''));
+        self::assertStringEndsWith('refusing stale validation evidence; then repeat finish', (string) ($payload['next_action'] ?? ''));
+    }
+
+    private function assertEveryFrontDoorNamesFinish(): void
+    {
+        self::assertStringContainsString("\nNext: agent-loop finish VER-1\n", $this->captured(fn (): int => (new HostFrontDoorApplication($this->run->root))->run('enter', ['VER-1'])));
+        $enter = json_decode($this->captured(fn (): int => (new HostFrontDoorApplication($this->run->root))->run('enter', ['VER-1', '--format=json'])), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($enter);
+        self::assertSame(['agent-loop finish VER-1', 'command'], [$enter['next_action'] ?? null, $enter['next_action_kind'] ?? null]);
+        self::assertStringContainsString("\nNext:\n  agent-loop finish VER-1\n", $this->captured(fn (): int => (new WorkflowStatusCommand($this->run->root))->run(['VER-1'])));
+        self::assertStringContainsString("next [command]: agent-loop finish VER-1\n", $this->captured(fn (): int => (new WorkflowStatusCommand($this->run->root))->run(['--all'])));
+    }
+
+    /** @param \Closure(): int $command */
+    private function captured(\Closure $command): string
+    {
+        ob_start();
+        try {
+            $command();
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+
+        return $output;
     }
 
     private function policy(): RunPolicyEvaluation
