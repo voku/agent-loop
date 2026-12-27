@@ -33,7 +33,7 @@ use voku\AgentLoop\Run\RunRetirementStore;
  *     findings: list<array{id: string, severity: string, message: string, evidence: list<string>}>
  * }
  * @phpstan-type PipelineReport array{
- *     status: 'none'|'unreadable'|'in_progress'|'attention'|'complete'|'retired',
+ *     status: 'none'|'unreadable'|'in_progress'|'attention'|'complete',
  *     retired_as: string|null,
  *     current_stage: string|null,
  *     current_attempt: int|null,
@@ -77,18 +77,20 @@ final readonly class RunPipelineReport
             return ['status' => 'unreadable'] + self::EMPTY;
         }
 
-        return $retiredAs === null ? $report : ['status' => 'retired', 'retired_as' => $retiredAs] + $report;
+        return ['retired_as' => $retiredAs] + $report;
     }
 
     /** What a retired Contract or Run ended as; a retired task has no next step, whatever its history says. */
     private function retiredAs(string $taskId): ?string
     {
-        if ((new TaskContractStore($this->rootPath))->find($taskId)?->isRetired() === true) {
+        $contract = (new TaskContractStore($this->rootPath))->find($taskId);
+        if ($contract?->isRetired() === true) {
             return 'rejected';
         }
         $run = (new GovernedRunStore($this->rootPath))->find($taskId);
 
-        return $run === null ? null : (new RunRetirementStore($this->rootPath))->findForRun($run)?->status;
+        // The retired Run of an earlier revision stays on disk until the Run of the next one is entered.
+        return $run === null || $run->contractRevision !== $contract?->revision ? null : (new RunRetirementStore($this->rootPath))->findForRun($run)?->status;
     }
 
     /** @return PipelineReport */
@@ -107,11 +109,7 @@ final readonly class RunPipelineReport
 
         // A recovery reopens a complete pipeline because the content changed; the results before it no longer count,
         // although the state names their candidate until the next build is accepted.
-        $reopenedAt = 0;
-        foreach ($state->recoveryHistory as $recovery) {
-            $reopenedAt = max($reopenedAt, $recovery['history_count']);
-        }
-
+        $reopenedAt = max([0, ...array_column($state->recoveryHistory, 'history_count')]);
         $evidence = new ExecutionEvidenceStore($this->rootPath);
         $built = false;
         $results = [];

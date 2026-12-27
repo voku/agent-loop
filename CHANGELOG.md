@@ -2,8 +2,9 @@
 
 ### Added
 
-- `workflow report <task-id> --format card` prints the short form of the report, to pick a task up again after a break or in a new context: goal, Contract revision, last accepted state, the files its results name, the latest result of every check and review, and what a review that did not pass asks for. It comes from the report data, needs no file of its own and changes nothing. It marks a result that belongs to an earlier state, counts the findings and remarks it leaves out and never says that a finding is resolved. When the history is damaged, lacks an evidence record or names another Run, Contract revision or plan, it shows no result.
-- `workflow report` now shows what the pipeline of the Run recorded; a Run with several build and review rounds showed only `Review: stale`. The text lists the latest result of each review. JSON, additive: `pipeline` with `status`, `retired_as`, `current_stage`, `current_attempt`, `attention`, `accepted_state`, `files`, `excluded_files`, `stages` and `results`.
+- `workflow report <task-id> --format card` prints the short form of the report, to pick a task up again after a break or in a new context: goal, Contract revision, last accepted state, the files its results name, the latest result of every check and review, and what a review that did not pass asks for. It comes from the report data, needs no file of its own and changes nothing. It marks a result that belongs to an earlier state, counts the results, findings and remarks it leaves out and never says that a finding is resolved. When the history is damaged, lacks an evidence record or names another Run, Contract revision or plan, it shows no result.
+- The verification receipt in `workflow report` names its Contract revision when that is not the current one; it read as if it belonged to the task as planned now.
+- `workflow report` now shows what the pipeline of the Run recorded; a Run with several build and review rounds showed only `Review: stale`. The text lists the latest result of each review; the HTML page is unchanged. JSON, additive: `pipeline` with `status`, `retired_as`, `current_stage`, `current_attempt`, `attention`, `accepted_state`, `files`, `excluded_files`, `stages` and `results`.
 
 ## [0.24.6] - 2026-12-26
 

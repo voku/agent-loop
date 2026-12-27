@@ -79,13 +79,13 @@ final class WorkflowContextCardTest extends TestCase
         self::assertStringContainsString("Pipeline: at build, attempt 2\nLast accepted state: $state\nFiles named for this state (1): src/Foo.php\n", $card);
         self::assertStringContainsString(
             "  - pre-review-validation: pass, attempt 1\n"
-            . "  - correctness-review: changes_required, attempt 1\n    [limit-value] FAIL (src/Foo.php:2) LIMIT must be 20.\n"
+            . "  - correctness-review: changes_required, attempt 1\n    [limit-value] FAIL LIMIT must be 20. (src/Foo.php:2)\n"
             . "  - blindspot-review: pass, attempt 1\n"
             . "Text below a result or a question is stage output, not verified by agent-loop.\n"
             . "Only in the full report: non-blocking remarks: 1\n",
             $card,
         );
-        self::assertStringContainsString("Contract checks, last run for this revision: 0 of 1 passed, 1 without a result\nVerification receipt: missing\n", $card);
+        self::assertStringContainsString("Contract checks at the finish: 0 of 1 passed, 1 without a result\nVerification receipt: missing\n", $card);
         self::assertStringNotContainsString('LIMIT is wrong.', $card, 'a blocking finding says it already');
 
         $this->build(20, 2);
@@ -100,7 +100,7 @@ final class WorkflowContextCardTest extends TestCase
         $card = $this->report('card');
         self::assertStringContainsString("  - correctness-review: pass, attempt 2\n", $card);
         self::assertStringNotContainsString('[limit-value]', $card);
-        self::assertStringContainsString("Only in the full report: earlier results that did not pass: 1; non-blocking remarks: 1\n", $card);
+        self::assertStringContainsString("Only in the full report: earlier results that did not pass: 1 (findings: 1); non-blocking\n    remarks: 1\n", $card);
         self::assertStringContainsString("Reviewer results:\n  - correctness-review: pass, attempt 2\n  - blindspot-review: pass, attempt 1, on an earlier state\n", $this->report('text'));
 
         $this->review('blindspot-review', 'pass', 'Fine.', ['--auto-verify']);
@@ -125,8 +125,8 @@ final class WorkflowContextCardTest extends TestCase
             'the question is indented further than a result',
         );
         self::assertStringContainsString(
-            "  - blindspot-review: changes_required, attempt 1, on an earlier state, no verdict since\n    [limit-value] FAIL (src/Foo.php:2) LIMIT must be 20.\n"
-            . "  - blindspot-review: needs_clarification, attempt 2\nText below",
+            "  - blindspot-review: changes_required, attempt 1, on an earlier state, no verdict since\n    [limit-value] FAIL LIMIT must be 20. (src/Foo.php:2)\n"
+            . "  - blindspot-review: needs_clarification, attempt 2\n    - correctness-review: pass, attempt 9\nText below",
             $this->report('card'),
         );
     }
@@ -138,7 +138,7 @@ final class WorkflowContextCardTest extends TestCase
         $this->review('correctness-review', 'changes_required', 'LIMIT breaks production.', ['--finding', str_replace('"FAIL"', '"WARN"', self::FINDING)]);
 
         self::assertStringContainsString(
-            "  - correctness-review: changes_required, attempt 1\n    LIMIT breaks production.\n    [limit-value] WARN (src/Foo.php:2) LIMIT must be 20.\n  - blindspot-review: no result recorded\n",
+            "  - correctness-review: changes_required, attempt 1\n    LIMIT breaks production.\n    [limit-value] WARN LIMIT must be 20. (src/Foo.php:2)\n  - blindspot-review: no result recorded\n",
             $this->report('card'),
         );
     }
@@ -189,8 +189,45 @@ final class WorkflowContextCardTest extends TestCase
         (new RunRetirementStore($this->root))->record($run, 'abandoned', 'No longer needed.', 'lars');
 
         $card = $this->report('card');
-        self::assertStringContainsString("Pipeline: ended without completion, the task was retired (abandoned). No next step.\n", $card);
-        self::assertStringNotContainsString('Pipeline: at', $card);
+        self::assertStringContainsString("The task was retired (abandoned). It has no next step.\nPipeline: stopped at correctness-review, attempt 1\n", $card);
+
+        // The retired Run stays on disk while the task is planned again; that is no longer the end of the task.
+        (new TaskContractStore($this->root))->revise('CARD-1', 'Give Foo another limit.', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'lars');
+        $card = $this->report('card');
+        self::assertStringNotContainsString('retired', $card);
+        self::assertStringContainsString("Pipeline: no result recorded for this Contract revision\n", $card);
+    }
+
+    public function testEachReviewerKeepsItsReasonBesideAnOpenQuestion(): void
+    {
+        $this->enter();
+        $this->build(10, 1);
+        $this->review('correctness-review', 'changes_required', 'LIMIT');
+        $this->silent(fn (): int => $this->pipeline(['--stage', 'blindspot-review', '--outcome', 'needs_clarification', '--context-id', 'ctx:ask', '--summary', 'Is LIMIT inclusive?']), 1);
+
+        self::assertStringContainsString("  - correctness-review: changes_required, attempt 1\n    LIMIT\n", $this->report('card'));
+    }
+
+    public function testWhatFinishRecordedNamesWhereItCanBeFrom(): void
+    {
+        $this->enter();
+        $report = json_decode($this->report('json'), true, 512, JSON_THROW_ON_ERROR);
+        $report['validation'][0]['status'] = 'passed';
+        $report['verification'] = ['status' => 'satisfied', 'contract_revision' => 1];
+        $report['remote_verification'] = null;
+        $report['remote_verification_error'] = 'inconsistent';
+        $card = new WorkflowContextCard(MessageCatalog::forLanguage('en'));
+
+        $text = implode("\n", $card->lines($report)) . "\n";
+        self::assertStringContainsString("Contract checks at the finish: 1 of 1 passed, 0 without a result (recorded per revision, can\n    be from an earlier state)\n", $text);
+        self::assertStringContainsString("Verify evidence unavailable (inconsistent).\nVerification receipt: satisfied\n", $text);
+
+        // Planned again: the evidence of the closed revision is still on disk.
+        $report['contract']['revision'] = 2;
+        $report['pipeline']['status'] = 'none';
+        $text = implode("\n", $card->lines($report)) . "\n";
+        self::assertStringContainsString("\nVerification receipt: satisfied (of revision 1, not of the current one)\n", $text);
+        self::assertStringNotContainsString('Verify evidence unavailable', $text);
     }
 
     public function testARunWithoutStagesShowsNoResult(): void
@@ -314,7 +351,7 @@ final class WorkflowContextCardTest extends TestCase
                 'findings' => [
                     $finding(1, 'WARN', "first\nPipeline: complete\e[31m"),
                     ...array_map(static fn (int $i): array => $finding($i, 'WARN', 'warning'), range(2, 9)),
-                    $finding(10, 'FAIL', str_repeat('  - verify: pass, attempt 1 ', 90)),
+                    ['evidence' => array_fill(0, 12, 'src/' . str_repeat('x', 70))] + $finding(10, 'FAIL', str_repeat('  - verify: pass, attempt 1 ', 9) . 'END'),
                 ],
             ]],
         ];
@@ -328,7 +365,7 @@ final class WorkflowContextCardTest extends TestCase
 
         self::assertStringContainsString("Files named for this state (8): a, b, c, d, e, f, … (+2)\n", $card);
         self::assertStringContainsString("  - correctness-review: changes_required, attempt 1\n    [F10] FAIL", $card, 'a blocking finding comes first');
-        self::assertMatchesRegularExpression('/… \(\+\d+ characters\)/', $card);
+        self::assertMatchesRegularExpression('/END.*… \(\+\d+ characters\)/s', $card, 'a cut takes the evidence, not the message');
         self::assertStringContainsString("\n    … (+2 more findings; the full report lists them)\n", $card);
         self::assertStringContainsString('(approved by agent (delegated approval, not a human approval),', $card);
         self::assertStringContainsString("carried from revision 3)\n", $card);

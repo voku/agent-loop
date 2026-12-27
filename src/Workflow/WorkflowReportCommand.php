@@ -598,8 +598,7 @@ final readonly class WorkflowReportCommand
             echo TerminalText::line('Verify · ' . $row['command'] . ' · ' . $row['url'] . ' · '
                 . ($row['coverage'] === 'declared' ? $catalog->text('Observed mapped steps. No human attested.') : sprintf($catalog->text('Attested by %s'), $row['attested_by']))) . "\n";
         }
-        $verification = $report['verification'];
-        echo sprintf($catalog->text('Verification receipt: %s'), $verification['status']) . "\n";
+        echo (new WorkflowContextCard($catalog))->receipt($report) . "\n";
         $recall = $report['recall'];
         echo sprintf(
             $catalog->text('Recall: %s, outcome draft %s, %d logged outcome(s)'),
@@ -609,12 +608,8 @@ final readonly class WorkflowReportCommand
         ) . "\n";
         $review = $report['review'];
         echo sprintf($catalog->text('Review: %s'), $review['exists'] ? ($review['invalid'] ? $catalog->text('invalid') : $review['status']) : $missing) . "\n";
-        $reviews = (new WorkflowContextCard($catalog))->reviewLines($report['pipeline']);
-        if ($report['pipeline']['status'] === 'unreadable') {
-            echo (new WorkflowContextCard($catalog))->unreadable() . "\n";
-        } elseif ($reviews !== []) {
-            echo $catalog->text('Reviewer results') . ":\n" . implode("\n", $reviews) . "\n";
-        }
+        $reviews = (new RunPipelineLines($report['pipeline']))->reviews($catalog);
+        echo $reviews === [] ? '' : implode("\n", $reviews) . "\n";
         $learning = $report['learning'];
         echo sprintf(
             $catalog->text('Learning: %s, %d finding(s), %d proposal(s), %d outcome(s), Run decision %s'),
