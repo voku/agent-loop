@@ -428,6 +428,21 @@ final class ContractApprovalPolicyTest extends TestCase
         self::assertSame($normalize($outputs[0]), $normalize($outputs[1]));
     }
 
+    public function testAQuickTaskCountsNoHumanDecisionUntilAHumanApprovesARevision(): void
+    {
+        $this->commitConfig(self::HUMAN);
+        $this->frontDoor('quick', self::TASK, 'Edit Foo', '--file=src/Foo.php', '--format=json');
+        $decisions = fn (): int => $this->decode($this->workflow('process-review', self::TASK, '--format', 'json')[1])['observations']['recorded_contract_decisions'];
+        self::assertSame(0, $decisions());
+        self::assertSame('approved', $this->decode($this->workflow('history', self::TASK, '--format', 'json')[1])['revisions'][0]['outcome'], 'the history stays as it is');
+        self::assertStringContainsString('<td>Recorded decisions</td><td>0</td>', $this->workflow('report', self::TASK, '--format', 'html')[1]);
+
+        $this->plan('--supersede', '--goal', 'Edit Foo again.');
+        self::assertSame(0, $decisions());
+        $this->approve('lars', revision: '2');
+        self::assertSame(1, $decisions());
+    }
+
     public function testTheWizardNeverRecommendsDelegation(): void
     {
         $this->commitConfig(self::HUMAN);

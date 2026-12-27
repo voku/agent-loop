@@ -132,6 +132,23 @@ final class DecisionExplanationSurfaceTest extends TestCase
         self::assertSame(1, $counts['current_run_same_stage_candidate_validation_repeats']);
     }
 
+    /** `quick` approves its own Contract, so the count of human decisions, and of their explanations, leaves it out. */
+    public function testProcessReviewCountsNoAutomaticApprovalAsADecision(): void
+    {
+        $row = static fn (string $outcome, string $actor): array => ['outcome' => $outcome, 'actor' => $actor, 'association' => 'associated', 'delta' => null, 'execution' => null];
+        $quick = $row('approved', TaskContract::FAST_PATH_APPROVER);
+        $count = static fn (array ...$rows): array => array_values(array_intersect_key(
+            ProcessReviewCommand::summarize(array_values($rows)),
+            ['contract_revisions' => 0, 'recorded_contract_decisions' => 0, 'decisions_with_available_explanation' => 0],
+        ));
+
+        self::assertSame([1, 0, 0], $count($quick));
+        self::assertSame([2, 0, 0], $count($quick, $row('carried', TaskContract::FAST_PATH_APPROVER)));
+        self::assertSame([2, 1, 1], $count($quick, $row('approved', 'lars')));
+        self::assertSame([4, 3, 3], $count($quick, $row('rejection', 'lars'), $row('change_request', 'lars'), $row('approved', 'lars')));
+        self::assertSame([1, 0, 0], $count($row('delegated', 'claude')));
+    }
+
     public function testProcessReviewReportsStageTimesAndReworkRoundsOfTheCurrentRunFromAcceptedTimesOnly(): void
     {
         $at = static fn (string $stage, string $time, string $outcome = 'pass'): array => ['stage' => $stage, 'outcome' => $outcome, 'accepted_at' => '2026-12-18T' . $time . '+00:00', 'candidate' => 'a'];
