@@ -1203,7 +1203,7 @@ These remain useful when additional inspection is needed:
 ```bash
 vendor/bin/agent-loop workflow status <task-id> --format=json [--details]
 vendor/bin/agent-loop workflow context <task-id> --format=json
-vendor/bin/agent-loop workflow report <task-id> --format=json
+vendor/bin/agent-loop workflow report <task-id> --format json
 vendor/bin/agent-loop verify --task-id=<task-id>
 ```
 
