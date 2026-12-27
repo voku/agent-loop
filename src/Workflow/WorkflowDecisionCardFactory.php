@@ -517,7 +517,9 @@ final readonly class WorkflowDecisionCardFactory
                     ...($remoteChoice === null ? [] : [$remoteChoice]),
                     ...($repairChoice === null ? [] : [$repairChoice]),
                     ...($runId === null ? [] : [$this->choice('execution_attention', 'retire_run', $this->t('End the Run'), $this->t('Retire this exact Run as abandoned instead of continuing; the code and the board stay as they are, and a later Run needs its own decision.'), TaskValidity::retireRunCommand($taskId, $runId))]),
-                    $this->choice('execution_attention', 'inspect', $this->t('Inspect first'), $this->t('Show the pipeline state and the full Attention message; no decision is recorded.'), 'agent-loop pipeline status ' . $taskId . ' --format=json'),
+                    $kind === 'review_changes_required'
+                        ? $this->choice('execution_attention', 'inspect', $this->t('Inspect first'), $this->t('Show the latest review results with their findings; no decision is recorded.'), 'agent-loop workflow report ' . $taskId . ' --format card')
+                        : $this->choice('execution_attention', 'inspect', $this->t('Inspect first'), $this->t('Show the pipeline state and the full Attention message; no decision is recorded.'), 'agent-loop pipeline status ' . $taskId . ' --format=json'),
                 ];
                 break;
             case 'risk_acceptance':

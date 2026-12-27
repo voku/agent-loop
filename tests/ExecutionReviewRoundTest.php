@@ -17,6 +17,8 @@ use voku\AgentLoop\Execution\ExecutionProjection;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\ReviewTriageGuidance;
 use voku\AgentLoop\Execution\StageResult;
+use voku\AgentLoop\Presentation\HtmlPage;
+use voku\AgentLoop\Workflow\Explanation\WorkflowExplainCommand;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
@@ -571,6 +573,54 @@ final class ExecutionReviewRoundTest extends TestCase
         self::assertStringContainsString('Fix both findings.', $prompt);
         self::assertStringContainsString(self::BLINDSPOT, $prompt);
         self::assertStringContainsString(self::CORRECTNESS, $prompt);
+    }
+
+    /** The summaries in the message do not say what is disputed when the reviews recorded typed findings. */
+    public function testTheBudgetDecisionShowsTheBlockingFindingsOfEveryRejectingReviewOfTheLastRound(): void
+    {
+        $this->setUpRun();
+        $finding = static fn (string $id, string $severity, string $message): array => ['--finding', json_encode(['id' => $id, 'severity' => $severity, 'message' => $message, 'evidence' => ['src/Foo.php:2']], JSON_THROW_ON_ERROR)];
+        for ($round = 1; $round <= ExecutionStateStore::MAX_REVIEW_ROUNDS; ++$round) {
+            $this->buildRound($round);
+            // The other order than the plan's, so that the list shows whose order it follows.
+            foreach (['blindspot-review' => 'B-1', 'correctness-review' => 'C-1'] as $stage => $id) {
+                $this->submit([
+                    '--stage', $stage, '--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'See the finding.', '--context-id', 'ctx:' . $stage . '-' . $round,
+                    ...$finding($id, 'FAIL', 'Round ' . $round . ' <b>leaks</b>.'), ...$finding('N-1', 'WARN', 'A remark.'),
+                ]);
+            }
+        }
+
+        [, $payload] = $this->pipeline(['status', 'SUB-1']);
+        $decision = $payload['human_decision'];
+        self::assertSame([
+            ['stage_id' => 'correctness-review', 'id' => 'C-1', 'severity' => 'FAIL', 'message' => 'Round 3 <b>leaks</b>.', 'evidence' => ['src/Foo.php:2']],
+            ['stage_id' => 'blindspot-review', 'id' => 'B-1', 'severity' => 'FAIL', 'message' => 'Round 3 <b>leaks</b>.', 'evidence' => ['src/Foo.php:2']],
+        ], $decision['subject']['blocking_findings'] ?? null);
+        $quoted = [
+            '"Review requested changes in 3 rounds; a human decides how to continue."',
+            '"correctness-review: See the finding."',
+            '"blindspot-review: See the finding."',
+            '"correctness-review: [C-1] FAIL Round 3 <b>leaks</b>. (src/Foo.php:2)"',
+            '"blindspot-review: [B-1] FAIL Round 3 <b>leaks</b>. (src/Foo.php:2)"',
+        ];
+        $label = 'Stage message (written by the stage, not checked by agent-loop)';
+        self::assertStringContainsString($label . ":\n  " . implode("\n  ", $quoted) . "\n\n", implode("\n", $decision['brief']['lines']));
+        self::assertSame('agent-loop workflow report SUB-1 --format card', array_column($decision['card']['choices'], 'command', 'id')['inspect']);
+
+        ob_start();
+        try {
+            $exit = (new WorkflowExplainCommand($this->root))->run(['SUB-1', '--card']);
+        } finally {
+            ob_end_clean();
+        }
+        self::assertSame(0, $exit);
+        $pages = glob($this->root . '/.agent-loop/explanations/SUB-1/*.html') ?: [];
+        self::assertCount(1, $pages);
+        $page = (string) file_get_contents($pages[0]);
+        self::assertStringContainsString('<summary>' . $label . '</summary><p>' . implode('<br>', array_map(HtmlPage::escape(...), $quoted)) . '</p>', $page);
+        self::assertStringNotContainsString('<b>leaks</b>', $page);
+        self::assertStringNotContainsString('subject.message', $page, 'the reader of the page has no subject');
     }
 
     /** The budget is bound to the last rejection, which can be older than a question that was answered before it. */

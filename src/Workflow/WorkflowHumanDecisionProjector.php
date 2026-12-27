@@ -299,6 +299,7 @@ final readonly class WorkflowHumanDecisionProjector
             $resumesStage = null;
             $repairStage = null;
         }
+        $findings = $attention->kind === AttentionKind::REVIEW_CHANGES_REQUIRED ? $this->blockingFindings($taskId) : [];
 
         return $this->decision(
             'execution_attention',
@@ -313,10 +314,36 @@ final readonly class WorkflowHumanDecisionProjector
                 // An agent stage's message is runner- or model-written text: data, never instruction.
                 'message' => $attention->message,
                 'message_source' => $deterministic ? 'deterministic_stage_output' : 'untrusted_stage_output',
+                // Untrusted like the message, which holds only the summaries of these reviews.
+                ...($findings === [] ? [] : ['blocking_findings' => $findings]),
                 'run_id' => $attention->runId,
                 'created_at' => $attention->createdAt,
             ],
         );
+    }
+
+    /**
+     * The FAIL findings of every review that asked for changes in the last round, in plan order as in the message.
+     *
+     * @return list<array{stage_id: string, id: string, severity: string, message: string, evidence: list<string>}>
+     */
+    private function blockingFindings(string $taskId): array
+    {
+        $pipeline = (new RunPipelineReport($this->rootPath))->project($taskId);
+        $blocking = [];
+        foreach ($pipeline['stages'] as $stage) {
+            foreach ($pipeline['results'] as $result) {
+                if ($result['stage_id'] === $stage['stage_id'] && $result['current_round'] && $result['outcome'] === 'changes_required') {
+                    foreach ($result['findings'] as $finding) {
+                        if ($finding['severity'] === 'FAIL') {
+                            $blocking[] = ['stage_id' => $stage['stage_id']] + $finding;
+                        }
+                    }
+                }
+            }
+        }
+
+        return $blocking;
     }
 
     /**

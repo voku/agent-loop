@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Workflow\Explanation\DecisionCardSnapshot;
+use voku\AgentLoop\Workflow\Explanation\DecisionExplanation;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskValidity;
@@ -547,7 +548,7 @@ final class WorkflowDecisionBriefTest extends TestCase
               Resolve and rework: Record the resolution; the pipeline continues at build.
               End the Run: Retire this exact Run as abandoned instead of continuing; the code and the
                 board stay as they are, and a later Run needs its own decision.
-              Inspect first: Show the pipeline state and the full Attention message; no decision is
+              Inspect first: Show the latest review results with their findings; no decision is
                 recorded.
             Next: a human answers. Full card: agent-loop enter DEMO-1 --details
             TEXT];
@@ -863,6 +864,48 @@ final class WorkflowDecisionBriefTest extends TestCase
             $rows = $message($brief($kind, $text));
             self::assertCount(5, $rows, $name);
             self::assertSame(WorkflowTextRows::wrap('  "' . WorkflowTextRows::clean($text) . '"', true, 4, static fn (int $hidden): string => '" … (+' . ($hidden - 1) . ' characters)'), array_slice($rows, 1), $name);
+        }
+    }
+
+    public function testTheBlockingFindingsAreCutLikeTheReportCardCutsThem(): void
+    {
+        $this->cli(['plan', 'DEMO-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Add a bar() method to Foo.', '--validation', 'php -l src/Foo.php']);
+        $findings = [];
+        foreach (['correctness-review' => 10, 'blindspot-review' => 1] as $stage => $count) {
+            for ($number = 1; $number <= $count; ++$number) {
+                $findings[] = ['stage_id' => $stage, 'id' => 'F-' . $number, 'severity' => 'FAIL', 'message' => $number === 1 ? str_repeat('The fallback branch returns the capitalised form. ', 30) : 'Wrong.', 'evidence' => []];
+            }
+        }
+        $subject = ['attention_id' => 'attention:1', 'stage_id' => 'correctness-review', 'resumes_stage_id' => 'build', 'run_id' => 'run:DEMO-1:1', 'attention_kind' => 'review_changes_required', 'message_source' => 'untrusted_stage_output', 'message' => 'Wrong.', 'blocking_findings' => $findings];
+        $card = WorkflowDecisionCardFactory::forRoot($this->root)->forDecision('execution_attention', 'DEMO-1', 'agent-loop workflow attention DEMO-1 --resolve attention:1 --by <actor>', $subject);
+
+        $lines = WorkflowDecisionBrief::forCard($card, $subject)['lines'];
+
+        $from = (int) array_search('  "Wrong."', $lines, true);
+        self::assertStringStartsWith('  "correctness-review: [F-1] FAIL The fallback branch', $lines[$from + 1]);
+        self::assertMatchesRegularExpression('/" … \(\+\d+ characters\)$/', $lines[$from + 10], 'a finding takes ten rows');
+        self::assertSame('  "correctness-review: [F-2] FAIL Wrong."', $lines[$from + 11]);
+        self::assertSame('  "correctness-review: [F-8] FAIL Wrong."', $lines[$from + 17]);
+        // The other review keeps its own share, and the count of what is left out is agent-loop's own text.
+        self::assertStringStartsWith('  "blindspot-review: [F-1] FAIL The fallback branch', $lines[$from + 18]);
+        self::assertSame('  … (+2 more findings; the full report lists them)', $lines[$from + 28]);
+        self::assertSame('', $lines[$from + 29]);
+    }
+
+    public function testThePageQuotesAClarificationWholeAlsoWhenItIsLongerThanOneBlock(): void
+    {
+        $this->cli(['plan', 'DEMO-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Add a bar() method to Foo.', '--validation', 'php -l src/Foo.php']);
+        $label = 'Stage message (written by the stage, not checked by agent-loop)';
+        foreach (['May I change src/' . str_repeat('Long', 40) . '.php?' => 1, str_repeat('May bar() return an empty string? ', 300) . 'End.' => 2] as $question => $blocks) {
+            $subject = ['attention_id' => 'attention:1', 'stage_id' => 'build', 'resumes_stage_id' => 'build', 'run_id' => 'run:DEMO-1:1', 'attention_kind' => 'clarification_required', 'message_source' => 'untrusted_stage_output', 'message' => $question];
+            $action = 'agent-loop workflow attention DEMO-1 --resolve attention:1 --by <actor>';
+            $card = WorkflowDecisionCardFactory::forRoot($this->root)->forDecision('execution_attention', 'DEMO-1', $action, $subject)->toArray();
+
+            $document = DecisionExplanation::fromJson(DecisionCardSnapshot::document('DEMO-1', ['task_id' => 'DEMO-1', 'type' => 'execution_attention', 'action' => $action, 'subject' => $subject, 'card' => $card]));
+
+            $shown = array_filter($document->blocks, static fn (array $block): bool => ($block['title'] ?? null) === $label);
+            self::assertCount($blocks, $shown);
+            self::assertSame('"' . $question . '"', implode('', array_column($shown, 'body')));
         }
     }
 

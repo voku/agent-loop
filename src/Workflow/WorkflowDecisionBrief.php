@@ -24,8 +24,8 @@ use voku\AgentLoop\Workflow\Explanation\ExplanationTable;
  * exact repeats and what every Contract approval states alike (that it blocks all work, the standing Unknown entries,
  * each choice's effect but that of "Approve and continue autonomously", which names the committed approval policy)
  * stay in the card alone; WorkflowDecisionBriefCoverageTest classifies every card field. Three values
- * are cut, each marked where it stops: the goal of a decision that is not a Contract approval, the message a
- * stage wrote, unless that message is the clarification the human is asked to answer, and, in the approval of a
+ * are cut, each marked where it stops: the goal of a decision that is not a Contract approval, the message and the
+ * findings a stage wrote, unless it is the clarification the human is asked to answer, and, in the approval of a
  * revision after the first, a difference whose full text stands in the Contract above it (changes()). Presentation
  * only: the brief records nothing and grants nothing.
  */
@@ -55,8 +55,8 @@ final readonly class WorkflowDecisionBrief
     }
 
     /**
-     * @param array<string, mixed> $subject the decision subject; only an Attention's stage message is read from it,
-     *        because the card keeps model-written stage text out of its own fields
+     * @param array<string, mixed> $subject the decision subject; only an Attention's stage message and blocking
+     *        findings are read from it, because the card keeps model-written stage text out of its own fields
      * @param DecisionExplanation|null $explanation the agent's saved explanation of exactly this decision
      * @param bool $explanationMissing the project asks for an explanation and none is saved for this decision
      * @param bool $settingsChanged the project configuration differs between the compared revision and this one
@@ -774,9 +774,24 @@ final readonly class WorkflowDecisionBrief
     }
 
     /**
+     * What stageMessage() quotes, for the decision page, which wraps by itself.
+     *
+     * @param array<string, mixed> $subject
+     * @return list<string>
+     */
+    public static function quotedStageMessage(array $subject, MessageCatalog $catalog): array
+    {
+        $section = [];
+        (new self($catalog))->stageMessage($section, $subject);
+
+        return $section[0]['values'] ?? [];
+    }
+
+    /**
      * The message of an agent stage, quoted and cut: model-written text that agent-loop did not check. A
      * clarification is the question the human answers, so it is quoted whole. The findings of a review round are
-     * quoted one by one. A deterministic stage's message is not quoted; its failing checks are the card's own lines.
+     * quoted one by one, and so are the blocking findings the reviews recorded, as many and as long as the report
+     * card shows them. A deterministic stage's message is not quoted; its failing checks are the card's own lines.
      *
      * @param list<array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>}> $section
      * @param array<string, mixed> $subject
@@ -795,14 +810,33 @@ final readonly class WorkflowDecisionBrief
         // After a review round with several findings the budget decision is about each of them (#1868): the opening
         // sentence and every finding start on a row of their own and are cut separately, so a long finding hides none.
         $findings = ($subject['attention_kind'] ?? null) === 'review_changes_required' ? ExecutionStateStore::roundFindings($stored) : [];
-        $parts = $findings === [] ? [$message] : array_map(self::clean(...), [explode("\n", $stored, 2)[0], ...$findings]);
+        $texts = $findings === [] ? [$message] : array_map(self::clean(...), [explode("\n", $stored, 2)[0], ...$findings]);
+        $parts = array_map(static fn (string $text): array => [$text, $limit], $texts);
+        /** @var list<array{stage_id: string, id: string, severity: string, message: string, evidence: list<string>}> $blocking */
+        $blocking = $subject['blocking_findings'] ?? [];
+        $counts = [];
+        $hidden = 0;
+        foreach ($blocking as $finding) {
+            $stageId = $finding['stage_id'];
+            $counts[$stageId] = ($counts[$stageId] ?? 0) + 1;
+            if ($counts[$stageId] > RunPipelineLines::FINDINGS) {
+                ++$hidden;
+            } else {
+                $parts[] = [self::clean($stageId . ': ' . RunPipelineLines::finding($finding)), RunPipelineLines::FINDING_ROWS];
+            }
+        }
         $values = [];
         $rows = [];
-        foreach ($parts as $part) {
+        foreach ($parts as [$part, $partLimit]) {
             // No span of model-written text is kept whole: a word wider than a row is split, so the cut holds.
-            $partRows = WorkflowTextRows::wrap('  "' . $part . '"', true, $limit, $more);
-            $values[] = self::joined($partRows);
+            $partRows = WorkflowTextRows::wrap('  "' . $part . '"', true, $partLimit, $more);
+            $values[] = $partLimit === null ? '"' . $part . '"' : self::joined($partRows);
             $rows = [...$rows, ...$partRows];
+        }
+        if ($hidden > 0) {
+            $left = sprintf($this->t('… (+%d more findings; the full report lists them)'), $hidden);
+            $values[] = $left;
+            $rows[] = '  ' . $left;
         }
         $this->add($section, 'field', $label, $values, false, [$label . ':', ...$rows]);
     }

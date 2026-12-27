@@ -86,6 +86,7 @@ return [
     'Which Run the Attention belongs to, so ending the Run is not offered.' => 'Zu welchem Run die Attention gehört; das Beenden des Runs wird daher nicht angeboten.',
     'End the Run' => 'Den Run beenden',
     'Retire this exact Run as abandoned instead of continuing; the code and the board stay as they are, and a later Run needs its own decision.' => 'Genau diesen Run als aufgegeben beenden, statt weiterzumachen; Code und Board bleiben, wie sie sind, und ein späterer Run braucht eine eigene Entscheidung.',
+    'Show the latest review results with their findings; no decision is recorded.' => 'Die letzten Review-Ergebnisse mit ihren Befunden zeigen; keine Entscheidung wird festgehalten.',
     'Show the pipeline state and the full Attention message; no decision is recorded.' => 'Den Pipeline-Zustand und die vollständige Attention-Meldung zeigen; keine Entscheidung wird festgehalten.',
     'Decision required: accept a named risk' => 'Entscheidung erforderlich: ein benanntes Risiko akzeptieren',
     'Close is blocked; the owner allows it only with an explicitly accepted risk.' => 'Der Abschluss ist blockiert; der Owner erlaubt ihn nur mit einem ausdrücklich akzeptierten Risiko.',
