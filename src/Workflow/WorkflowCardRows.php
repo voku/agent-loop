@@ -17,6 +17,9 @@ final class WorkflowCardRows
     /** @var list<string> */
     private array $lines = [];
 
+    /** @var list<array{indent: int, text: string}> */
+    private array $entries = [];
+
     public function __construct(private readonly MessageCatalog $catalog)
     {
     }
@@ -25,13 +28,12 @@ final class WorkflowCardRows
     public function add(string $line, ?int $limit = null): void
     {
         $indent = substr($line, 0, strspn($line, ' '));
-        array_push($this->lines, ...WorkflowTextRows::wrap(
-            $indent . WorkflowTextRows::clean($line),
-            $limit !== null,
-            $limit,
-            fn (int $hidden): string => ' ' . sprintf($this->text('… (+%d characters)'), $hidden),
-            hang: self::HANG,
-        ));
+        $text = WorkflowTextRows::clean($line);
+        $more = fn (int $hidden): string => ' ' . sprintf($this->text('… (+%d characters)'), $hidden);
+        array_push($this->lines, ...WorkflowTextRows::wrap($indent . $text, $limit !== null, $limit, $more, hang: self::HANG));
+        $kept = $limit === null ? $text : mb_strimwidth($text, 0, $limit * WorkflowTextRows::WIDTH, '', 'UTF-8');
+        $hidden = mb_strlen($text) - mb_strlen($kept);
+        $this->entries[] = ['indent' => strlen($indent), 'text' => $kept . ($hidden === 0 ? '' : $more($hidden))];
     }
 
     public function text(string $english): string
@@ -43,5 +45,15 @@ final class WorkflowCardRows
     public function lines(): array
     {
         return $this->lines;
+    }
+
+    /**
+     * The same rows before they are wrapped, for a page that wraps by itself. A cut leaves about as much as in lines().
+     *
+     * @return list<array{indent: int, text: string}>
+     */
+    public function entries(): array
+    {
+        return $this->entries;
     }
 }

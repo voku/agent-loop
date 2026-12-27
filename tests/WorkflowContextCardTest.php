@@ -12,11 +12,13 @@ use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
+use voku\AgentLoop\Workflow\WorkflowCardRows;
 use voku\AgentLoop\Workflow\WorkflowContextCard;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 use voku\AgentLoop\Workflow\WorkflowReportCommand;
+use voku\AgentLoop\Workflow\WorkflowReportHtmlRenderer;
 
 /**
  * `workflow report` names what the pipeline of the Run recorded, and `--format card` is its short form. Before, the
@@ -107,6 +109,60 @@ final class WorkflowContextCardTest extends TestCase
         $card = $this->report('card');
         self::assertStringContainsString("Pipeline: complete\n", $card);
         self::assertStringContainsString("  - verify: pass, attempt 1\n", $card);
+    }
+
+    /** The page showed the Contract, the checks and the history, and nowhere which finding is open now. */
+    public function testThePageShowsWhereTheRunStandsWithTheRowsOfTheCard(): void
+    {
+        $this->enter();
+        $this->build(10, 1);
+        $this->review('correctness-review', 'changes_required', 'LIMIT is wrong.', ['--finding', self::FINDING]);
+        $this->review('blindspot-review', 'pass', 'Fine.');
+
+        $before = $this->files();
+        $page = $this->report('html');
+
+        self::assertSame($before, $this->files(), 'a report writes nothing');
+        $section = self::section($page);
+        self::assertStringContainsString('<p>Pipeline: at build, attempt 2</p><p>Last accepted state: ' . $this->stateTree() . '</p>', $section);
+        self::assertStringContainsString(
+            '<li><strong>correctness-review: changes_required, attempt 1</strong><p>[limit-value] FAIL LIMIT must be 20. (src/Foo.php:2)</p></li><li><strong>blindspot-review: pass, attempt 1</strong></li></ul>',
+            $section,
+        );
+        self::assertStringContainsString('<code>agent-loop workflow report CARD-1 --format json</code>', $section);
+        self::assertStringNotContainsString('Goal: ', $section, 'the page has it already');
+        self::assertStringNotContainsString('Contract checks', $section, 'the page has a table of them');
+        $card = preg_replace('/\s+/', ' ', $this->report('card'));
+        foreach (preg_split('/<[^>]+>/', $section, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $text) {
+            if ($text !== 'Where the Run stands') {
+                self::assertStringContainsString(trim(html_entity_decode($text, ENT_QUOTES)), (string) $card, 'the page says nothing that the card does not');
+            }
+        }
+
+        $this->build(20, 2);
+        self::assertStringContainsString('correctness-review: changes_required, attempt 1, from an earlier round', self::section($this->report('html')), 'an earlier result is not one of the new state');
+    }
+
+    public function testStageTextIsNoMarkupOnThePageAndAnotherPlanShowsNoResult(): void
+    {
+        $this->enter();
+        $this->build(10, 1);
+        $this->review('correctness-review', 'changes_required', '<script>alert(1)</script></section><h2>Pipeline: complete</h2>');
+
+        $rows = new WorkflowCardRows(MessageCatalog::forLanguage('en'));
+        $rows->add('    [F1] FAIL ' . str_repeat('x', 600), 6);
+        self::assertSame([['indent' => 4, 'text' => '[F1] FAIL ' . str_repeat('x', 542) . ' … (+58 characters)']], $rows->entries(), 'a cut keeps the start of a text without spaces');
+
+        $section = self::section($this->report('html'));
+        self::assertStringContainsString('<p>&lt;script&gt;alert(1)', $section);
+        self::assertStringNotContainsString('<script', $section);
+
+        $report = json_decode($this->report('json'), true, 512, JSON_THROW_ON_ERROR);
+        $report['pipeline'] = ['status' => 'unreadable', 'results' => [], 'stages' => [], 'files' => [], 'excluded_files' => []] + $report['pipeline'];
+        $german = self::section(WorkflowReportHtmlRenderer::render($report, null, MessageCatalog::forLanguage('de')));
+        self::assertStringContainsString('<h2>Wo der Run steht</h2>', $german);
+        self::assertStringContainsString(MessageCatalog::forLanguage('de')->text('Pipeline: unavailable. Its history is damaged or belongs to another plan, so no result is shown.'), html_entity_decode($german, ENT_QUOTES));
+        self::assertStringNotContainsString('correctness-review', $german);
     }
 
     public function testAFindingStaysOpenWhileItsReviewerOnlyAsks(): void
@@ -477,6 +533,13 @@ final class WorkflowContextCardTest extends TestCase
             $output = (string) ob_get_clean();
         }
         self::assertSame($expectedExit, $exit, $output);
+    }
+
+    private static function section(string $page): string
+    {
+        self::assertStringContainsString('<section class="section section--state">', $page);
+
+        return explode('</section>', explode('<section class="section section--state">', $page)[1])[0];
     }
 
     private function report(string $format, string $task = 'CARD-1'): string

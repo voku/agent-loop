@@ -34,6 +34,7 @@ final readonly class WorkflowReportHtmlRenderer
         $contract = $report['contract'];
         $html = '<header class="page-head"><p class="eyebrow">' . self::e($this->t('agent-loop · historical evidence')) . '</p><h1>' . self::e($title)
             . '</h1><p>' . self::e($contract['goal'] ?? $this->t('No recorded goal')) . '</p></header>'
+            . $this->state($report)
             . '<section class="section section--authority"><h2>' . self::e($this->t('Contract and Run')) . '</h2>'
             . self::table([$this->t('Record'), $this->t('Value')], [
                 [$this->t('Contract revision'), $contract['revision']],
@@ -68,6 +69,34 @@ final readonly class WorkflowReportHtmlRenderer
             . '<footer class="page-foot">' . self::e($this->t('Local snapshot · May contain private project data. Review before sharing.')) . '</footer>';
 
         return HtmlPage::fromPackageResources()->render($title, $this->catalog->language, $html);
+    }
+
+    /**
+     * Where the Run stands, in the words of the card. Its goal, Contract and checks are left out: the page has them.
+     *
+     * @param array<string, mixed> $report
+     */
+    private function state(array $report): string
+    {
+        $rows = new WorkflowCardRows($this->catalog);
+        (new RunPipelineLines($report['pipeline']))->card($rows);
+        $html = '';
+        $open = '';
+        foreach ($rows->entries() as $entry) {
+            $isResult = $entry['indent'] === 2;
+            // What a stage wrote stands below its result, or below the row that names what the Run waits for.
+            if ($entry['indent'] > 2) {
+                $html .= '<p>' . self::e($entry['text']) . '</p>';
+
+                continue;
+            }
+            $html .= $open === '' ? '' : ($isResult ? '</li>' : '</li></ul>');
+            $html .= $isResult ? ($open === '' ? '<ul class="facts-list">' : '') . '<li><strong>' . self::e(substr($entry['text'], 2)) . '</strong>' : '<p>' . self::e($entry['text']) . '</p>';
+            $open = $isResult ? '</li></ul>' : '';
+        }
+
+        return '<section class="section section--state"><h2>' . self::e($this->t('Where the Run stands')) . '</h2>' . $html . $open
+            . '<p>' . self::e($this->t('Full report: ')) . '<code>' . self::e(WorkflowContextCard::fullReport($report)) . '</code></p></section>';
     }
 
     /** @param list<array<string, string>>|null $records */

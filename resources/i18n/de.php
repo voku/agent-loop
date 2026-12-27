@@ -564,6 +564,7 @@ return [
     'Run report · %s' => 'Run-Bericht · %s',
     'agent-loop · historical evidence' => 'agent-loop · historische Belege',
     'No recorded goal' => 'Kein festgehaltenes Ziel',
+    'Where the Run stands' => 'Wo der Run steht',
     'Contract and Run' => 'Contract und Run',
     'Record' => 'Eintrag',
     'Value' => 'Wert',
