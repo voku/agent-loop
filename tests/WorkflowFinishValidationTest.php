@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -12,6 +13,8 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\ValidationDiagnostic;
+use voku\AgentLoop\Workflow\ValidationDiagnosticStore;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
@@ -121,6 +124,69 @@ final class WorkflowFinishValidationTest extends TestCase
         self::assertSame('No test was executed, so this command proves nothing; check its path, filter and group, and whether all tests were skipped', $repair['errors'][0]['message']);
     }
 
+    public function testAFailedValidationSaysWhyInOneLineAndNamesRepair(): void
+    {
+        $long = str_repeat('x', 300);
+        file_put_contents($this->root . '/check.php', "<?php\necho \"PHPUnit\\n\\n1) FooTest::testBar\\nFailed\\tasserting \\e that " . $long . "\\n--- Expected\\n+++ Actual\\n\\n/app/tests/FooTest.php:7\\n\";\nexit(1);\n");
+        $this->prepareRun('FINISH-WHY', 'php check.php');
+        $error = mb_strimwidth('/app/tests/FooTest.php:7 - FooTest::testBar: Failed    asserting  that ' . $long, 0, 200, '…', 'UTF-8');
+
+        $finish = $this->finish('FINISH-WHY')['payload'];
+
+        self::assertStringContainsString('php check.php (failed); details: ' . $error . ' (agent-loop repair FINISH-WHY shows more); if the cause', $finish['next_action']);
+        self::assertSame($finish['next_action'], $this->finish('FINISH-WHY', 'enter')['payload']['next_action']);
+
+        // repair refuses a third failure, so the answer does not send the agent there.
+        $diagnostics = new ValidationDiagnosticStore($this->root);
+        $diagnostics->incrementRepairAttempt('FINISH-WHY', 1);
+        $diagnostics->incrementRepairAttempt('FINISH-WHY', 1);
+        self::assertStringContainsString('details: ' . $error . '; if the cause', $this->finish('FINISH-WHY')['payload']['next_action']);
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function outputsWithoutAReport(): iterable
+    {
+        $trace = "Stack trace:\n#0 deep.php(5): a()\n#1 deep.php(4): b()\n#2 deep.php(3): c()\n#3 deep.php(2): d()\n#4 {main}\n  thrown in deep.php on line 9\n";
+        yield 'one line, which is all there is' => ["FAIL: 199 is not 237\n", 'FAIL: 199 is not 237'];
+        yield 'a script that dies' => ["PHP Fatal error:  Uncaught RuntimeException: rate missing in deep.php:9\n" . $trace, 'deep.php:9 - Fatal error: Uncaught RuntimeException: rate missing (agent-loop repair FINISH-OUT shows more)'];
+        // Not called an error, and cut in front: a tool sums up at the end.
+        yield 'many lines' => [str_repeat("src/a.ts(1,3): error TS2322: Type 'string' is not assignable to type 'number'.\n", 8) . "Found 8 errors.\n", "is not assignable to type 'number'. | Found 8 errors. (agent-loop repair FINISH-OUT shows more)"];
+    }
+
+    #[DataProvider('outputsWithoutAReport')]
+    public function testTheReasonOfAnyOtherCheckComesFromItsOutputAndNamesRepairOnlyForMore(string $output, string $detail): void
+    {
+        file_put_contents($this->root . '/check.php', "<?php\necho " . var_export($output, true) . ";\nexit(1);\n");
+        $this->prepareRun('FINISH-OUT', 'php check.php');
+
+        $action = $this->finish('FINISH-OUT')['payload']['next_action'];
+
+        self::assertStringContainsString($detail . '; if the cause', $action);
+        self::assertStringContainsString('php check.php (failed); details: ', $action);
+    }
+
+    /** @return iterable<string, array{int, string, string}> */
+    public static function diagnosticsOfAnotherFailure(): iterable
+    {
+        yield 'an earlier Run' => [1, 'php check.php', '2026-01-01T00:00:00+00:00'];
+        yield 'another Contract revision' => [2, 'php check.php', '2999-01-01T00:00:00+00:00'];
+        yield 'another check' => [1, 'php other.php', '2999-01-01T00:00:00+00:00'];
+    }
+
+    #[DataProvider('diagnosticsOfAnotherFailure')]
+    public function testADiagnosticOfAnotherFailureIsNotGivenAsTheReason(int $revision, string $command, string $recordedAt): void
+    {
+        file_put_contents($this->root . '/check.php', "<?php\nexit(1);\n");
+        $this->prepareRun('FINISH-OTHER', 'php check.php');
+        $this->finish('FINISH-OTHER');
+        (new ValidationDiagnosticStore($this->root))->record(new ValidationDiagnostic('FINISH-OTHER', $revision, $command, 1, '', 'generic', [['message' => 'old error']], $recordedAt));
+
+        $payload = $this->finish('FINISH-OTHER')['payload'];
+
+        self::assertStringContainsString('php check.php (failed); if the cause', $payload['next_action']);
+        self::assertNull($payload['manifest']['references']['verification']['repair_action']);
+    }
+
     public function testFinishHandlesLargeStderrWithoutDeadlock(): void
     {
         // 128KB of stderr before exiting; would deadlock sequential reads
@@ -174,11 +240,11 @@ final class WorkflowFinishValidationTest extends TestCase
     }
 
     /** @return array{exit: int, payload: array<string, mixed>} */
-    private function finish(string $taskId): array
+    private function finish(string $taskId, string $command = 'finish'): array
     {
         ob_start();
         try {
-            $exit = (new HostFrontDoorCommand($this->root))->run('finish', [$taskId, '--format=json']);
+            $exit = (new HostFrontDoorCommand($this->root))->run($command, [$taskId, '--format=json']);
             $stdout = ob_get_contents();
         } finally {
             ob_end_clean();

@@ -17,6 +17,7 @@ final class JsonAnswer
         'gate' => true,
         'reason' => true,
         'validation_failed' => true,
+        'repair_action' => true,
         'recall_outcome_draft' => true,
         'host_work' => true,
         'learning_disposition' => true,

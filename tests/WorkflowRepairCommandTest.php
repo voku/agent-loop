@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\ValidationDiagnostic;
 use voku\AgentLoop\Workflow\ValidationDiagnosticStore;
@@ -175,14 +176,6 @@ PHPSTAN;
     public function testManifestProjectsRepairActionOnValidationFailure(): void
     {
         $store = new ValidationDiagnosticStore($this->root);
-        $diagnostic = ValidationDiagnostic::fromExecution(
-            'TASK-104',
-            1,
-            'php -l src/Broken.php',
-            255,
-            "PHP Parse error: syntax error in src/Broken.php on line 1\n",
-        );
-        $store->record($diagnostic);
 
         $contracts = new TaskContractStore($this->root);
         $contracts->create(
@@ -201,7 +194,7 @@ PHPSTAN;
         // Record failed evidence so readiness sees validation failed
         $sessionsRoot = (new \voku\AgentLoop\ProjectLayout($this->root))->sessionsRoot();
         $session = (new \voku\AgentSession\SessionStore())->create($sessionsRoot, 'TASK-104', by: 'tester');
-        $run = (new \voku\AgentLoop\Run\GovernedRunStore($this->root))->prepare($contracts->load('TASK-104'), $session, $this->root . '/.agent-loop/learning');
+        ManualProfileLifecycleFixture::run($this->root, $contracts->load('TASK-104'), $session, $this->root . '/.agent-loop/learning');
         $snapshot = \voku\AgentLoop\Workflow\ImplementationSnapshot::capture($this->root, $contracts->load('TASK-104'));
         (new \voku\AgentSession\ValidationEvidenceStore())->record(
             $session,
@@ -213,6 +206,14 @@ PHPSTAN;
             'tester',
             implementationSnapshot: $snapshot->digest,
         );
+        $diagnostic = ValidationDiagnostic::fromExecution(
+            'TASK-104',
+            1,
+            'php -l src/Broken.php',
+            255,
+            "PHP Parse error: syntax error in src/Broken.php on line 1\n",
+        );
+        $store->record($diagnostic);
 
         $manifest = (new \voku\AgentLoop\Run\RunManifestProjector($this->root))->project('TASK-104');
         self::assertSame('agent-loop repair TASK-104', $manifest->references['verification']['repair_action'] ?? null);

@@ -592,12 +592,18 @@ A failing validation may return:
 
 ```text
 next_action_kind = host_work
-next_action = change the implementation so the declared validation passes: ...
+next_action = change the implementation so the declared validation passes: ... (failed); details: ... (agent-loop repair DEMO-1 shows more); ...
 ```
 
 That is deliberate: re-running the command that just observed the same failing
 implementation would not make progress. Fix the implementation, then call
 `finish` again.
+
+`details` is one line from the output of the failed command: the first error that
+`finish` recognised, else the end of the output. When there is more, it names
+`agent-loop repair DEMO-1`, which prints what `finish` stored without running the
+command again. After two repair attempts that command asks for a human instead,
+and `finish` no longer names it.
 
 After the approved task reaches review, `finish --format=json` may return a
 review `command_template` plus `review_presentation`. Surface the generated HTML

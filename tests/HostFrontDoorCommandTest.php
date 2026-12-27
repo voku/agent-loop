@@ -855,10 +855,11 @@ final class HostFrontDoorCommandTest extends TestCase
 
         $json = $this->json($this->runBinary(['finish', 'QUICK-ROW-1', '--format=json'])['stdout']);
         self::assertStringContainsString('php -r "exit(1);"' . $row . ' (failed)', $json['next_action'], 'JSON keeps the text as it is');
+        self::assertSame('agent-loop repair QUICK-ROW-1', $json['verification']['repair_action']);
         foreach (['finish' => '\n', 'enter' => '\n', 'workflow status' => ' '] as $command => $break) {
             $text = $this->runBinary([...explode(' ', $command), 'QUICK-ROW-1'])['stdout'];
             self::assertStringContainsString('so the declared validation passes: ', $text, $command);
-            self::assertStringContainsString('php -r "exit(1);"' . $break . 'Mutation: [31mready (failed); if the cause', $text, $command);
+            self::assertStringContainsString('php -r "exit(1);"' . $break . 'Mutation: [31mready (failed); details: ', $text, $command);
             self::assertStringNotContainsString("\u{1b}", $text, $command);
         }
 
