@@ -14,6 +14,7 @@ use voku\AgentLoop\Tests\ExecutionValidationRepairCapTest;
 use voku\AgentLoop\Tests\InitToolsCommandTest;
 use voku\AgentLoop\Tests\ProjectLayoutOwnershipTest;
 use voku\AgentLoop\Tests\ProductionDevDependencyBoundaryTest;
+use voku\AgentLoop\Tests\QuickDefaultValidationTest;
 use voku\AgentLoop\Tests\RealIssueEvidenceToolBoundaryTest;
 use voku\AgentLoop\Tests\WorkflowCloseCommandTest;
 
@@ -36,6 +37,7 @@ enum ArchitectureRules implements RuleIdentifier
     case ExternalToolsStayOptional;
     case WorkflowActorIsAttribution;
     case RecordedFactsAreRead;
+    case EveryUncommittedLineCounts;
 
     public function getDefinition(): RuleDef
     {
@@ -104,6 +106,17 @@ enum ArchitectureRules implements RuleIdentifier
                 changeGuidance: 'Counting or comparing recorded values is fine. If a value you need is not recorded, record it when the '
                     . 'result is accepted. A missing record is unknown and equals nothing. Only data from before the record existed '
                     . 'may be worked out, with a comment that says so.',
+            ),
+            self::EveryUncommittedLineCounts => new RuleDef(
+                statement: 'Every uncommitted line of a file counts towards the 60 lines of a quick fix, also a line that was there before the task.',
+                tier: Tier::Important,
+                owner: 'voku/agent-loop',
+                rationale: 'agent-loop cannot tell who wrote an uncommitted line. A version that counted only from the start of the '
+                    . 'task was built and rejected: an agent that edits first and runs quick afterwards has no limit any more.',
+                verifiedBy: [QuickDefaultValidationTest::class],
+                refs: ['docs/adr/0002-every-uncommitted-line-counts.md'],
+                changeGuidance: 'Do not leave lines out because they were there earlier. Say how many there are and never ask to undo '
+                    . 'them. A changelog is the only exception.',
             ),
         };
     }
