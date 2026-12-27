@@ -21,6 +21,7 @@ final class ProductionDevDependencyBoundaryTest extends TestCase
         $annotatedSources = [
             $sourceRoot . '/Execution/ExecutionGateway.php' => '#[Rule(ArchitectureRules::RecordedFactsAreRead)]',
             $sourceRoot . '/Execution/ExecutionStateStore.php' => '#[Rule(ArchitectureRules::RecordedFactsAreRead)]',
+            $sourceRoot . '/Workflow/HostFrontDoorCommand.php' => '#[Rule(ArchitectureRules::EveryUncommittedLineCounts)]',
             $sourceRoot . '/Workflow/WorkflowLearningRecorder.php' => '#[Rule(ArchitectureRules::WorkflowActorIsAttribution)]',
         ];
         $violations = [];

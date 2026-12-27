@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use ItpContext\Attribute\Rule;
+use voku\AgentLoop\Context\ArchitectureRules;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\Workflow\Explanation\DecisionBinding;
 use voku\AgentLoop\Workflow\Explanation\HostDecisionVisual;
@@ -1732,6 +1734,7 @@ final readonly class HostFrontDoorCommand
     }
 
     /** Why finish does not close this fast-path change; null while it keeps the declared scope and the line limit. */
+    #[Rule(ArchitectureRules::EveryUncommittedLineCounts)]
     private function fastPathRefusal(TaskContract $contract): ?string
     {
         $escalation = 'to standard contract: ' . implode(' ', ['agent-loop', ...self::fastPathEscalation($contract->taskId)])
