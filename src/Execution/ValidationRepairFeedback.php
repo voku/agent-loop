@@ -10,8 +10,8 @@ namespace voku\AgentLoop\Execution;
  * that an earlier release routed to build automatically still delivers its evidence.
  *
  * It skips history entries recorded for another candidate and keeps looking. Review-finding feedback
- * ({@see ExecutionGateway}) instead reads only the last history entry, so a newer result of any kind hides an older
- * review finding (#1529).
+ * ({@see ExecutionGateway}) skips only the stops of the repair stage itself (#1868): any other newer result, such as a
+ * failed validation or a completed build, hides an older review finding unless a human response rules on it.
  */
 final class ValidationRepairFeedback
 {

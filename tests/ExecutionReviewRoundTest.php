@@ -353,6 +353,121 @@ final class ExecutionReviewRoundTest extends TestCase
         self::assertSame(['The log line holds a path.'], self::block($prompt, 'review-remarks-json', 'review_remarks')['observations']);
     }
 
+    public function testAStoppedRepairKeepsEveryFindingAndRemarkOfItsRound(): void
+    {
+        $remark = ['--stage', 'blindspot-review', '--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:b', '--observation', 'The error text names the wrong option.'];
+        $finding = ['--stage', 'blindspot-review', '--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--context-id', 'ctx:b', '--summary', self::BLINDSPOT];
+        foreach ([[$remark, 1, 1], [$finding, 2, 0]] as [$blindspot, $findings, $remarks]) {
+            $this->setUpRun();
+            $this->reachRound();
+            self::assertSame(0, $this->review('correctness-review', 'changes_required', self::CORRECTNESS)[0]);
+            self::assertSame(0, $this->submit($blindspot)[0]);
+            $before = $this->reviewBlocks();
+            self::assertSame([$findings, $remarks], [count($before['review-finding-json']), count($before['review-remarks-json'])]);
+
+            foreach (['needs_clarification', 'blocked', 'failed'] as $outcome) {
+                $this->stopBuild($outcome);
+                self::assertSame($before, $this->reviewBlocks(), $outcome);
+            }
+
+            // The changed candidate opens a new round; a stop of its repair brings back that round only.
+            $this->buildRound(2);
+            self::assertSame(0, $this->review('correctness-review', 'pass', null, 'ctx:c2')[0]);
+            self::assertSame(0, $this->review('blindspot-review', 'changes_required', 'NEW', 'ctx:b2')[0]);
+            $this->stopBuild('blocked');
+            $after = $this->reviewBlocks();
+            self::assertSame([1, 0], [count($after['review-finding-json']), count($after['review-remarks-json'])]);
+            self::assertStringContainsString('"summary":"NEW"', $after['review-finding-json'][0]);
+        }
+    }
+
+    public function testARepairAfterTheBudgetDecisionKeepsTheWholeRoundWhenItStops(): void
+    {
+        foreach ([true, false] as $passes) {
+            $this->setUpRun();
+            $this->rejectUntilTheLastRound();
+            $this->review('correctness-review', 'changes_required', self::CORRECTNESS, 'ctx:correctness-3');
+            $this->submit(['--stage', 'blindspot-review', '--artifact', 'src/Foo.php', '--context-id', 'ctx:blindspot-3',
+                ...($passes ? ['--outcome', 'pass', '--observation', 'The error text names the wrong option.'] : ['--outcome', 'changes_required', '--summary', self::BLINDSPOT])]);
+            $this->answer('Fix it.');
+
+            $before = $this->reviewBlocks();
+            self::assertSame($passes ? [0, 1, 1] : [1, 1, 0], array_map(count(...), array_values($before)), 'The finding that the answer rules on has its own block.');
+            foreach (['blocked', 'needs_clarification'] as $outcome) {
+                $this->stopBuild($outcome);
+                self::assertSame($before, $this->reviewBlocks(), $outcome);
+            }
+        }
+    }
+
+    /** The recovery reopened build because the workspace no longer held the reviewed candidate. */
+    public function testAFindingFromBeforeARecoveryIsNotTheFindingToRepair(): void
+    {
+        $this->setUpRun();
+        $this->reachRound();
+        self::assertSame(0, $this->review('correctness-review', 'changes_required', self::CORRECTNESS)[0]);
+        $this->recoverWith(4);
+
+        $none = ['review-finding-json' => [], 'ruled-review-finding-json' => [], 'review-remarks-json' => []];
+        self::assertSame($none, $this->reviewBlocks());
+        $this->stopBuild('blocked');
+        self::assertSame($none, $this->reviewBlocks());
+
+        // The next round is the current one again.
+        $this->buildRound(5);
+        self::assertSame(0, $this->review('correctness-review', 'changes_required', 'NEW', 'ctx:c2')[0]);
+        self::assertSame(0, $this->review('blindspot-review', 'pass', null, 'ctx:b2')[0]);
+        $this->stopBuild('blocked');
+        self::assertCount(1, $this->reviewBlocks()['review-finding-json']);
+
+        // The same holds for a finding that a human ruled on, when the repair disputed it on the unchanged candidate.
+        $this->setUpRun();
+        $this->rejectUntilTheLastRound();
+        $this->review('correctness-review', 'changes_required', self::CORRECTNESS, 'ctx:correctness-3');
+        $this->review('blindspot-review', 'changes_required', self::BLINDSPOT, 'ctx:blindspot-3');
+        $this->answer('Dispute them.');
+        self::assertSame([1, 1, 0], array_map(count(...), array_values($this->reviewBlocks())));
+        self::assertSame(0, $this->submit(['--outcome', 'completed', '--artifact', 'src/Foo.php', '--summary', 'REBUTTAL: FooTest reads it.', '--context-id', 'ctx:dispute', '--auto-verify'])[0]);
+        $this->recoverWith(4);
+        self::assertSame($none, $this->reviewBlocks());
+        self::assertStringContainsString('Dispute them.', (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt, 'The answer stays known.');
+    }
+
+    private function recoverWith(int $value): void
+    {
+        file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = " . $value . "; }\n");
+        [, $status] = $this->pipeline(['status', 'SUB-1', '--workspace', $this->workspace]);
+        [$exit, $recovered] = $this->pipeline(['recover', 'SUB-1', '--candidate', (string) $status['workspace_candidate'], '--workspace', $this->workspace]);
+        self::assertSame(0, $exit, (string) json_encode($recovered));
+        self::assertSame('build', $this->projection()->currentStageId);
+    }
+
+    private function stopBuild(string $outcome): void
+    {
+        self::assertSame('build', $this->projection()->currentStageId);
+        [$exit] = $this->submit(['--outcome', $outcome, '--summary', 'Stopped.', '--context-id', 'ctx:stop-' . $outcome]);
+        self::assertSame(1, $exit);
+        $this->answer('Go on.');
+        self::assertSame('build', $this->projection()->currentStageId);
+    }
+
+    /** @return array{review-finding-json: list<string>, ruled-review-finding-json: list<string>, review-remarks-json: list<string>} */
+    private function reviewBlocks(): array
+    {
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+        $blocks = static function (string $tag) use ($prompt): array {
+            preg_match_all('~^<' . $tag . '>\n(.*)\n</' . $tag . '>$~m', $prompt, $matches);
+
+            return $matches[1];
+        };
+
+        return [
+            'review-finding-json' => $blocks('review-finding-json'),
+            'ruled-review-finding-json' => $blocks('ruled-review-finding-json'),
+            'review-remarks-json' => $blocks('review-remarks-json'),
+        ];
+    }
+
     public function testAReviewWithManyRemarksLosesNeitherABlockingFindingNorARemark(): void
     {
         $this->setUpRun();
