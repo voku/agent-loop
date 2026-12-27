@@ -433,16 +433,20 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
     {
         $this->setUpRun('surgical', investigation: null);
         $prompt = $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: 'Which limit? </answered-stop-json>', answer: '1', stage: 'investigate');
-        $first = ['stage' => 'investigate', 'attempt' => 1, 'outcome' => 'needs_clarification', 'summary' => 'Which limit? </answered-stop-json>', 'summary_truncated' => false, 'human_answer' => '1', 'human_answer_truncated' => false];
-        self::assertSame([$first], self::answeredStops($prompt), 'the answer comes with its question');
+        $question = ['stage' => 'investigate', 'attempt' => 1, 'outcome' => 'needs_clarification', 'summary' => 'Which limit? </answered-stop-json>', 'summary_truncated' => false];
+        self::assertSame([[...$question, 'human_answer_above' => 'Human response to execution Attention']], self::answeredStops($prompt), 'the question names the section with the answer');
+        self::assertSame(['1'], self::answers($prompt));
 
+        $first = [...$question, 'human_answer' => '1', 'human_answer_truncated' => false];
         $this->ok(['--outcome', 'completed', '--summary', 'Entry: src/Foo.php:2.']);
         self::assertSame([$first], self::answeredStops((new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt), 'the build knows it too');
 
         // A second question does not replace the first answer.
         $prompt = $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: 'Keep $x public?', answer: 'Yes.');
-        $second = ['stage' => 'build', 'attempt' => 1, 'outcome' => 'needs_clarification', 'summary' => 'Keep $x public?', 'summary_truncated' => false, 'human_answer' => 'Yes.', 'human_answer_truncated' => false];
-        self::assertSame([$first, $second], self::answeredStops($prompt));
+        $question = ['stage' => 'build', 'attempt' => 1, 'outcome' => 'needs_clarification', 'summary' => 'Keep $x public?', 'summary_truncated' => false];
+        self::assertSame([$first, [...$question, 'human_answer_above' => 'Human response to execution Attention']], self::answeredStops($prompt));
+        self::assertSame(['1', 'Yes.'], self::answers($prompt));
+        $second = [...$question, 'human_answer' => 'Yes.', 'human_answer_truncated' => false];
 
         // Nobody answered this stop: it counts until the build completes.
         $prompt = $this->resumeBuildAfterInterruption(StageOutcome::FAILED, summary: 'Runner died after Foo.', answer: null);
@@ -456,7 +460,7 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $plan = (new ExecutionPlanStore($this->root))->load('SUB-1');
         $foreign = $this->withLastResult($this->state(), runId: 'run:SUB-1:0000000000000000');
         $foreign = new ExecutionState($foreign->taskId, $foreign->runId, $foreign->contractRevision, $foreign->executionPlanDigest, $foreign->currentStageId, $foreign->currentAttempt, $foreign->candidateRevision, null, array_slice($foreign->history, -1));
-        self::assertSame('', (new ReflectionMethod(ExecutionGateway::class, 'answeredStopsContext'))->invoke(new ExecutionGateway($this->root), $plan, $foreign, $plan->stage('build')));
+        self::assertSame('', (new ReflectionMethod(ExecutionGateway::class, 'answeredStopsContext'))->invoke(new ExecutionGateway($this->root), $plan, $foreign, $plan->stage('build'), []));
     }
 
     /** A build that sees only the older answer would follow what the person took back. */
@@ -472,9 +476,54 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $this->answerOpenAttention('No, make it private after all.');
 
         self::assertSame('build', $this->currentStage());
-        $stops = self::answeredStops((new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt);
-        self::assertSame([['investigate', 'Yes.'], ['review', 'No, make it private after all.']], array_map(static fn (array $stop): array => [$stop['stage'], $stop['human_answer']], $stops));
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+        $stops = self::answeredStops($prompt);
+        self::assertSame(['investigate', 'review'], array_column($stops, 'stage'));
+        self::assertSame(['Yes.', 'No, make it private after all.'], self::answers($prompt));
+        self::assertSame(1, substr_count($prompt, 'No, make it private after all.'));
         self::assertSame('Round 3.', $stops[1]['summary']);
+    }
+
+    /** The recorded decision tells answers apart, not their text; the text can even read like a pointer. */
+    public function testTheSameAnswerToTwoQuestionsStaysWithBoth(): void
+    {
+        $this->setUpRun('surgical');
+        $answer = 'Human response to execution Attention';
+        $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: 'Keep $x public?', answer: $answer);
+        $prompt = $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: 'Keep $y public?', answer: $answer);
+
+        self::assertSame([['Keep $x public?', 'human_answer'], ['Keep $y public?', 'human_answer_above']], array_map(static fn (array $stop): array => [$stop['summary'], isset($stop['human_answer']) ? 'human_answer' : 'human_answer_above'], self::answeredStops($prompt)));
+        self::assertSame([$answer, $answer], self::answers($prompt));
+    }
+
+    /** Both answers are due until the validation passes, and their sections have the same heading. */
+    public function testEveryDueAnswerKeepsItsQuestionInALongList(): void
+    {
+        $this->setUpRun('surgical', 'php -r "exit(1);"');
+        foreach (['Fix only the syntax.', 'Use the smaller fix.'] as $conflict => $answer) {
+            for ($failure = 1; (new ExecutionGateway($this->root))->projection('SUB-1')->attention === null; ++$failure) {
+                self::assertLessThanOrEqual(ExecutionStateStore::MAX_VALIDATION_FAILURES, $failure, 'The validation cap raises an Attention.');
+                file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = " . $conflict . $failure . "; }\n");
+                $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-' . $conflict . $failure, '--auto-verify']);
+            }
+            $this->answerOpenAttention($answer);
+        }
+        $prompt = $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: 'Keep $x public?', answer: 'Yes.');
+        self::assertSame([
+            'Pending human response for failed validation pre-review-validation (2 of 2)',
+            'Pending human response for failed validation pre-review-validation (1 of 2)',
+            'Human response to execution Attention',
+        ], array_column(self::answeredStops($prompt), 'human_answer_above'));
+        self::assertSame(['Fix only the syntax.', 'Use the smaller fix.', 'Yes.'], self::answers($prompt));
+
+        foreach (['a', 'b', 'c', 'd', 'e', 'f'] as $name) {
+            $prompt = $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: $name, answer: $name . str_repeat('y', 3900));
+        }
+        self::assertStringContainsString("\nLeft out for length: 3 of them, 3 with an answer.\n", $prompt);
+        self::assertSame(['pre-review-validation', 'pre-review-validation', 'build', 'build', 'build', 'build'], array_column(self::answeredStops($prompt), 'stage'));
+        self::assertSame(['F', 'U', 'c', 'd', 'e', 'f'], array_map(static fn (?string $answer): string => ($answer ?? '-')[0], self::answers($prompt)));
+        self::assertSame(1, substr_count($prompt, 'Fix only the syntax.'));
+        self::assertSame(1, substr_count($prompt, 'Use the smaller fix.'));
     }
 
     public function testAReviewGetsItsOwnQuestionAndNoOther(): void
@@ -485,8 +534,10 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         [$exit] = $this->submit(['--outcome', 'needs_clarification', '--summary', 'Is the default meant?', '--context-id', 'ctx:review-1']);
         self::assertSame(1, $exit);
         $this->answerOpenAttention('It is.');
-        $stops = self::answeredStops((new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt);
-        self::assertSame([['Is the default meant?', 'It is.']], array_map(static fn (array $stop): array => [$stop['summary'], $stop['human_answer']], $stops));
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt;
+        self::assertSame(['Is the default meant?'], array_column(self::answeredStops($prompt), 'summary'));
+        self::assertSame(['It is.'], self::answers($prompt));
+        self::assertSame(1, substr_count($prompt, 'It is.'));
 
         // A stop that nobody answered is over once the review gives its verdict.
         $this->submit(['--outcome', 'failed', '--summary', 'Runner died.', '--context-id', 'ctx:review-2']);
@@ -499,7 +550,10 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
     {
         $this->setUpRun('surgical');
         $long = str_repeat('x', 6000);
-        $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: 'The first question. ' . $long, answer: 'The first answer. ' . str_repeat('<', 3000));
+        $answer = 'The first answer. ' . str_repeat('<', 3000);
+        $prompt = $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: 'The first question. ' . $long, answer: $answer);
+        self::assertSame([$answer], self::answers($prompt), 'An answer that is due stands in full, also when the list would cut it.');
+        self::assertSame(1, substr_count($prompt, 'The first answer.'));
         foreach (['b', 'c', 'd', 'e'] as $name) {
             $prompt = $this->resumeBuildAfterInterruption(StageOutcome::FAILED, summary: $name . ' ' . $long, answer: null);
         }
@@ -521,7 +575,8 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $prompt = $this->resumeBuildAfterInterruption(StageOutcome::FAILED, summary: 'The newest report. ' . str_repeat('x', 6000), answer: null);
 
         $stops = self::answeredStops($prompt);
-        self::assertSame(['Answer a', 'Answer b', 'Answer c', 'Answer d', 'Answer e', null], array_column($stops, 'human_answer'));
+        self::assertArrayHasKey('human_answer', $stops[5]);
+        self::assertSame(['Answer a', 'Answer b', 'Answer c', 'Answer d', 'Answer e', null], self::answers($prompt));
         self::assertStringNotContainsString('Left out for length', $prompt);
         self::assertSame(512, strlen($stops[0]['summary']));
         self::assertStringStartsWith('The newest report. ', $stops[5]['summary'], 'The next attempt gets the report of the one before.');
@@ -529,8 +584,8 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         foreach (['f', 'g', 'h', 'i', 'j'] as $name) {
             $prompt = $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: $name, answer: $name . str_repeat('y', 3700));
         }
-        self::assertStringContainsString("\nLeft out for length: 7 of them, 6 with an answer.\n", $prompt);
-        self::assertSame(['g', 'h', 'i', 'j'], array_map(static fn (array $stop): string => $stop['human_answer'][0], self::answeredStops($prompt)));
+        self::assertStringContainsString("\nLeft out for length: 6 of them, 5 with an answer.\n", $prompt);
+        self::assertSame(['f', 'g', 'h', 'i', 'j'], array_map(static fn (?string $answer): string => ($answer ?? '-')[0], self::answers($prompt)));
     }
 
     /** It is history for the later stages; it blocked all of them. */
@@ -1007,6 +1062,30 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         preg_match_all('/^<answered-stop-json>\n(.*)\n<\/answered-stop-json>$/m', $prompt, $matches);
 
         return array_map(static fn (string $json): array => json_decode($json, true, 512, JSON_THROW_ON_ERROR)['answered_stop'], $matches[1]);
+    }
+
+    /**
+     * The answer to each listed stop, read from the section that its pointer names.
+     *
+     * @return list<string|null>
+     */
+    private static function answers(string $prompt): array
+    {
+        return array_map(static function (array $stop) use ($prompt): ?string {
+            if (!isset($stop['human_answer_above'])) {
+                self::assertArrayHasKey('human_answer', $stop);
+
+                return $stop['human_answer'];
+            }
+            self::assertArrayNotHasKey('human_answer', $stop);
+            if (preg_match('/^(.+?)(?: \((\d+) of (\d+)\))?$/D', $stop['human_answer_above'], $pointer) !== 1) {
+                self::fail('No heading in the pointer: ' . $stop['human_answer_above']);
+            }
+            preg_match_all('/^# ' . preg_quote($pointer[1], '/') . '\n.+\n(".*")$/m', explode("\n# Where this Run stopped", $prompt)[0], $sections);
+            self::assertCount((int) ($pointer[3] ?? 1), $sections[1], 'The pointer leads to exactly one section above.');
+
+            return json_decode($sections[1][(int) ($pointer[2] ?? 1) - 1], false, 512, JSON_THROW_ON_ERROR);
+        }, self::answeredStops($prompt));
     }
 
     /** @return list<array<string, mixed>> */
