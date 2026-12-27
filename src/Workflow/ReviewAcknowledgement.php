@@ -6,6 +6,9 @@ namespace voku\AgentLoop\Workflow;
 
 final readonly class ReviewAcknowledgement
 {
+    /** The actor of the acknowledgement that finish writes by itself for a `quick` task: nobody reviewed it. */
+    public const string FAST_PATH_ACTOR = 'fast-path-auto-review';
+
     public function __construct(
         public string $runId,
         public string $taskId,

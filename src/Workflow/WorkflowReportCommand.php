@@ -607,7 +607,8 @@ final readonly class WorkflowReportCommand
             $recall['logged_outcomes'],
         ) . "\n";
         $review = $report['review'];
-        echo sprintf($catalog->text('Review: %s'), $review['exists'] ? ($review['invalid'] ? $catalog->text('invalid') : $review['status']) : $missing) . "\n";
+        echo sprintf($catalog->text('Review: %s'), $review['exists'] ? ($review['invalid'] ? $catalog->text('invalid') : $review['status']) : $missing)
+            . ($review['acknowledged_by'] === ReviewAcknowledgement::FAST_PATH_ACTOR ? $catalog->text(' (quick, nobody reviewed the change)') : '') . "\n";
         $reviews = (new RunPipelineLines($report['pipeline']))->reviews($catalog);
         echo $reviews === [] ? '' : implode("\n", $reviews) . "\n";
         $learning = $report['learning'];

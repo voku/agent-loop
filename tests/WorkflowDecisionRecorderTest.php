@@ -338,6 +338,8 @@ final class WorkflowDecisionRecorderTest extends TestCase
         self::assertNotNull($acknowledgement, $finish);
         self::assertSame('Lars Moelleken', $acknowledgement->acknowledgedBy, $finish);
         self::assertSame('claude', $acknowledgement->recordedBy);
+        self::assertStringNotContainsString('"not_reviewed"', $finish, 'a person acknowledged it by name');
+        self::assertTrue(json_decode($finish, true, 512, JSON_THROW_ON_ERROR)['complete'], $finish);
     }
 
     /**

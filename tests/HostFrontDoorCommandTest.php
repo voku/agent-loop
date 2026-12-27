@@ -601,6 +601,13 @@ final class HostFrontDoorCommandTest extends TestCase
             '  missing_review_checkpoint: this Run plans no review stage.',
             'The acknowledged digest covers the blind-spot audit only, not the reviewer results.',
         ], array_slice($summary['lines'], $audit + 1, 2));
+
+        // "approved by …" and "Review: warn" alone read like a decision and a review.
+        self::assertStringStartsWith('No person and no other agent reviewed this change', $finishPayload['not_reviewed']);
+        self::assertStringContainsString("\n" . $finishPayload['not_reviewed'] . "\n", $this->runBinary(['finish', 'QUICK-FINISH-1'])['stdout']);
+        $report = $this->runBinary(['workflow', 'report', 'QUICK-FINISH-1'])['stdout'];
+        self::assertStringContainsString('approved by fast-path-preapproval (quick, no human approval)', $report);
+        self::assertStringContainsString("\nReview: warn (quick, nobody reviewed the change)\n", $report);
     }
 
     public function testQuickFinishDoesNotAutoCloseWithoutDiffEvidence(): void
