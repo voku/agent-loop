@@ -386,6 +386,61 @@ final class WorkflowFinishJudgmentBoundaryTest extends TestCase
         self::assertSame('working-tree', $calls[0]->commit);
     }
 
+    /** A closed Run takes no more outcomes. `finish` dropped the draft, called neither Recall nor an error and exited 0. */
+    public function testFinishSaysThatAClosedRunDidNotTakeTheRecallOutcomeDraft(): void
+    {
+        $task = 'FINISH-RECALL-LATE';
+        $guidance = 'guidance.finish-recall-late';
+        $this->prepareRun($task, [$guidance]);
+        $this->recordRecallOutcome($task, $guidance);
+        $this->finish($task, ['--format=json']);
+        $review = (string) (new WorkflowReviewReportReader($this->root))->read($task)['sha256'];
+        $closed = $this->finish($task, ['--format=json', '--reviewed-report-sha256', $review, '--by', 'fixture-reviewer', '--learning', 'no_durable_learning']);
+        self::assertTrue($closed['payload']['complete'] ?? false, json_encode($closed['payload'], JSON_THROW_ON_ERROR));
+
+        $logged = ['guidance_id' => $guidance, 'guidance_type' => 'memory', 'selected' => true, 'applied' => true, 'outcome' => 'helpful', 'comment' => 'Fixture outcome judged during the same finish invocation.'];
+        $prompt = ['prompt_id' => 'investigate', 'arguments_sha256' => str_repeat('b', 64), 'selected' => true, 'applied' => true, 'outcome' => 'helpful', 'evidence' => ['It worked.'], 'comment' => null];
+        $this->appendLearningHistory('operating-prompt-outcomes.jsonl', [
+            'schema_version' => '1.0', 'id' => 'operating-prompt-outcome.2026-01-01.001', 'compilation_id' => strtolower($task) . '-fixture', 'task_id' => $task,
+            'commit' => 'working-tree', 'recorded_by' => 'fixture-reviewer', 'recorded_at' => gmdate('Y-m-d\\TH:i:sP'),
+        ] + array_diff_key($prompt, ['selected' => true]));
+        $draft = $this->root . '/.agent-loop/recall/' . $task . '/recall-log.draft.json';
+        $finish = function (array $judgments, array $prompts = [], string $by = 'fixture-reviewer', string $compilation = '-fixture') use ($task, $draft): array {
+            file_put_contents($draft, json_encode([
+                'task_id' => $task, 'compilation_id' => strtolower($task) . $compilation, 'evaluated_guidance' => [],
+                'guidance_outcomes' => $judgments, 'operating_prompt_outcomes' => $prompts,
+            ], JSON_THROW_ON_ERROR));
+
+            return $this->finish(
+                $task,
+                ['--format=json', '--recall-outcome-draft', $draft, '--by', $by, '--commit', 'working-tree'],
+                static fn (OutcomeLoggingConfig $config): string => throw new RuntimeException('A closed Run must not reach Recall.'),
+            );
+        };
+
+        foreach ([
+            'another judgment' => [[['outcome' => 'harmful'] + $logged]],
+            'another guidance' => [[['guidance_id' => 'guidance.other'] + $logged]],
+            'another prompt judgment' => [[$logged], [['outcome' => 'harmful'] + $prompt]],
+            'another actor' => [[$logged], [], 'someone'],
+            'another compilation' => [[], [], 'fixture-reviewer', '-other'],
+        ] as $case => $arguments) {
+            $result = $finish(...$arguments);
+            self::assertSame(
+                [0, true, 'refused', ['code' => 'finish.answer_not_recorded', 'owner' => 'agent-loop', 'message' => 'Not recorded: your Recall outcomes. The Run is already closed.']],
+                [$result['exit'], $result['payload']['complete'] ?? null, $result['payload']['mutation_status'] ?? null, $result['payload']['error'] ?? null],
+                $case,
+            );
+        }
+
+        // The same draft again is recorded already, so nothing is refused.
+        foreach ([[[$logged], [$prompt]], [[$logged]], [[]]] as $arguments) {
+            $again = $finish(...$arguments);
+            self::assertSame([0, null], [$again['exit'], $again['payload']['mutation_status'] ?? null], json_encode($again['payload'], JSON_THROW_ON_ERROR));
+            self::assertArrayNotHasKey('error', $again['payload']);
+        }
+    }
+
     public function testAcknowledgedReviewWithLoggedRecallSelectionAdvancesDirectlyToLearningDecision(): void
     {
         [, $sessionId] = $this->prepareRun('FINISH-RECALL-GATE', ['guidance.finish-recall-gate']);
