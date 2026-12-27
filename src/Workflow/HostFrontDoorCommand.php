@@ -1730,34 +1730,20 @@ final readonly class HostFrontDoorCommand
         if ($unexpected !== []) {
             return sprintf('Fast-path scope violated: modified undeclared file(s): %s. Undo your change there and run finish again, or escalate %s', implode(', ', $unexpected), $escalation);
         }
-        $lineCount = self::modifiedLines($diff->patch);
+        $uncounted = array_keys($diff->lineCounts, null, true);
+        if ($uncounted !== []) {
+            return sprintf('Fast-path auto-close requires a line count, and Git has none for: %s (binary, or marked -diff). Undo your change there and run finish again, or escalate %s', implode(', ', $uncounted), $escalation);
+        }
+        $lineCount = array_sum($diff->lineCounts);
         // The entries of earlier fixes that were not committed when this one began are not its lines. Never more than
-        // the changelog has in this patch, so that they make no room for code.
+        // the changelog has changed now, so that they make no room for code.
         foreach ($this->readFastPathBaseline($contract)['changelog_lines'] ?? [] as $file => $linesBefore) {
-            $lineCount -= min($linesBefore, self::modifiedLines($diff->patch, $file));
+            $lineCount -= min($linesBefore, $diff->lineCounts[$file] ?? 0);
         }
 
         return $lineCount > 60
             ? sprintf('Fast-path line limit exceeded: %d modified lines (limit: 60). Undo the lines that the task does not need and run finish again, or escalate %s', $lineCount, $escalation)
             : null;
-    }
-
-    /** The added and removed lines of a patch, or of one file in it. */
-    private static function modifiedLines(string $patch, ?string $file = null): int
-    {
-        $header = $file === null ? null : '~^diff --git (?:[a-z]/)?' . preg_quote($file, '~') . ' (?:[a-z]/)?' . preg_quote($file, '~') . '$~D';
-        $counted = $header === null;
-        $lines = 0;
-        foreach (explode("\n", $patch) as $line) {
-            if ($header !== null && str_starts_with($line, 'diff --git ')) {
-                $counted = preg_match($header, $line) === 1;
-            }
-            if ($counted && preg_match('/^(?:\+(?!\+\+)|-(?!--))/', $line) === 1) {
-                ++$lines;
-            }
-        }
-
-        return $lines;
     }
 
     /**
@@ -1874,7 +1860,7 @@ final readonly class HostFrontDoorCommand
         ksort($entries, SORT_STRING);
         $changelogLines = [];
         foreach (array_filter($contract->scope, self::isChangelog(...)) as $file) {
-            $changelogLines[$file] = self::modifiedLines($diff->patch, $file);
+            $changelogLines[$file] = $diff->lineCounts[$file] ?? 0;
         }
 
         return ['entries' => $entries, 'changelog_lines' => array_filter($changelogLines)];
