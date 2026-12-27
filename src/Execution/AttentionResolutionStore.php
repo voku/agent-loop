@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Execution;
 
 use DateTimeImmutable;
 use DateTimeInterface;
+use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
 use voku\AgentLoop\ProjectLayout;
@@ -121,11 +122,44 @@ final readonly class AttentionResolutionStore
     }
 
     /**
+     * The resolutions that can be read, and the files that cannot: for a reader that only looks back. The decision that is
+     * due now is loaded by its id, which fails when it cannot be read.
+     *
+     * @return array{resolutions: list<AttentionResolution>, unreadable: list<string>}
+     */
+    public function readableForTask(string $taskId): array
+    {
+        $directory = (new ProjectLayout($this->rootPath))->executionAttentionResolutionsRoot($taskId);
+        $read = ['resolutions' => [], 'unreadable' => []];
+        foreach (self::fileNames($directory) as $entry) {
+            try {
+                $read['resolutions'][] = $this->loadListed($directory, $entry, $taskId);
+            } catch (RuntimeException|InvalidArgumentException) {
+                $read['unreadable'][] = $entry;
+            }
+        }
+
+        return $read;
+    }
+
+    /**
      * The resolutions of a current or an archived Run, with the same checks.
      *
      * @return list<AttentionResolution>
      */
     public function listIn(string $directory, string $taskId): array
+    {
+        $resolutions = [];
+        foreach (self::fileNames($directory) as $entry) {
+            $resolutions[] = $this->loadListed($directory, $entry, $taskId);
+        }
+        usort($resolutions, static fn (AttentionResolution $left, AttentionResolution $right): int => strcmp($left->resolvedAt, $right->resolvedAt) ?: strcmp($left->attentionId, $right->attentionId));
+
+        return $resolutions;
+    }
+
+    /** @return list<string> */
+    private static function fileNames(string $directory): array
     {
         if (!is_dir($directory)) {
             return [];
@@ -134,24 +168,22 @@ final readonly class AttentionResolutionStore
         if ($entries === false) {
             throw new RuntimeException('Unable to list Attention resolutions.');
         }
-        $resolutions = [];
-        foreach ($entries as $entry) {
-            if (preg_match('/^[a-f0-9]{64}\.json$/D', $entry) !== 1) {
-                continue;
-            }
-            $path = $directory . '/' . $entry;
-            if (is_link($path)) {
-                throw new RuntimeException('Attention resolution must not be a symbolic link: ' . $path);
-            }
-            $resolution = $this->loadPath($path);
-            if ($resolution->taskId !== $taskId || !hash_equals(substr($entry, 0, 64), hash('sha256', $resolution->attentionId))) {
-                throw new RuntimeException('ATTENTION_RESOLUTION_STALE: resolution identity does not match its task and path.');
-            }
-            $resolutions[] = $resolution;
-        }
-        usort($resolutions, static fn (AttentionResolution $left, AttentionResolution $right): int => strcmp($left->resolvedAt, $right->resolvedAt) ?: strcmp($left->attentionId, $right->attentionId));
 
-        return $resolutions;
+        return array_values(preg_grep('/^[a-f0-9]{64}\.json$/D', $entries) ?: []);
+    }
+
+    private function loadListed(string $directory, string $entry, string $taskId): AttentionResolution
+    {
+        $path = $directory . '/' . $entry;
+        if (is_link($path)) {
+            throw new RuntimeException('Attention resolution must not be a symbolic link: ' . $path);
+        }
+        $resolution = $this->loadPath($path);
+        if ($resolution->taskId !== $taskId || !hash_equals(substr($entry, 0, 64), hash('sha256', $resolution->attentionId))) {
+            throw new RuntimeException('ATTENTION_RESOLUTION_STALE: resolution identity does not match its task and path.');
+        }
+
+        return $resolution;
     }
 
     private function loadPath(string $path): AttentionResolution

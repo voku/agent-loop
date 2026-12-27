@@ -458,6 +458,71 @@ final class ExecutionReviewRoundTest extends TestCase
         self::assertStringContainsString(self::CORRECTNESS, $prompt);
     }
 
+    /** The budget is bound to the last rejection, which can be older than a question that was answered before it. */
+    public function testTheAnswerToTheBudgetFollowsAnEarlierAnswerOfItsRound(): void
+    {
+        $this->setUpRun();
+        $this->rejectUntilTheLastRound();
+        $this->review('correctness-review', 'changes_required', self::CORRECTNESS, 'ctx:correctness-3');
+        $this->review('blindspot-review', 'needs_clarification', 'May $x be public?', 'ctx:blindspot-3');
+        $this->answer('Yes, public.');
+        $this->review('blindspot-review', 'pass', null, 'ctx:blindspot-3b');
+        self::assertSame('correctness-review', $this->projection()->attention?->stageId);
+        $this->answer('No, private.');
+
+        self::assertSame(['Yes, public.', 'No, private.'], array_column($this->answeredStops('build'), 'human_answer'));
+        self::assertSame([], array_column($this->answeredStops('build'), 'rejections'));
+    }
+
+    /** "Only the first one" says nothing beside a single finding. */
+    public function testTheAnswerToTheBudgetStandsWithEveryFindingItDecidesOn(): void
+    {
+        $this->setUpRun();
+        $this->rejectUntilTheLastRound();
+        // The question lists them in the order of the plan, whichever came in first.
+        $this->review('blindspot-review', 'changes_required', self::BLINDSPOT, 'ctx:blindspot-3');
+        $this->review('correctness-review', 'changes_required', self::CORRECTNESS, 'ctx:correctness-3');
+        self::assertStringContainsString("\ncorrectness-review: " . self::CORRECTNESS . "\nblindspot-review: ", (string) $this->projection()->attention?->message);
+        $this->answer('Fix only the first one.');
+
+        $stops = $this->answeredStops('build');
+        self::assertCount(1, $stops);
+        self::assertSame('Fix only the first one.', $stops[0]['human_answer']);
+        self::assertSame([['correctness-review', self::CORRECTNESS], ['blindspot-review', self::BLINDSPOT]], array_map(static fn (array $rejection): array => [$rejection['stage'], $rejection['summary']], $stops[0]['rejections']));
+
+        $this->buildRound(4);
+        foreach (['correctness-review' => self::CORRECTNESS, 'blindspot-review' => self::BLINDSPOT] as $stage => $own) {
+            $stops = $this->answeredStops($stage);
+            self::assertSame([[$stage, $own, 'Fix only the first one.']], array_map(static fn (array $stop): array => [$stop['stage'], $stop['summary'], $stop['human_answer']], $stops), 'its own report only');
+            self::assertArrayNotHasKey('rejections', $stops[0]);
+        }
+    }
+
+    private function rejectUntilTheLastRound(): void
+    {
+        for ($round = 1; $round < ExecutionStateStore::MAX_REVIEW_ROUNDS; ++$round) {
+            $this->buildRound($round);
+            $this->review('correctness-review', 'changes_required', 'Earlier.', 'ctx:correctness-' . $round);
+            $this->review('blindspot-review', 'pass', null, 'ctx:blindspot-' . $round);
+        }
+        $this->buildRound(ExecutionStateStore::MAX_REVIEW_ROUNDS);
+    }
+
+    private function buildRound(int $round): void
+    {
+        file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = " . $round . "; }\n");
+        [$exit, $payload] = $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-' . $round, '--auto-verify']);
+        self::assertSame(0, $exit, (string) json_encode($payload));
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function answeredStops(string $stageId): array
+    {
+        preg_match_all('/^<answered-stop-json>\n(.*)\n<\/answered-stop-json>$/m', (new ExecutionGateway($this->root))->prepareStage('SUB-1', $stageId)->prompt, $matches);
+
+        return array_map(static fn (string $json): array => json_decode($json, true, 512, JSON_THROW_ON_ERROR)['answered_stop'], $matches[1]);
+    }
+
     public function testAnOpenQuestionStopsTheRoundUntilItIsAnswered(): void
     {
         $this->setUpRun();

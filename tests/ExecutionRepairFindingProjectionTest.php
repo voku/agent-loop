@@ -505,11 +505,49 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         }
 
         $stops = self::answeredStops($prompt);
-        self::assertStringContainsString("\nLeft out for length: 3 older ones, 0 of them with an answer.\n", $prompt);
+        self::assertStringContainsString("\nLeft out for length: 3 of them, 0 with an answer.\n", $prompt);
         self::assertSame(['T', 'e'], array_map(static fn (array $stop): string => $stop['summary'][0], $stops));
         self::assertStringStartsWith('The first answer. <<<', $stops[0]['human_answer']);
         self::assertTrue($stops[0]['human_answer_truncated']);
         self::assertTrue($stops[0]['summary_truncated']);
+    }
+
+    public function testLongReportsGiveWayBeforeAShortAnswer(): void
+    {
+        $this->setUpRun('surgical');
+        foreach (['a', 'b', 'c', 'd', 'e'] as $name) {
+            $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: $name . str_repeat('x', 6000), answer: 'Answer ' . $name);
+        }
+        $prompt = $this->resumeBuildAfterInterruption(StageOutcome::FAILED, summary: 'The newest report. ' . str_repeat('x', 6000), answer: null);
+
+        $stops = self::answeredStops($prompt);
+        self::assertSame(['Answer a', 'Answer b', 'Answer c', 'Answer d', 'Answer e', null], array_column($stops, 'human_answer'));
+        self::assertStringNotContainsString('Left out for length', $prompt);
+        self::assertSame(512, strlen($stops[0]['summary']));
+        self::assertStringStartsWith('The newest report. ', $stops[5]['summary'], 'The next attempt gets the report of the one before.');
+
+        foreach (['f', 'g', 'h', 'i', 'j'] as $name) {
+            $prompt = $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: $name, answer: $name . str_repeat('y', 3700));
+        }
+        self::assertStringContainsString("\nLeft out for length: 7 of them, 6 with an answer.\n", $prompt);
+        self::assertSame(['g', 'h', 'i', 'j'], array_map(static fn (array $stop): string => $stop['human_answer'][0], self::answeredStops($prompt)));
+    }
+
+    /** It is history for the later stages; it blocked all of them, also the reviews that never show it. */
+    public function testAnUnreadableSettledAnswerIsNamedAndBlocksNothing(): void
+    {
+        $this->setUpRun('surgical');
+        $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION, summary: 'Keep $x public?', answer: 'Yes.');
+        $this->build(1);
+        $files = glob($this->root . '/.agent-loop/runs/SUB-1/attention-resolutions/*.json') ?: [];
+        self::assertCount(1, $files);
+        file_put_contents($files[0], '');
+
+        self::assertStringNotContainsString(basename($files[0]), (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'No.', '--context-id', 'ctx:review-1']);
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+        self::assertStringContainsString('agent-loop cannot read its file in attention-resolutions/ of this Run: ' . basename($files[0]) . '.', $prompt);
+        self::assertStringNotContainsString('<answered-stop-json>', $prompt);
     }
 
     public function testAnUnreadableAnswerNamesItsFile(): void
