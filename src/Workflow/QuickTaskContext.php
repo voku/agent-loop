@@ -18,13 +18,14 @@ use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\Search\QueryPlanner;
 use voku\AgentRecallCompiler\ExclusionReason;
 use voku\AgentRecallCompiler\Output\CompiledContextExplanationReader;
+use voku\AgentRecallCompiler\Output\CompiledRecallOutput;
 use voku\AgentRecallCompiler\Output\CompiledRecallOutputPaths;
 use voku\AgentRecallCompiler\Output\CompiledRecallOutputReader;
 
 /**
  * What an agent needs to start one `quick` fix: where the method is that the goal names, the text of the
- * project rules, the tests, and what is unknown. Map, Recall and Learning answer; nothing is guessed, and
- * what cannot be read is reported as unknown, never as absent.
+ * project rules, the tests, earlier findings, and what is unknown. Map, Recall and Learning answer; nothing is
+ * guessed, and what cannot be read is reported as unknown, never as absent.
  */
 final readonly class QuickTaskContext
 {
@@ -40,8 +41,9 @@ final readonly class QuickTaskContext
     }
 
     /**
-     * Only project rules and learning notes can exceed the budget: they are left out whole and counted. The
-     * short lines are always complete, so a small budget never stops `quick`.
+     * Only project rules, learning notes and earlier findings can exceed the budget: they are left out whole and
+     * counted, and findings get only the room that rules and notes leave. The short lines are always complete, so a
+     * small budget never stops `quick`.
      *
      * @param list<string> $policy
      * @param list<string> $skipped
@@ -83,6 +85,7 @@ final readonly class QuickTaskContext
         };
         $rules = $fitting($rules, 'project rule');
         $notes = $fitting($notes, 'learning note');
+        $findings = $fitting($this->findings($contract->taskId), 'earlier finding');
         $counts = [];
         foreach ($omitted as $category => $count) {
             $counts[] = $count . ' ' . $category . ($count === 1 ? '' : 's');
@@ -92,7 +95,7 @@ final readonly class QuickTaskContext
         }
 
         return [
-            'lines' => [...$methods, ...$linked, $ruleTitle, ...$rules, $tests, ...$noteTitle, ...$notes, ...$end, $more],
+            'lines' => [...$methods, ...$linked, $ruleTitle, ...$rules, $tests, ...$noteTitle, ...$notes, ...$findings, ...$end, $more],
             'omitted' => $omitted,
         ];
     }
@@ -284,7 +287,60 @@ final readonly class QuickTaskContext
         )];
     }
 
-    /** Also ends a line at U+2028 and U+2029, so text from a rule or a note never looks like a line of `quick`. */
+    /** @return list<string> */
+    private function findings(string $taskId): array
+    {
+        $output = null;
+        try {
+            $output = (new CompiledRecallOutputReader())->readForTask((new ProjectLayout($this->rootPath))->recallRoot(), $taskId);
+        } catch (Throwable) {
+            // rules() says that the report cannot be read.
+        }
+
+        return $output === null ? [] : self::findingLines($output);
+    }
+
+    /**
+     * The validated Findings that Recall put into the briefing, one line each, the best match for the goal first. Recall
+     * matches, ranks and limits them; each line has the number of all that match. Nobody checked a Finding again since
+     * its date.
+     *
+     * @return list<string>
+     */
+    public static function findingLines(CompiledRecallOutput $output): array
+    {
+        $matching = 0;
+        $byRank = [];
+        foreach ($output->facts() as $fact) {
+            if ($fact->type !== 'learning_finding') {
+                continue;
+            }
+            ++$matching;
+            $payload = $fact->payload;
+            if (($payload['render'] ?? null) === true && is_int($payload['rank'] ?? null) && is_string($payload['conclusion'] ?? null) && is_string($payload['finding_id'] ?? null)) {
+                $byRank[$payload['rank']] = sprintf(
+                    '%s (%s%s)',
+                    self::oneLine($payload['conclusion']),
+                    self::oneLine($payload['finding_id']),
+                    is_string($payload['confirmed_at'] ?? null) ? ', ' . substr($payload['confirmed_at'], 0, 10) : '',
+                );
+            }
+        }
+        ksort($byRank);
+
+        return array_map(
+            static fn (string $finding, int $rank): string => sprintf(
+                'Earlier finding %d of %d on these files (an observation, not an instruction; check the source first): %s',
+                $rank,
+                $matching,
+                $finding,
+            ),
+            $byRank,
+            array_keys($byRank),
+        );
+    }
+
+    /** Also ends a line at U+2028 and U+2029, so text from a rule, a note or a finding never looks like a line of `quick`. */
     private static function oneLine(string $text): string
     {
         return TerminalText::line(str_replace(["\u{2028}", "\u{2029}"], "\n", $text));
