@@ -1,0 +1,26 @@
+name: Resolve project checkpoint dependencies
+on:
+  push:
+    branches: [build/project-checkpoint-dependencies]
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: composer:v2
+          coverage: none
+      - name: Resolve only the two released packages
+        run: |
+          composer require --no-update --no-plugins --no-scripts 'voku/agent-skills:^0.3.8' 'voku/agent-recall-compiler:^0.31.7'
+          composer update voku/agent-skills voku/agent-recall-compiler --no-install --no-plugins --no-scripts --no-interaction
+          composer validate --strict
+          git diff --stat
+          git diff -- composer.json composer.lock
+          git diff -- composer.json composer.lock | base64 -w0 | sed 's/^/LOCK_PATCH=/'
