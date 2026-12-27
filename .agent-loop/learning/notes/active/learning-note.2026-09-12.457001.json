@@ -28,7 +28,7 @@
         },
         {
             "source_ref": "tools/execution-contract-dogfood.php",
-            "sha256": "f5a2cbe56dd1323bac5d161b490d0c9569e679abe366c90a6b4e283ab00695fb"
+            "sha256": "20709d28dd8ef9376f70c9922d3dd73cca92fe4fab23daa29897c7c4f4dfc4f2"
         }
     ],
     "content": {
@@ -51,6 +51,6 @@
         ]
     },
     "created_at": "2026-09-12T20:53:21+00:00",
-    "updated_at": "2026-11-19T19:50:09+00:00",
+    "updated_at": "2026-12-27T16:59:05+00:00",
     "retired_reason": null
 }
