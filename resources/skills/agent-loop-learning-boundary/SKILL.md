@@ -80,6 +80,13 @@ Findings are **not** durable memory. A Run learning close-out records what happe
 
 4. **Optional Post-Close Work:** After `findings_recorded`, a complete `finish` lists optional post-close work in `optional_follow_ups`. Its `finding_classify` entry names the Findings Learning still offers to classify: run its `command_template` for each one with the `agent-learning-consumer` skill. Its `learning_note` entry names Findings classified `ADD_LEARNING_NOTE`, for `agent-learning-note`. The Run is already complete, and neither step approves guidance.
 
+5. **Where a Confirmed Lesson Belongs:** Take the first of these that can hold it, as its own change that a human reviews:
+   - a test, or a PHPStan or CI rule, when a machine can decide whether the code is right;
+   - otherwise, when it is a decision about how the code has to be built: an ADR in the folder the project uses for them (`docs/adr/` or `docs/decisions/`). Correct an existing ADR rather than adding a second one on the same subject. When the project uses `voku/itp-context`, name the ADR in the `refs` of a rule and put `#[Rule(...)]` on the class or method it is about, so the next change to that code finds it;
+   - otherwise the Finding or its Learning Note stays the only record.
+
+   Do not write an ADR for a single occurrence that nobody has to decide about again.
+
 ### Bad vs Good Learning Disposition
 
 ### Bad

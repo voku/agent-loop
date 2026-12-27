@@ -9,6 +9,8 @@ use ItpContext\Enum\Tier;
 use ItpContext\Model\RuleDef;
 use voku\AgentLoop\PHPStan\Rules\NoFocusedPackageCliInWorkflowRule;
 use voku\AgentLoop\Tests\AgentFacingPathGuidanceTest;
+use voku\AgentLoop\Tests\ExecutionReviewRoundCapTest;
+use voku\AgentLoop\Tests\ExecutionValidationRepairCapTest;
 use voku\AgentLoop\Tests\InitToolsCommandTest;
 use voku\AgentLoop\Tests\ProjectLayoutOwnershipTest;
 use voku\AgentLoop\Tests\ProductionDevDependencyBoundaryTest;
@@ -33,6 +35,7 @@ enum ArchitectureRules implements RuleIdentifier
     case EvidenceIsNotAuthority;
     case ExternalToolsStayOptional;
     case WorkflowActorIsAttribution;
+    case RecordedFactsAreRead;
 
     public function getDefinition(): RuleDef
     {
@@ -88,6 +91,19 @@ enum ArchitectureRules implements RuleIdentifier
                 refs: ['docs/workflow/learning-boundary.md', 'src/Workflow/WorkflowLearningRecorder.php'],
                 changeGuidance: 'Do not describe --by or its reserved-prefix check as authentication or a security boundary. '
                     . 'Inspect the command inputs and repository write assumptions before expanding its guarantees.',
+            ),
+            self::RecordedFactsAreRead => new RuleDef(
+                statement: 'What happened in a Run is recorded when it is accepted. Later code uses that record and does not read the evidence again to find it out.',
+                tier: Tier::Important,
+                owner: 'voku/agent-loop',
+                rationale: 'Two places had this fault. One read old evidence files again to compare failures: one damaged file '
+                    . 'changed the count from 2 to 5, and the Run did not stop for a person after three equal failures. Tests '
+                    . 'stay green until the two answers differ.',
+                verifiedBy: [ExecutionValidationRepairCapTest::class, ExecutionReviewRoundCapTest::class],
+                refs: ['docs/adr/0001-read-the-recorded-fact.md'],
+                changeGuidance: 'Counting or comparing recorded values is fine. If a value you need is not recorded, record it when the '
+                    . 'result is accepted. A missing record is unknown and equals nothing. Only data from before the record existed '
+                    . 'may be worked out, with a comment that says so.',
             ),
         };
     }
