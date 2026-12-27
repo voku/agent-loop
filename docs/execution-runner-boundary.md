@@ -592,7 +592,9 @@ holds for a stage that ended with `needs_clarification`, `blocked` or `failed`,
 for a failed validation and for an exhausted review budget; when several reviews
 of that round rejected, the block lists all of them in the order of the question. A stop of an agent stage that
 got no answer is passed on until that stage returns a result that is no stop. A
-review gets only the stops it had a part in, and of them only its own report.
+review gets only the stops it had a part in, and of them only its own report; when
+the answer decided on several findings, the block says which one it was, for
+example `2 of 2`.
 
 Report and answer take at most 4 KB of escaped JSON each and are marked when cut;
 all together take at most 16 KB. When that is not enough, first the older stops
@@ -697,7 +699,8 @@ changes-required route, normally build, with its next attempt, so a fix made
 after the Attention becomes the next candidate. The capped review's findings
 are that stage's prior handoff. The human response reaches the resumed mutation
 stage and the next attempt of the review that raised Attention. If other reviews
-sit between them, those reviewers do not receive the response. Deterministic
+sit between them, those reviewers do not receive the response, unless they
+rejected in the same round (see above). Deterministic
 validation and repair retries keep it bound until that review runs. If the
 repair build asks a separate clarification, its new human response and the still
 pending review response both appear on the resumed build and target review.

@@ -491,9 +491,9 @@ final class ExecutionReviewRoundTest extends TestCase
         self::assertSame([['correctness-review', self::CORRECTNESS], ['blindspot-review', self::BLINDSPOT]], array_map(static fn (array $rejection): array => [$rejection['stage'], $rejection['summary']], $stops[0]['rejections']));
 
         $this->buildRound(4);
-        foreach (['correctness-review' => self::CORRECTNESS, 'blindspot-review' => self::BLINDSPOT] as $stage => $own) {
+        foreach (['correctness-review' => [self::CORRECTNESS, '1 of 2'], 'blindspot-review' => [self::BLINDSPOT, '2 of 2']] as $stage => $own) {
             $stops = $this->answeredStops($stage);
-            self::assertSame([[$stage, $own, 'Fix only the first one.']], array_map(static fn (array $stop): array => [$stop['stage'], $stop['summary'], $stop['human_answer']], $stops), 'its own report only');
+            self::assertSame([[$stage, ...$own, 'Fix only the first one.']], array_map(static fn (array $stop): array => [$stop['stage'], $stop['summary'], $stop['finding'], $stop['human_answer']], $stops), 'its own report only');
             self::assertArrayNotHasKey('rejections', $stops[0]);
         }
     }

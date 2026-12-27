@@ -533,7 +533,7 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         self::assertSame(['g', 'h', 'i', 'j'], array_map(static fn (array $stop): string => $stop['human_answer'][0], self::answeredStops($prompt)));
     }
 
-    /** It is history for the later stages; it blocked all of them, also the reviews that never show it. */
+    /** It is history for the later stages; it blocked all of them. */
     public function testAnUnreadableSettledAnswerIsNamedAndBlocksNothing(): void
     {
         $this->setUpRun('surgical');
@@ -543,10 +543,11 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         self::assertCount(1, $files);
         file_put_contents($files[0], '');
 
-        self::assertStringNotContainsString(basename($files[0]), (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt);
+        $named = 'agent-loop cannot read its file in attention-resolutions/; it can concern this stage: ' . basename($files[0]) . '.';
+        self::assertStringContainsString($named, (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt);
         $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'No.', '--context-id', 'ctx:review-1']);
         $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
-        self::assertStringContainsString('agent-loop cannot read its file in attention-resolutions/ of this Run: ' . basename($files[0]) . '.', $prompt);
+        self::assertStringContainsString($named, $prompt);
         self::assertStringNotContainsString('<answered-stop-json>', $prompt);
     }
 
