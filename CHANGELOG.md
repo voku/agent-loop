@@ -8,7 +8,7 @@
 
 ### Changed
 
-- The managed block in a project's `AGENTS.md` states the rules of `quick` itself. It told agents to read `quick --help` first, and that step was a request of its own in all six small fixes measured. The block is about 500 characters longer; run `setup sync-policy` to get it.
+- The managed block in a project's `AGENTS.md` states the rules of `quick` itself. It told agents to read `quick --help` first, and in four of six measured small fixes that was a step of its own, which sends the whole context again; with the rules in the block it was none in six. The block is about 600 characters longer; run `setup sync-policy` to get it.
 
 ### Fixed
 
