@@ -552,14 +552,7 @@ final readonly class WorkflowReportCommand
         if ($contract['status'] === 'missing') {
             echo sprintf($catalog->text('Contract: %s'), $missing) . "\n";
         } else {
-            $approval = $contract['approval']['by'] === null ? $catalog->text('not approved') : sprintf($catalog->text('approved by %s'), $contract['approval']['by']);
-            if (($contract['approval']['policy'] ?? null) === TaskContract::APPROVAL_POLICY_DELEGATED) {
-                $approval .= $catalog->text(' (delegated approval, not a human approval)');
-            }
-            if (is_int($contract['approval']['approval_carried_from_revision'] ?? null)) {
-                $approval .= ', ' . TaskContract::carriedApprovalLabel($contract['approval']['approval_carried_from_revision'], $contract['approval']['approval_carry_kind'] ?? null);
-            }
-            echo sprintf($catalog->text('Contract: %s revision %d (%s)'), $contract['status'], $contract['revision'], $approval) . "\n";
+            echo sprintf($catalog->text('Contract: %s revision %d (%s)'), $contract['status'], $contract['revision'], (new WorkflowContextCard($catalog))->approval($contract['approval'])) . "\n";
             if ($contract['acceptance_criteria'] !== []) {
                 echo $catalog->text('Acceptance criteria (required, not proof): ') . implode('; ', $contract['acceptance_criteria']) . "\n";
             }
@@ -616,11 +609,11 @@ final readonly class WorkflowReportCommand
         ) . "\n";
         $review = $report['review'];
         echo sprintf($catalog->text('Review: %s'), $review['exists'] ? ($review['invalid'] ? $catalog->text('invalid') : $review['status']) : $missing) . "\n";
+        $reviews = (new WorkflowContextCard($catalog))->reviewLines($report['pipeline']);
         if ($report['pipeline']['status'] === 'unreadable') {
             echo (new WorkflowContextCard($catalog))->unreadable() . "\n";
-        } elseif ($report['pipeline']['review_stages'] !== []) {
-            echo $catalog->text('Reviewer results') . ":\n"
-                . implode("\n", (new WorkflowContextCard($catalog))->reviewLines($report['pipeline']['review_stages'])) . "\n";
+        } elseif ($reviews !== []) {
+            echo $catalog->text('Reviewer results') . ":\n" . implode("\n", $reviews) . "\n";
         }
         $learning = $report['learning'];
         echo sprintf(

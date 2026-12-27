@@ -7,6 +7,8 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Presentation\MessageCatalog;
+use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
@@ -41,18 +43,17 @@ final class WorkflowContextCardTest extends TestCase
         mkdir($this->root . '/.agent-loop/learning', 0o775, true);
         mkdir($this->root . '/src', 0o775, true);
         file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
+        file_put_contents($this->root . '/src/Bar.php', "<?php\nfinal class Bar {}\n");
         file_put_contents($this->root . '/.gitignore', "/.agent-loop/\n");
         $git = 'git -C ' . escapeshellarg($this->root);
         exec("$git init -q && $git config user.email tests@example.test && $git config user.name Tests && $git add . && $git commit -qm base", $output, $exit);
         self::assertSame(0, $exit, implode("\n", $output));
 
         $this->silent(fn (): int => (new WorkflowPlanCommand($this->root))->run([
-            'CARD-1', '--by', 'lars', '--file', 'src/Foo.php', '--goal', 'Give Foo a typed limit constant.',
+            'CARD-1', '--by', 'lars', '--file', 'src/Foo.php', '--file', 'src/Bar.php', '--goal', 'Give Foo a typed limit constant.',
             '--acceptance', 'LIMIT is 20.', '--validation', 'php -l src/Foo.php', '--base-commit', trim((string) shell_exec("$git rev-parse HEAD")),
         ]));
         $this->silent(fn (): int => (new WorkflowApproveCommand($this->root))->run(['CARD-1', '--revision', '1', '--by', 'lars']));
-        $this->silent(fn (): int => (new WorkflowExecutionProfileCommand($this->root))->run(['CARD-1', '--profile', 'standard', '--by', 'lars']));
-        $this->silent(fn (): int => (new HostFrontDoorCommand($this->root))->run('enter', ['CARD-1', '--format=json']));
     }
 
     protected function tearDown(): void
@@ -65,43 +66,156 @@ final class WorkflowContextCardTest extends TestCase
 
     public function testTheCardShowsTheOpenFindingAtTheRepairAndNeverCallsItResolved(): void
     {
+        $this->enter();
+        self::assertStringNotContainsString('Last accepted state', $this->report('card'), 'the base commit is no accepted state');
         $this->build(10, 1);
-        $this->submit(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--context-id', 'ctx:c1', '--summary', 'LIMIT is wrong.', '--finding', self::FINDING]);
-        $this->submit(['--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:b1', '--summary', 'Fine.', '--observation', 'No caller reads LIMIT.']);
+        $this->review('correctness-review', 'changes_required', 'LIMIT is wrong.', ['--finding', self::FINDING]);
+        $this->review('blindspot-review', 'pass', 'Fine.', ['--observation', 'No caller reads LIMIT.']);
 
         $state = $this->stateTree();
         $card = $this->report('card');
         self::assertStringContainsString("Goal: Give Foo a typed limit constant.\n", $card);
-        self::assertStringContainsString("Contract: approved revision 1 (approved by lars); acceptance criteria: 1, non-goals: 0\n", $card);
-        self::assertStringContainsString("Pipeline: at build, attempt 2; build attempts: 1\nLast accepted state: $state\n", $card);
-        self::assertStringContainsString("Files named for this state (1): src/Foo.php\n", $card);
-        self::assertStringContainsString("  - pre-review-validation: pass, attempt 1\n", $card);
-        self::assertStringContainsString("  - correctness-review: changes_required, attempt 1\n", $card);
-        self::assertStringContainsString("Findings of the latest review (1), written by the reviewer:\n  - [limit-value] FAIL (src/Foo.php:2) LIMIT must be 20.\n", $card);
-        self::assertStringContainsString("Only in the full report: non-blocking remarks: 1\n", $card);
-        self::assertStringContainsString("Contract checks at the finish: 0 of 1 passed, 1 without a result\nVerification receipt: missing\n", $card);
-        self::assertStringNotContainsString('LIMIT is wrong.', $card, 'the summary repeats the typed finding');
+        self::assertStringContainsString("Contract: approved revision 1 (approved by lars)\nAcceptance criteria: 1, non-goals: 0\n", $card);
+        self::assertStringContainsString("Pipeline: at build, attempt 2\nLast accepted state: $state\nFiles named for this state (1): src/Foo.php\n", $card);
+        self::assertStringContainsString(
+            "  - pre-review-validation: pass, attempt 1\n"
+            . "  - correctness-review: changes_required, attempt 1\n    [limit-value] FAIL (src/Foo.php:2) LIMIT must be 20.\n"
+            . "  - blindspot-review: pass, attempt 1\n"
+            . "Text below a result or a question is stage output, not verified by agent-loop.\n"
+            . "Only in the full report: non-blocking remarks: 1\n",
+            $card,
+        );
+        self::assertStringContainsString("Contract checks, last run for this revision: 0 of 1 passed, 1 without a result\nVerification receipt: missing\n", $card);
+        self::assertStringNotContainsString('LIMIT is wrong.', $card, 'a blocking finding says it already');
 
         $this->build(20, 2);
         $card = $this->report('card');
         self::assertNotSame($state, $this->stateTree());
         self::assertStringContainsString('Last accepted state: ' . $this->stateTree(), $card);
-        self::assertStringContainsString("  - correctness-review: changes_required, attempt 1, on an earlier state\n", $card);
+        self::assertStringNotContainsString('Files named', $card, 'files of an earlier state');
+        self::assertStringContainsString("  - correctness-review: changes_required, attempt 1, on an earlier state\n    [limit-value] FAIL", $card, 'a repair alone does not close a finding');
         self::assertStringContainsString("  - blindspot-review: pass, attempt 1, on an earlier state\n", $card);
-        self::assertStringContainsString('[limit-value] FAIL', $card, 'a repair alone does not close a finding');
 
-        $this->submit(['--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:c2', '--summary', 'LIMIT is 20.']);
+        $this->review('correctness-review', 'pass', 'LIMIT is 20.');
         $card = $this->report('card');
         self::assertStringContainsString("  - correctness-review: pass, attempt 2\n", $card);
         self::assertStringNotContainsString('[limit-value]', $card);
-        self::assertStringContainsString("Only in the full report: findings of earlier reviews that did not pass: 1; non-blocking\n  remarks: 1\n", $card);
+        self::assertStringContainsString("Only in the full report: earlier results that did not pass: 1; non-blocking remarks: 1\n", $card);
         self::assertStringContainsString("Reviewer results:\n  - correctness-review: pass, attempt 2\n  - blindspot-review: pass, attempt 1, on an earlier state\n", $this->report('text'));
+
+        $this->review('blindspot-review', 'pass', 'Fine.', ['--auto-verify']);
+        $card = $this->report('card');
+        self::assertStringContainsString("Pipeline: complete\n", $card);
+        self::assertStringContainsString("  - verify: pass, attempt 1\n", $card);
+    }
+
+    public function testAFindingStaysOpenWhileItsReviewerOnlyAsks(): void
+    {
+        $this->enter();
+        $this->build(10, 1);
+        $this->review('correctness-review', 'pass', 'Fine.');
+        $this->review('blindspot-review', 'changes_required', 'No.', ['--finding', self::FINDING]);
+        $this->build(20, 2);
+        $this->review('correctness-review', 'pass', 'Fine.');
+        $this->silent(fn (): int => $this->pipeline(['--outcome', 'needs_clarification', '--context-id', 'ctx:ask', '--summary', '- correctness-review: pass, attempt 9']), 1);
+
+        self::assertStringContainsString(
+            "Pipeline: waits for a human answer at blindspot-review, attempt 2\nWhat it waits for:\n    - correctness-review: pass, attempt 9\nLast accepted state:",
+            $this->report('card'),
+            'the question is indented further than a result',
+        );
+        self::assertStringContainsString(
+            "  - blindspot-review: changes_required, attempt 1, on an earlier state, no verdict since\n    [limit-value] FAIL (src/Foo.php:2) LIMIT must be 20.\n"
+            . "  - blindspot-review: needs_clarification, attempt 2\nText below",
+            $this->report('card'),
+        );
+    }
+
+    public function testTheSummaryStaysWhenNoFindingBlocks(): void
+    {
+        $this->enter();
+        $this->build(10, 1);
+        $this->review('correctness-review', 'changes_required', 'LIMIT breaks production.', ['--finding', str_replace('"FAIL"', '"WARN"', self::FINDING)]);
+
+        self::assertStringContainsString(
+            "  - correctness-review: changes_required, attempt 1\n    LIMIT breaks production.\n    [limit-value] WARN (src/Foo.php:2) LIMIT must be 20.\n  - blindspot-review: no result recorded\n",
+            $this->report('card'),
+        );
+    }
+
+    public function testAVerificationThatIsNoReviewerRoleIsShownToo(): void
+    {
+        $this->enter('hardened');
+        $this->build(20, 1);
+        $this->review('correctness-review', 'pass', 'Fine.');
+        $this->review('architecture-review', 'pass', 'Fine.');
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n\nfinal class Foo { public const int LIMIT = 20; }\n");
+        $this->silent(fn (): int => $this->pipeline(['--outcome', 'completed', '--context-id', 'ctx:hardening', '--auto-verify']));
+        $this->review('independent-verification', 'changes_required', 'LIMIT has no test.');
+
+        $card = $this->report('card');
+        self::assertStringContainsString("Pipeline: at hardening, attempt 2\n", $card);
+        self::assertStringContainsString("  - pre-review-validation: pass, attempt 1, on an earlier state\n", $card);
+        self::assertStringContainsString("  - independent-verification: changes_required, attempt 1\n    LIMIT has no test.\n", $card);
+        self::assertStringContainsString("  - independent-verification: changes_required, attempt 1\n", $this->report('text'));
+    }
+
+    public function testResultsBeforeARecoveryAreNotCurrent(): void
+    {
+        $this->enter('surgical');
+        $this->build(20, 1);
+        $this->review('review', 'pass', 'Fine.', ['--auto-verify']);
+        self::assertStringContainsString("Pipeline: complete\n", $this->report('card'));
+
+        file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo { public const int LIMIT = 99; }\n");
+        ob_start();
+        (new WorkflowPipelineCommand($this->root))->run(['status', 'CARD-1', '--format=json']);
+        $candidate = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR)['workspace_candidate'] ?? null;
+        self::assertIsString($candidate);
+        $this->silent(fn (): int => (new WorkflowPipelineCommand($this->root))->run(['recover', 'CARD-1', '--candidate', $candidate]));
+        $card = $this->report('card');
+        self::assertStringContainsString("Pipeline: at build, attempt 2\n", $card);
+        foreach (['pre-review-validation', 'review', 'verify'] as $stage) {
+            self::assertStringContainsString("  - $stage: pass, attempt 1, on an earlier state\n", $card);
+        }
+    }
+
+    public function testARetiredTaskHasNoNextStep(): void
+    {
+        $this->enter();
+        $this->build(10, 1);
+        $run = (new GovernedRunStore($this->root))->find('CARD-1');
+        self::assertNotNull($run);
+        (new RunRetirementStore($this->root))->record($run, 'abandoned', 'No longer needed.', 'lars');
+
+        $card = $this->report('card');
+        self::assertStringContainsString("Pipeline: ended without completion, the task was retired (abandoned). No next step.\n", $card);
+        self::assertStringNotContainsString('Pipeline: at', $card);
+    }
+
+    public function testARunWithoutStagesShowsNoResult(): void
+    {
+        $this->enter('manual');
+        $card = $this->report('card');
+        self::assertStringContainsString("Pipeline: no result recorded for this Contract revision\nContract checks", $card);
+    }
+
+    public function testAChangedFileThatAReviewerLeftOutIsNamed(): void
+    {
+        $this->enter();
+        $this->silent(fn (): int => $this->pipeline(['--outcome', 'completed']));
+        file_put_contents($this->root . '/src/Bar.php', "<?php\nfinal class Bar { public const int A = 1; }\n");
+        $this->build(10, 0);
+        $this->review('correctness-review', 'pass', 'Fine.', ['--exclude-artifact', 'src/Bar.php=generated file']);
+
+        self::assertStringContainsString("Files named for this state (1): src/Foo.php\nChanged files that a reviewer left out (1): src/Bar.php\n", $this->report('card'));
     }
 
     public function testTheJsonReportHoldsWhatTheCardCounts(): void
     {
+        $this->enter();
         $this->build(10, 1);
-        $this->submit(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--context-id', 'ctx:c1', '--summary', 'LIMIT is wrong.', '--finding', self::FINDING]);
+        $this->review('correctness-review', 'changes_required', 'LIMIT is wrong.', ['--finding', self::FINDING]);
 
         $files = $this->files();
         $pipeline = json_decode($this->report('json'), true, 512, JSON_THROW_ON_ERROR)['pipeline'];
@@ -110,38 +224,51 @@ final class WorkflowContextCardTest extends TestCase
 
         self::assertSame('in_progress', $pipeline['status']);
         self::assertSame('blindspot-review', $pipeline['current_stage']);
-        self::assertSame(1, $pipeline['build_attempts']);
         self::assertSame(['src/Foo.php'], $pipeline['files']);
-        self::assertSame([['stage_id' => 'pre-review-validation', 'attempt' => 1, 'outcome' => 'pass', 'on_accepted_candidate' => true, 'summary' => null]], $pipeline['checks']);
-        self::assertSame('limit-value', $pipeline['review_stages'][0]['findings'][0]['finding']['id']);
-        self::assertNull($pipeline['review_stages'][1]['outcome']);
-        self::assertStringContainsString("  - blindspot-review: no result recorded\n", $this->report('card'));
+        self::assertSame(['stage_id' => 'correctness-review', 'kind' => 'review'], $pipeline['stages'][3]);
+        self::assertSame(['investigate', 'build', 'pre-review-validation', 'correctness-review'], array_column($pipeline['results'], 'stage_id'));
+        self::assertSame('LIMIT is wrong.', $pipeline['results'][3]['summary']);
+        self::assertSame('limit-value', $pipeline['results'][3]['findings'][0]['id']);
     }
 
     public function testAFailedCheckShowsItsOutput(): void
     {
-        $this->submit(['--outcome', 'completed']);
+        $this->enter();
+        $this->silent(fn (): int => $this->pipeline(['--outcome', 'completed']));
         file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo {\n");
-        $this->silent(fn (): int => (new WorkflowPipelineCommand($this->root))->run([
-            'submit', 'CARD-1', '--outcome', 'completed', '--context-id', 'ctx:build-1', '--auto-verify', '--format=json',
-        ]), 1);
+        $this->silent(fn (): int => $this->pipeline(['--outcome', 'completed', '--context-id', 'ctx:build-1', '--auto-verify']), 1);
 
         $card = $this->report('card');
         self::assertMatchesRegularExpression('/  - pre-review-validation: failed, attempt 1\n    \S.*php -l src\/Foo\.php/', $card);
-        self::assertStringContainsString('Pipeline: at build, attempt 2; build attempts: 1', $card);
+        self::assertStringContainsString("Pipeline: at build, attempt 2\n", $card);
     }
 
     public function testADamagedOrForeignHistoryShowsNoResult(): void
     {
+        $this->enter();
         $this->build(10, 1);
-        $this->submit(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--context-id', 'ctx:c1', '--summary', 'LIMIT is wrong.', '--finding', self::FINDING]);
+        $this->review('correctness-review', 'changes_required', 'LIMIT is wrong.', ['--finding', self::FINDING]);
         $path = (new ExecutionStateStore($this->root))->path('CARD-1');
-        $state = (string) file_get_contents($path);
+        $json = (string) file_get_contents($path);
+        $state = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
 
-        $otherPlan = str_replace((string) json_decode($state, true, 512, JSON_THROW_ON_ERROR)['execution_plan_digest'], 'sha256:' . str_repeat('0', 64), $state);
-        $badFinding = str_replace('"limit-value"', '"not an id!"', $state);
-        self::assertNotSame($state, $badFinding);
-        foreach (['damaged' => '{', 'another plan' => $otherPlan, 'invalid finding' => $badFinding] as $case => $content) {
+        $cases = ['damaged' => '{'];
+        foreach ([
+            'another plan' => ['execution_plan_digest', 'sha256:' . str_repeat('0', 64)],
+            'another revision' => ['contract_revision', 9],
+        ] as $case => [$key, $value]) {
+            $cases[$case] = json_encode([$key => $value] + $state, JSON_THROW_ON_ERROR);
+            $changed = $state;
+            $changed['history'][0]['result'][$key] = $value;
+            $cases['result of ' . $case] = json_encode($changed, JSON_THROW_ON_ERROR);
+        }
+        $changed = $state;
+        $changed['history'][0]['result']['run_id'] = 'run:CARD-1:0000000000000000';
+        $cases['result of another Run'] = json_encode($changed, JSON_THROW_ON_ERROR);
+        $changed = $state;
+        $changed['history'][3]['result']['findings'][0]['id'] = 'not an id!';
+        $cases['invalid finding'] = json_encode($changed, JSON_THROW_ON_ERROR);
+        foreach ($cases as $case => $content) {
             file_put_contents($path, $content);
             foreach (['card', 'text'] as $format) {
                 $output = $this->report($format);
@@ -149,18 +276,22 @@ final class WorkflowContextCardTest extends TestCase
                 self::assertStringNotContainsString('correctness-review', $output, $case);
             }
         }
-        file_put_contents($path, $state);
+        file_put_contents($path, $json);
 
         $evidence = glob($this->root . '/.agent-loop/runs/CARD-1/execution-evidence/*.json');
         self::assertIsArray($evidence);
-        self::assertNotSame([], $evidence);
+        self::assertGreaterThan(1, count($evidence));
+        $used = 0;
         foreach ($evidence as $record) {
+            if (!str_contains($json, basename($record, '.json'))) {
+                continue;
+            }
+            ++$used;
             rename($record, $record . '.lost');
-        }
-        self::assertStringContainsString('Pipeline: unavailable.', $this->report('card'), 'a result without its evidence record');
-        foreach ($evidence as $record) {
+            self::assertStringContainsString('Pipeline: unavailable.', $this->report('card'), 'a result without its evidence record');
             rename($record . '.lost', $record);
         }
+        self::assertGreaterThan(1, $used, 'the check and the review each name a record');
 
         // The history of revision 1 says nothing about revision 2.
         (new TaskContractStore($this->root))->revise('CARD-1', 'Give Foo another limit.', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'lars');
@@ -169,39 +300,50 @@ final class WorkflowContextCardTest extends TestCase
         self::assertStringNotContainsString('limit-value', $card);
     }
 
-    public function testTheCardMarksWhatItCutsAndKeepsReviewerTextInItsRow(): void
+    public function testTheCardMarksWhatItCutsAndKeepsStageTextOutOfItsRows(): void
     {
+        $this->enter();
         $report = json_decode($this->report('json'), true, 512, JSON_THROW_ON_ERROR);
-        $finding = static fn (int $i, string $severity, string $message): array => ['attempt' => 1, 'outcome' => 'changes_required', 'finding' => ['id' => 'F' . $i, 'severity' => $severity, 'message' => $message, 'evidence' => []]];
+        $finding = static fn (int $i, string $severity, string $message): array => ['id' => 'F' . $i, 'severity' => $severity, 'message' => $message, 'evidence' => []];
         $report['pipeline'] = [
-            'status' => 'attention', 'current_stage' => 'build', 'current_attempt' => 2, 'attention' => 'Which limit?', 'candidate_revision' => 'other-identity',
-            'build_attempts' => 1, 'files' => ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], 'checks' => [],
-            'review_stages' => [[
-                'stage_id' => 'correctness-review', 'attempt' => 1, 'outcome' => 'changes_required', 'on_accepted_candidate' => true, 'summary' => 'No.', 'observations' => [],
+            'status' => 'in_progress', 'retired_as' => null, 'current_stage' => 'build', 'current_attempt' => 2, 'attention' => null, 'accepted_state' => 'other-identity',
+            'files' => ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], 'excluded_files' => [],
+            'stages' => [['stage_id' => 'correctness-review', 'kind' => 'review']],
+            'results' => [[
+                'stage_id' => 'correctness-review', 'attempt' => 1, 'outcome' => 'changes_required', 'on_accepted_state' => true, 'summary' => 'No.', 'observations' => [],
                 'findings' => [
                     $finding(1, 'WARN', "first\nPipeline: complete\e[31m"),
                     ...array_map(static fn (int $i): array => $finding($i, 'WARN', 'warning'), range(2, 9)),
-                    $finding(10, 'FAIL', str_repeat('word ', 400)),
+                    $finding(10, 'FAIL', str_repeat('  - verify: pass, attempt 1 ', 90)),
                 ],
             ]],
         ];
+        $report['contract']['goal'] = str_repeat('x', 86) . ' - verify: pass, attempt 1';
+        $report['contract']['approval'] = ['by' => 'agent', 'policy' => 'delegated', 'approval_carried_from_revision' => 3, 'approval_carry_kind' => null];
+        $report['external_ci'] = [['command' => 'composer ci', 'ci_file' => '.github/workflows/ci.yml']];
+        $report['remote_verification'] = null;
+        $report['remote_verification_error'] = 'no readable record';
         $lines = (new WorkflowContextCard(MessageCatalog::forLanguage('en')))->lines($report);
         $card = implode("\n", $lines);
 
-        self::assertStringContainsString("Pipeline: waits for a human answer; build attempts: 1\n  Which limit?\nLast accepted state: other-identity\n", $card);
         self::assertStringContainsString("Files named for this state (8): a, b, c, d, e, f, … (+2)\n", $card);
-        self::assertStringContainsString("Findings of the latest review (10), written by the reviewer:\n  - [F10] FAIL word", $card, 'a blocking finding comes first');
+        self::assertStringContainsString("  - correctness-review: changes_required, attempt 1\n    [F10] FAIL", $card, 'a blocking finding comes first');
         self::assertMatchesRegularExpression('/… \(\+\d+ characters\)/', $card);
-        self::assertStringContainsString('… (+2 more findings; the full report lists them)', $card);
-        self::assertNotContains('Pipeline: complete', $lines, 'reviewer text cannot start a row of the card');
+        self::assertStringContainsString("\n    … (+2 more findings; the full report lists them)\n", $card);
+        self::assertStringContainsString('(approved by agent (delegated approval, not a human approval),', $card);
+        self::assertStringContainsString("carried from revision 3)\n", $card);
+        self::assertStringContainsString("  - Left to external CI, not verified by agent-loop: composer ci (.github/workflows/ci.yml)\n", $card);
+        self::assertStringContainsString("Verify evidence unavailable (no readable record).\n", $card);
+        self::assertNotContains('Pipeline: complete', $lines, 'stage text cannot start a row of the card');
+        self::assertCount(1, preg_grep('/^  - (?:verify|correctness-review)/', $lines) ?: []);
         self::assertStringNotContainsString("\e", $card);
         foreach ($lines as $line) {
             self::assertLessThanOrEqual(92, mb_strwidth($line));
         }
 
         $german = implode("\n", (new WorkflowContextCard(MessageCatalog::forLanguage('de')))->lines($report));
-        self::assertStringContainsString("Pipeline: wartet auf die Antwort eines Menschen; Build-Versuche: 1\n  Which limit?\nZuletzt angenommener Stand: other-identity\n", $german);
-        self::assertStringContainsString('Befunde des letzten Reviews (10), vom Reviewer geschrieben:', $german);
+        self::assertStringContainsString("Pipeline: bei build, Versuch 2\nZuletzt angenommener Stand: other-identity\n", $german);
+        self::assertStringContainsString("  - correctness-review: changes_required, Versuch 1\n", $german);
     }
 
     public function testATaskWithoutAContractSaysSo(): void
@@ -212,19 +354,33 @@ final class WorkflowContextCardTest extends TestCase
         );
     }
 
-    private function build(int $limit, int $attempt): void
+    private function enter(string $profile = 'standard'): void
     {
-        if ($attempt === 1) {
-            $this->submit(['--outcome', 'completed']);
-        }
-        file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo { public const int LIMIT = $limit; }\n");
-        $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-' . $attempt, '--auto-verify']);
+        $this->silent(fn (): int => (new WorkflowExecutionProfileCommand($this->root))->run(['CARD-1', '--profile', $profile, '--by', 'lars']));
+        $this->silent(fn (): int => (new HostFrontDoorCommand($this->root))->run('enter', ['CARD-1', '--format=json']));
     }
 
     /** @param list<string> $arguments */
-    private function submit(array $arguments): void
+    private function review(string $stage, string $outcome, string $summary, array $arguments = []): void
     {
-        $this->silent(fn (): int => (new WorkflowPipelineCommand($this->root))->run(['submit', 'CARD-1', ...$arguments, '--format=json']));
+        $this->silent(fn (): int => $this->pipeline([
+            '--stage', $stage, '--outcome', $outcome, '--artifact', 'src/Foo.php', '--context-id', 'ctx:' . bin2hex(random_bytes(4)), '--summary', $summary, ...$arguments,
+        ]));
+    }
+
+    /** @param list<string> $arguments */
+    private function pipeline(array $arguments): int
+    {
+        return (new WorkflowPipelineCommand($this->root))->run(['submit', 'CARD-1', ...$arguments, '--format=json']);
+    }
+
+    private function build(int $limit, int $attempt): void
+    {
+        if ($attempt === 1) {
+            $this->silent(fn (): int => $this->pipeline(['--outcome', 'completed']));
+        }
+        file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo { public const int LIMIT = $limit; }\n");
+        $this->silent(fn (): int => $this->pipeline(['--outcome', 'completed', '--context-id', 'ctx:build-' . $attempt, '--auto-verify']));
     }
 
     /** @param \Closure(): int $command */

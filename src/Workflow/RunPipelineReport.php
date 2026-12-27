@@ -9,42 +9,55 @@ use RuntimeException;
 use voku\AgentLoop\Execution\ExecutionEvidenceStore;
 use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
+use voku\AgentLoop\Execution\ExecutionStage;
 use voku\AgentLoop\Execution\ExecutionStageKind;
 use voku\AgentLoop\Execution\ExecutionState;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\StageOutcome;
-use voku\AgentLoop\Presentation\MessageCatalog;
+use voku\AgentLoop\Execution\StageResult;
+use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunRetirementStore;
 
 /**
  * The `pipeline` part of `workflow report`: what the execution history of the current Contract revision's Run holds.
  * Read-only. It names results as they were accepted and never says that a later round resolved an earlier finding.
  *
- * @phpstan-import-type ReviewStage from ReviewResultSummary
- * @phpstan-type CheckStage array{stage_id: string, attempt: int, outcome: string, on_accepted_candidate: bool, summary: string|null}
+ * @phpstan-type PipelineStage array{stage_id: string, kind: 'change'|'check'|'review'|'other'}
+ * @phpstan-type PipelineResult array{
+ *     stage_id: string,
+ *     attempt: int,
+ *     outcome: string,
+ *     on_accepted_state: bool,
+ *     summary: string,
+ *     observations: list<string>,
+ *     findings: list<array{id: string, severity: string, message: string, evidence: list<string>}>
+ * }
  * @phpstan-type PipelineReport array{
- *     status: 'none'|'unreadable'|'in_progress'|'attention'|'complete',
+ *     status: 'none'|'unreadable'|'in_progress'|'attention'|'complete'|'retired',
+ *     retired_as: string|null,
  *     current_stage: string|null,
  *     current_attempt: int|null,
  *     attention: string|null,
- *     candidate_revision: string|null,
- *     build_attempts: int,
- *     files: list<string>|null,
- *     checks: list<CheckStage>,
- *     review_stages: list<ReviewStage>
+ *     accepted_state: string|null,
+ *     files: list<string>,
+ *     excluded_files: list<string>,
+ *     stages: list<PipelineStage>,
+ *     results: list<PipelineResult>
  * }
  */
 final readonly class RunPipelineReport
 {
     private const array EMPTY = [
         'status' => 'none',
+        'retired_as' => null,
         'current_stage' => null,
         'current_attempt' => null,
         'attention' => null,
-        'candidate_revision' => null,
-        'build_attempts' => 0,
-        'files' => null,
-        'checks' => [],
-        'review_stages' => [],
+        'accepted_state' => null,
+        'files' => [],
+        'excluded_files' => [],
+        'stages' => [],
+        'results' => [],
     ];
 
     public function __construct(private string $rootPath)
@@ -52,92 +65,168 @@ final readonly class RunPipelineReport
     }
 
     /**
-     * @return PipelineReport `none` without a history for this revision, `unreadable` when the history is damaged or
-     *         belongs to another plan: the report keeps its other parts and names no result then
+     * @return PipelineReport `none` without a pipeline history for this revision, `unreadable` when the history is
+     *         damaged or its parts belong to different plans: the report keeps its other parts and names no result then
      */
     public function project(string $taskId): array
     {
         try {
-            $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
-            if ($state === null || !ReviewResultSummary::isHistoryOfCurrentRevision($this->rootPath, $taskId, $state->runId)) {
-                return self::EMPTY;
-            }
-            $plan = (new ExecutionPlanStore($this->rootPath))->find($taskId);
-            // The language only labels text lines; none is read here.
-            $reviewStages = (new ReviewResultSummary($this->rootPath, MessageCatalog::forLanguage('en')))->reviewStages($taskId);
-            if ($plan === null || $reviewStages === null) {
-                return ['status' => 'unreadable'] + self::EMPTY;
-            }
-
-            $files = $this->files($plan, $state);
-            $buildAttempts = 0;
-            $checks = [];
-            foreach ($state->history as $accepted) {
-                $result = $accepted->result;
-                $stage = $plan->stage($result->stageId);
-                if ($stage->mayMutate) {
-                    ++$buildAttempts;
-                }
-                if ($stage->kind === ExecutionStageKind::DETERMINISTIC) {
-                    $checks[] = [
-                        'stage_id' => $result->stageId,
-                        'attempt' => $result->attempt,
-                        'outcome' => $result->outcome->value,
-                        'on_accepted_candidate' => $result->candidateRevision === $state->candidateRevision,
-                        // The output of a pass is long and says nothing that the outcome does not.
-                        'summary' => $result->outcome === StageOutcome::PASS ? null : $result->summary,
-                    ];
-                }
-            }
+            $retiredAs = $this->retiredAs($taskId);
+            $report = $this->history($taskId);
         } catch (RuntimeException|InvalidArgumentException) {
             return ['status' => 'unreadable'] + self::EMPTY;
         }
 
+        return $retiredAs === null ? $report : ['status' => 'retired', 'retired_as' => $retiredAs] + $report;
+    }
+
+    /** What a retired Contract or Run ended as; a retired task has no next step, whatever its history says. */
+    private function retiredAs(string $taskId): ?string
+    {
+        if ((new TaskContractStore($this->rootPath))->find($taskId)?->isRetired() === true) {
+            return 'rejected';
+        }
+        $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+
+        return $run === null ? null : (new RunRetirementStore($this->rootPath))->findForRun($run)?->status;
+    }
+
+    /** @return PipelineReport */
+    private function history(string $taskId): array
+    {
+        $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
+        if ($state === null || !ReviewResultSummary::isHistoryOfCurrentRevision($this->rootPath, $taskId, $state->runId)) {
+            return self::EMPTY;
+        }
+        $plan = (new ExecutionPlanStore($this->rootPath))->find($taskId)
+            ?? throw new RuntimeException('The execution plan of this Run is missing.');
+        self::assertBinding($plan, $state->runId, $state->contractRevision, $state->executionPlanDigest);
+        if ($plan->stages === []) {
+            return self::EMPTY;
+        }
+
+        // A recovery reopens a complete pipeline because the content changed; the results before it no longer count,
+        // although the state names their candidate until the next build is accepted.
+        $reopenedAt = 0;
+        foreach ($state->recoveryHistory as $recovery) {
+            $reopenedAt = max($reopenedAt, $recovery['history_count']);
+        }
+
+        $evidence = new ExecutionEvidenceStore($this->rootPath);
+        $built = false;
+        $results = [];
+        $files = [];
+        $excluded = [];
+        foreach ($state->history as $index => $accepted) {
+            $result = $accepted->result;
+            self::assertBinding($plan, $result->runId, $result->contractRevision, $result->executionPlanDigest);
+            $current = $index >= $reopenedAt && $result->candidateRevision === $state->candidateRevision;
+            $built = $built || ($plan->stage($result->stageId)->mayMutate && $result->outcome === StageOutcome::COMPLETED);
+            $sources = self::sources($evidence, $plan, $result);
+            if ($result->candidateRevision === $state->candidateRevision) {
+                array_push($files, ...self::paths($sources, '/^(?:workspace|git-base)-file:(.+)$/s'));
+                array_push($excluded, ...self::paths($sources, '/^excluded-file:(.+)$/s'));
+            }
+            $results[] = [
+                'stage_id' => $result->stageId,
+                'attempt' => $result->attempt,
+                'outcome' => $result->outcome->value,
+                'on_accepted_state' => $current,
+                'summary' => $result->summary,
+                'observations' => $result->observations,
+                'findings' => array_map(static fn ($finding): array => $finding->toArray(), $result->findings),
+            ];
+        }
+
         return [
-            'status' => match (true) {
-                $state->attention !== null => 'attention',
-                $state->currentStageId === null => 'complete',
-                default => 'in_progress',
-            },
+            'status' => self::status($state),
+            'retired_as' => null,
             'current_stage' => $state->currentStageId,
             'current_attempt' => $state->currentStageId === null ? null : $state->currentAttempt,
             'attention' => $state->attention?->message,
-            'candidate_revision' => $state->candidateRevision,
-            'build_attempts' => $buildAttempts,
-            'files' => $files,
-            'checks' => $checks,
-            'review_stages' => $reviewStages,
+            // Before the first accepted build the state names the base commit, which is no result.
+            'accepted_state' => $built ? $state->candidateRevision : null,
+            'files' => self::sorted($files),
+            'excluded_files' => self::sorted($excluded),
+            'stages' => array_map(static fn (ExecutionStage $stage): array => ['stage_id' => $stage->id, 'kind' => self::kind($stage)], $plan->stages),
+            'results' => $results,
         ];
     }
 
-    /**
-     * The files that the accepted results of the current candidate name as evidence; a passing review has to name every
-     * changed file. This is no diff: `workflow report` does not run git. A result was accepted with its evidence, so a
-     * record that is missing or bound to something else means that the history is damaged.
-     *
-     * @return list<string>|null null when no result names a file
-     *
-     * @throws RuntimeException when an evidence record is missing or does not match its result
-     */
-    private function files(ExecutionPlan $plan, ExecutionState $state): ?array
+    /** @return 'in_progress'|'attention'|'complete' */
+    private static function status(ExecutionState $state): string
     {
-        $store = new ExecutionEvidenceStore($this->rootPath);
-        $files = [];
-        foreach ($state->history as $accepted) {
-            $result = $accepted->result;
-            if ($result->candidateRevision !== $state->candidateRevision) {
-                continue;
-            }
-            foreach ($result->artifactReferences as $reference) {
-                $source = $store->currentClaim($reference, $plan, $result->stageId, $result->attempt, $result->candidateRevision)->sourceReference;
-                if (preg_match('/^(?:workspace|git-base)-file:(.+)$/s', $source, $match) === 1) {
-                    $files[] = $match[1];
-                }
+        return match (true) {
+            $state->attention !== null => 'attention',
+            $state->currentStageId === null => 'complete',
+            default => 'in_progress',
+        };
+    }
+
+    /**
+     * A review is every read-only agent stage that can ask for changes, also one that the close gate does not count as
+     * a reviewer, such as independent-verification.
+     *
+     * @return 'change'|'check'|'review'|'other'
+     */
+    private static function kind(ExecutionStage $stage): string
+    {
+        return match (true) {
+            $stage->kind === ExecutionStageKind::DETERMINISTIC => 'check',
+            $stage->mayMutate => 'change',
+            array_key_exists(StageOutcome::CHANGES_REQUIRED->value, $stage->transitions) => 'review',
+            default => 'other',
+        };
+    }
+
+    private static function assertBinding(ExecutionPlan $plan, string $runId, int $contractRevision, string $planDigest): void
+    {
+        if ($runId !== $plan->runId || $contractRevision !== $plan->contractRevision || $planDigest !== $plan->digest()) {
+            throw new RuntimeException('The execution history names another Run, Contract revision or plan.');
+        }
+    }
+
+    /**
+     * What the evidence of a result names. A result was accepted with its evidence, so a record that is missing or
+     * bound to something else means that the history is damaged.
+     *
+     * @return list<string>
+     */
+    private static function sources(ExecutionEvidenceStore $evidence, ExecutionPlan $plan, StageResult $result): array
+    {
+        $sources = [];
+        foreach ([...$result->artifactReferences, ...$result->validationReferences, ...$result->consistencyReferences] as $reference) {
+            $sources[] = $evidence->currentClaim($reference, $plan, $result->stageId, $result->attempt, $result->candidateRevision)->sourceReference;
+        }
+
+        return $sources;
+    }
+
+    /**
+     * @param list<string> $sources
+     * @return list<string>
+     */
+    private static function paths(array $sources, string $pattern): array
+    {
+        $paths = [];
+        foreach ($sources as $source) {
+            if (preg_match($pattern, $source, $match) === 1) {
+                $paths[] = $match[1];
             }
         }
-        $files = array_values(array_unique($files));
-        sort($files, SORT_STRING);
 
-        return $files === [] ? null : $files;
+        return $paths;
+    }
+
+    /**
+     * @param list<string> $paths
+     * @return list<string>
+     */
+    private static function sorted(array $paths): array
+    {
+        $paths = array_values(array_unique($paths));
+        sort($paths, SORT_STRING);
+
+        return $paths;
     }
 }
