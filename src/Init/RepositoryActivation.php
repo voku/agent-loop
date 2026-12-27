@@ -422,6 +422,27 @@ final readonly class RepositoryActivation
         );
     }
 
+    /**
+     * What to do when Git runs no commit hook at all, so that nobody applies the declared commit rules. Null when it
+     * runs one, also an older or a project's own: that one may apply them, and `setup doctor` reports its state.
+     */
+    public function uncheckedCommitRules(): ?string
+    {
+        if (!$this->declaresGitHookPolicy() || !GitWorkTree::detected($this->absolute(''))) {
+            return null;
+        }
+        $live = $this->liveHooksDirectory();
+        foreach ($live === null ? [] : ['commit-msg', 'pre-commit'] as $hook) {
+            // Windows has no execute bit for extensionless hook scripts.
+            if (is_file($live . '/' . $hook) && (DIRECTORY_SEPARATOR === '\\' || is_executable($live . '/' . $hook))) {
+                return null;
+            }
+        }
+
+        return 'Nothing checks your commits against ' . self::HOOK_POLICY_FILE . ' in this checkout. ' . $this->hookPathCheck()->message()
+            . '. Do this after `finish` and before you commit: files that it writes are outside the scope of this task.';
+    }
+
     private function hookPathCheck(): InitCheckResult
     {
         $hooksPath = GitWorkTree::configValue($this->absolute(''), 'core.hooksPath');

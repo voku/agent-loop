@@ -29,6 +29,7 @@ use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitContractSettings;
+use voku\AgentLoop\Init\RepositoryActivation;
 use voku\AgentLoop\Init\RepositorySetupService;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Presentation\MessageCatalog;
@@ -846,6 +847,14 @@ final readonly class HostFrontDoorCommand
         }
 
         $warnings = [];
+        $inactive = (new RepositoryActivation($this->rootPath))->uncheckedCommitRules();
+        if ($inactive !== null) {
+            $warnings[] = [
+                'code' => $command . '.git_hooks_inactive',
+                'owner' => 'agent-loop',
+                'message' => $inactive,
+            ];
+        }
         foreach ($drift as $host) {
             if ($host['error'] !== null) {
                 $warnings[] = [

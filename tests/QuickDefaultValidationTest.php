@@ -11,6 +11,7 @@ use voku\AgentLearning\FindingClassifier;
 use voku\AgentLearning\LearningClassification;
 use voku\AgentLearning\ValidationCase;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
+use voku\AgentLoop\Init\InitSyncGitHooksCommand;
 use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
@@ -491,6 +492,44 @@ final class QuickDefaultValidationTest extends TestCase
         $this->quick('QUICK-QUOTE', 'src/Foo.php');
         file_put_contents($this->root . '/src/Foo.php', "<?php\n// fixed\n");
         self::assertSame('', $this->finish('QUICK-QUOTE'));
+    }
+
+    public function testQuickSaysWhenNothingChecksTheCommitsOfThisCheckout(): void
+    {
+        $this->commit('{}');
+        $codes = fn (string $taskId): array => array_column($this->quick($taskId, 'src/Foo.php')['warnings'] ?? [], 'message', 'code');
+        self::assertArrayNotHasKey('quick.git_hooks_inactive', $codes('QUICK-NORULES'), 'a project without commit rules');
+
+        file_put_contents($this->root . '/.agent-loop/githooks.json', '{"commit_msg": {"required_section": "WHY"}}');
+        self::assertSame(
+            'Nothing checks your commits against .agent-loop/githooks.json in this checkout. Git hooks: project policy exists but core.hooksPath is unset;'
+            . ' run vendor/bin/agent-loop setup sync-githooks --hooks-dir=.githooks.'
+            . ' Do this after `finish` and before you commit: files that it writes are outside the scope of this task.',
+            $codes('QUICK-NOHOOK')['quick.git_hooks_inactive'] ?? null,
+        );
+
+        // What the text advises works in this order.
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n// fixed\n");
+        self::assertSame('', $this->finish('QUICK-NOHOOK'));
+
+        $hooks = $this->root . '/.git/hooks';
+        file_put_contents($hooks . '/pre-push', "#!/bin/sh\n");
+        chmod($hooks . '/pre-push', 0o755);
+        self::assertStringContainsString('would disable them', $codes('QUICK-LFS')['quick.git_hooks_inactive'] ?? '', 'another hook does not check a commit');
+        unlink($hooks . '/pre-push');
+
+        // A commit hook that the project wrote itself may call agent-loop.
+        $own = $hooks . '/commit-msg';
+        file_put_contents($own, "#!/bin/sh\nvendor/bin/agent-loop githooks commit-msg \"$1\"\n");
+        chmod($own, 0o755);
+        self::assertArrayNotHasKey('quick.git_hooks_inactive', $codes('QUICK-OWNHOOK'));
+        unlink($own);
+
+        ob_start();
+        self::assertSame(0, (new InitSyncGitHooksCommand($this->root))->run(['--hooks-dir=.githooks']), (string) ob_get_clean());
+        self::assertArrayNotHasKey('quick.git_hooks_inactive', $codes('QUICK-HOOKED'));
+        file_put_contents($this->root . '/.githooks/commit-msg', "\n# an older version\n", FILE_APPEND);
+        self::assertArrayNotHasKey('quick.git_hooks_inactive', $codes('QUICK-OLDHOOK'), 'an older hook still checks');
     }
 
     public function testQuickSaysWhyItLeavesAChangelogOut(): void
