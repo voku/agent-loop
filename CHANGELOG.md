@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- A review finding stays open when its repair fails the validation. The next attempt, which can run in a fresh context, got only the output of the failed command and no longer the finding it was started for. It now gets both, and the finding is marked as one on the rejected candidate that no review has judged since. When the repair goes back to the rejected candidate, the review gets its finding again, with the rebuttal if there is one; it reviewed that candidate as if for the first time.
+
 ## [0.24.8] - 2026-12-27
 
 An agent that continues a task gets what is already known about it: findings, answers and notes, also after a question or a new Contract revision. A stopped decision and `workflow report` show what is open. After the update run `setup install-assets --agent=<agent>` and start a new agent session, so that the agent gets the new instructions.
