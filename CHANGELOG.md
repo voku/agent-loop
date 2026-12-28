@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.24.12] - 2026-12-28
+
 ### Changed
 
 - The code-review, simplify-review and simplify-audit skills point to `agent-loop-investigate` for the choice between text search and the map when they look up callers and code; they named only or mainly map commands. The example for same-named methods in `agent-loop-investigate` shows the map as an alternative to reading each match, not as a second step. What a review or audit must check is unchanged.
