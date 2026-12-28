@@ -37,6 +37,17 @@ final class CurlTrackerHttpTest extends TestCase
                 default => print(json_encode([$path, $_SERVER['HTTP_AUTHORIZATION'] ?? null, file_get_contents('php://input')])),
             };
             PHP);
+        // Between choosing a free port and binding it, a parallel test process can take it: then use another one.
+        for ($start = 0; $start < 5; ++$start) {
+            if (self::startServer()) {
+                return;
+            }
+        }
+        self::fail('The test web server did not start.');
+    }
+
+    private static function startServer(): bool
+    {
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         self::assertIsResource($socket);
         self::$address = (string) stream_socket_get_name($socket, false);
@@ -45,14 +56,23 @@ final class CurlTrackerHttpTest extends TestCase
         $server = proc_open([PHP_BINARY, '-n', '-S', self::$address, self::$router], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
         self::assertIsResource($server);
         self::$server = $server;
+        $context = stream_context_create(['http' => ['timeout' => 1.0]]);
         for ($attempt = 0; $attempt < 100; ++$attempt) {
             // A real answer, because a bare connection to a free local port can connect to itself.
-            if (@file_get_contents('http://' . self::$address . '/ready') !== false) {
-                return;
+            $answer = @file_get_contents('http://' . self::$address . '/ready', false, $context);
+            if (!proc_get_status($server)['running']) {
+                break;
+            }
+            if ($answer !== false) {
+                return true;
             }
             usleep(50_000);
         }
-        self::fail('The test web server did not start.');
+        proc_terminate($server);
+        proc_close($server);
+        self::$server = null;
+
+        return false;
     }
 
     public static function tearDownAfterClass(): void
