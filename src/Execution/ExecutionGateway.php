@@ -2235,7 +2235,7 @@ final readonly class ExecutionGateway
                 $executionContract['content'] ?? null,
                 $recall['content'],
                 // A carried Contract revision compiled Recall again after the investigation.
-                $hostContextId !== null && $contract->revision === $plan->contractRevision && $hostContextId === self::investigationContext($plan, $state, $stage) && $recall['source'] !== null ? $recallBase . $recall['source']['path'] : null,
+                $hostContextId !== null && $contract->revision === $plan->contractRevision && $hostContextId === self::investigationContext($plan, $state, $stage) && $recall['source'] !== null ? $readable($recall['source']['path']) : null,
                 $stageAttentionResolution,
                 $routedReviewAttentionResolutions,
                 $routedValidationAttentionResolutions,
