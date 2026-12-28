@@ -19,6 +19,7 @@ use voku\AgentSession\SessionStore;
 final class WorkflowPlanSupersedeTest extends TestCase
 {
     private const array NON_GOALS_OF_QUICK = ['No architectural refactoring', 'No modifications outside declared fast-path scope', 'No breaking changes'];
+    private const array CRITERIA_OF_QUICK = ['Surgical change applied within declared fast-path scope', 'Required verification passes'];
 
     private string $root;
 
@@ -43,7 +44,7 @@ final class WorkflowPlanSupersedeTest extends TestCase
 
         ob_start();
         try {
-            $exit = (new WorkflowPlanCommand($this->root))->run($this->revisionArguments());
+            $exit = (new WorkflowPlanCommand($this->root))->run(self::revisionArguments());
         } finally {
             ob_end_clean();
         }
@@ -64,7 +65,7 @@ final class WorkflowPlanSupersedeTest extends TestCase
         ob_start();
         try {
             $exit = (new WorkflowPlanCommand($this->root))->run([
-                ...$this->revisionArguments(),
+                ...self::revisionArguments(),
                 '--supersede',
             ]);
             $output = (string) ob_get_contents();
@@ -103,7 +104,7 @@ final class WorkflowPlanSupersedeTest extends TestCase
         ob_start();
         try {
             $exit = (new WorkflowPlanCommand($this->root))->run([
-                ...$this->revisionArguments(),
+                ...self::revisionArguments(),
                 '--supersede',
             ]);
         } finally {
@@ -211,7 +212,7 @@ final class WorkflowPlanSupersedeTest extends TestCase
 
         ob_start();
         try {
-            $exit = (new WorkflowPlanCommand($this->root))->run([...$this->revisionArguments(), '--supersede']);
+            $exit = (new WorkflowPlanCommand($this->root))->run([...self::revisionArguments(), '--supersede']);
         } finally {
             ob_end_clean();
         }
@@ -226,7 +227,7 @@ final class WorkflowPlanSupersedeTest extends TestCase
 
         ob_start();
         try {
-            $exit = (new WorkflowPlanCommand($this->root))->run([...$this->revisionArguments(), '--supersede', '--tag', 'fast_path']);
+            $exit = (new WorkflowPlanCommand($this->root))->run([...self::revisionArguments(), '--supersede', '--tag', 'fast_path']);
         } finally {
             ob_end_clean();
         }
@@ -249,7 +250,7 @@ final class WorkflowPlanSupersedeTest extends TestCase
 
         ob_start();
         try {
-            $exit = (new WorkflowPlanCommand($this->root))->run([...$this->revisionArguments(), '--supersede', ...$extra]);
+            $exit = (new WorkflowPlanCommand($this->root))->run([...self::revisionArguments(), '--supersede', ...$extra]);
         } finally {
             ob_end_clean();
         }
@@ -267,11 +268,70 @@ final class WorkflowPlanSupersedeTest extends TestCase
     }
 
     /**
+     * `quick` also writes two acceptance criteria. The first is not true without the fast path, and neither says
+     * anything about the goal. An observation cannot stay without its criterion.
+     *
+     * @param list<string> $arguments
+     * @param list<string> $expectedCriteria
+     * @param list<string> $expectedObserved
+     */
+    #[DataProvider('criteriaOfARevisedQuickContract')]
+    public function testOnlyTheCriteriaOfQuickStayBehindOnTheFastPath(array $arguments, array $expectedCriteria, array $expectedObserved): void
+    {
+        $contracts = $this->approvedContract(
+            TaskContract::FAST_PATH_TAGS,
+            acceptanceCriteria: [...self::CRITERIA_OF_QUICK, 'Foo is fixed.'],
+            acceptanceObservations: [
+                ['acceptance' => 'Required verification passes', 'validations' => ['composer ci']],
+                ['acceptance' => 'Foo is fixed.', 'validations' => ['composer ci']],
+            ],
+        );
+
+        ob_start();
+        try {
+            $exit = (new WorkflowPlanCommand($this->root))->run($arguments);
+        } finally {
+            ob_end_clean();
+        }
+
+        self::assertSame(0, $exit);
+        $revised = $contracts->load('SUPERSEDE-1');
+        self::assertSame(2, $revised->revision);
+        self::assertSame($expectedCriteria, $revised->acceptanceCriteria);
+        self::assertSame($expectedObserved, array_column($revised->acceptanceObservations, 'acceptance'));
+    }
+
+    /** @return iterable<string, array{list<string>, list<string>, list<string>}> */
+    public static function criteriaOfARevisedQuickContract(): iterable
+    {
+        $replan = [...self::revisionArguments(), '--supersede'];
+
+        yield 'leaves the fast path' => [$replan, ['Foo is fixed.'], ['Foo is fixed.']];
+        yield 'leaves the fast path through --add-scope' => [
+            ['SUPERSEDE-1', '--by', 'planner', '--supersede', '--add-scope', 'src/Bar.php'],
+            ['Foo is fixed.'],
+            ['Foo is fixed.'],
+        ];
+        yield 'the caller states one again' => [[...$replan, '--acceptance', 'Required verification passes'], ['Required verification passes'], []];
+        yield 'stays on the fast path' => [
+            [...$replan, '--tag', 'fast_path'],
+            [...self::CRITERIA_OF_QUICK, 'Foo is fixed.'],
+            ['Required verification passes', 'Foo is fixed.'],
+        ];
+    }
+
+    /**
      * @param list<string> $tags
      * @param list<string> $nonGoals
+     * @param list<string> $acceptanceCriteria
+     * @param list<array{acceptance: string, validations: list<string>}> $acceptanceObservations
      */
-    private function approvedContract(array $tags = ['risk:high'], array $nonGoals = ['Do not remove the selected policy.']): TaskContractStore
-    {
+    private function approvedContract(
+        array $tags = ['risk:high'],
+        array $nonGoals = ['Do not remove the selected policy.'],
+        array $acceptanceCriteria = ['Preserve the selected L2 policy.'],
+        array $acceptanceObservations = [],
+    ): TaskContractStore {
         $contracts = new TaskContractStore($this->root);
         $contracts->create(
             'SUPERSEDE-1',
@@ -288,7 +348,8 @@ final class WorkflowPlanSupersedeTest extends TestCase
                 'id' => 'coverage-mutation',
                 'arguments' => ['minimum_percentage_points' => 10],
             ]],
-            acceptanceCriteria: ['Preserve the selected L2 policy.'],
+            acceptanceCriteria: $acceptanceCriteria,
+            acceptanceObservations: $acceptanceObservations,
         );
         $contracts->approve('SUPERSEDE-1', 'approver', $contracts->load('SUPERSEDE-1')->revision);
 
@@ -296,7 +357,7 @@ final class WorkflowPlanSupersedeTest extends TestCase
     }
 
     /** @return list<string> */
-    private function revisionArguments(): array
+    private static function revisionArguments(): array
     {
         return [
             'SUPERSEDE-1',
