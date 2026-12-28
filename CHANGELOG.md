@@ -8,6 +8,7 @@
 ### Fixed
 
 - The `agent-loop-investigate` skill searches a name with `rg -F`. Without it, the backslashes of a qualified PHP name are regex syntax, so the search failed or found nothing.
+- After you approve a follow-up change to a finished task, `enter` no longer asks whether the board still wants the task just because `finish` had archived its card. It recognises that card by the new note `Archived by: standing:agent-loop`, brings it back, to the active lane where the board permits the move, and says so in one line. If the board refuses to restore the card, the question stays. A card that a person archived still leads to the same question or result as before, and so does a card that `finish` archived before this version.
 
 ## [0.24.11] - 2026-12-28
 

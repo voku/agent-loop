@@ -23,6 +23,8 @@ use voku\AgentKanban\Repository\BoardContextResolver;
 use voku\AgentKanban\Transition\TransitionPolicy;
 use voku\AgentKanban\Verification\BoardVerifier;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunVerificationReceiptStore;
 
 /**
  * Synchronize Kanban card lane with governed lifecycle transitions.
@@ -39,6 +41,12 @@ final readonly class KanbanLaneSynchronizer
 {
     /** The actor of every lane move this synchronisation makes: the workflow itself, never the Contract's approver or planner. */
     public const string ACTOR = 'agent-loop';
+
+    /**
+     * The archiver a governed close records, so that its own archive is told apart from one a person made without a
+     * name. The reserved `standing:` prefix names no human: {@see BoardArchiveSettlement} never ends a Run on it.
+     */
+    public const string CLOSE_ARCHIVER = 'standing:agent-loop';
 
     public function __construct(private string $rootPath)
     {
@@ -346,7 +354,12 @@ final readonly class KanbanLaneSynchronizer
                 $card = $this->moveCard($mutationService, $card, $stepLane);
             }
             if ($archiveAfter) {
-                $card = $mutationService->archive($cardId, $card->revision, disposition: ArchiveDisposition::COMPLETED)->card;
+                $card = $mutationService->archive(
+                    $cardId,
+                    $card->revision,
+                    disposition: ArchiveDisposition::COMPLETED,
+                    archivedBy: self::CLOSE_ARCHIVER,
+                )->card;
             }
         } catch (Throwable $exception) {
             // The archive writes the disposition before it moves the file: report what the board holds.
@@ -374,6 +387,86 @@ final readonly class KanbanLaneSynchronizer
             newRevision: $card->revision->toString(),
             archived: $archiveAfter,
         );
+    }
+
+    /**
+     * enter on an amendment: brings the card that the close of the preceding Run archived back to the active lane, for
+     * a revision with its own approval, not a carried one, whose Run does not exist yet or is still open. It runs before the Run is
+     * prepared, and every enter tries again while the card is archived. A card a person archived is never touched:
+     * an archive replaces the archiver, a restore removes it, and agent-kanban refuses a card changed since it was read.
+     *
+     * @return KanbanLaneSyncResult|null null when there is no such card, or enter's own checks report what is unreadable
+     */
+    public function restoreForAmendment(string $taskId): ?KanbanLaneSyncResult
+    {
+        $contract = $context = $archived = $card = null;
+        try {
+            $contract = (new TaskContractStore($this->rootPath))->find($taskId);
+            $cardId = CardId::tryFromString($taskId);
+            $context = $cardId === null ? null : $this->resolveBoardContext($cardId);
+            if ($contract === null || $cardId === null || $context === null || $context->repository->exists($cardId)) {
+                return null;
+            }
+            $archived = $context->repository->findArchived($cardId);
+            if (
+                $archived === null
+                || ($archived->extensionFields[ArchiveDisposition::FIELD_LABEL] ?? null) !== ArchiveDisposition::COMPLETED->value
+                || ($archived->extensionFields[ArchiveDisposition::ARCHIVED_BY_LABEL] ?? null) !== self::CLOSE_ARCHIVER
+                || !$this->amendsClosedRun($contract)
+            ) {
+                return null;
+            }
+            $transitionPolicy = new TransitionPolicy($context->config);
+            $mutationService = new CardMutationService($context->rootPath, $context->config, $context->repository, $transitionPolicy);
+            $card = $mutationService->restore($cardId, $archived->revision, restoredBy: self::ACTOR)->card;
+            $activeLane = self::resolveActiveLane($context->config);
+            // synchronizeWorkStart() moves a card from any lane but this one, where the close left it.
+            if ($activeLane !== null && strtoupper($card->lane->toString()) === 'VERIFY') {
+                foreach (self::findTransitionPath($transitionPolicy, $card->lane, $activeLane) ?? [] as $stepLane) {
+                    $card = $this->satisfyRequiredFields($mutationService, $context->config, $card, $stepLane, $contract);
+                    $card = $this->moveCard($mutationService, $card, $stepLane);
+                }
+            }
+        } catch (Throwable $exception) {
+            // Unreadable, or a parallel enter brought the card back.
+            if ($contract === null || $context === null || $archived === null || ($card === null && $context->repository->exists($archived->id))) {
+                return null;
+            }
+            $reason = rtrim($exception->getMessage(), '.');
+
+            return $this->refused($contract, $archived, $card ?? $archived, $card === null
+                ? sprintf('Card %s stays in the archive, where the close of the earlier Run put it: %s.', $archived->id, $reason)
+                : sprintf('Card %s is back on the board, but stays in %s: %s.', $card->id, $card->lane, $reason), null);
+        }
+
+        return new KanbanLaneSyncResult(
+            taskId: $taskId,
+            previousLane: $archived->lane->toString(),
+            currentLane: $card->lane->toString(),
+            mutated: true,
+            newRevision: $card->revision->toString(),
+        );
+    }
+
+    /** Whether the Run before the amendment closed with a receipt, and no Run of this approved revision ended. */
+    private function amendsClosedRun(TaskContract $contract): bool
+    {
+        $runs = new GovernedRunStore($this->rootPath);
+        $current = $runs->find($contract->taskId);
+        $open = TaskValidity::askedWithOpenRun($this->rootPath, $contract, $current);
+        if (!$contract->hasNonReservedApproval() || $contract->hasCarriedApproval() || $open === null) {
+            return false;
+        }
+        // The open Run of an amendment, also of an earlier one, began after the close.
+        for ($revision = ($open && $current !== null ? $current->contractRevision : $contract->revision) - 1; $revision > 0; --$revision) {
+            $earlier = $runs->findForRevision($contract->taskId, $revision);
+            if ($earlier !== null) {
+                return (new RunVerificationReceiptStore($this->rootPath))
+                    ->findAt(dirname($earlier->path) . '/verification.json', $contract->taskId)?->belongsTo($earlier) === true;
+            }
+        }
+
+        return false;
     }
 
     /** A live claim of anyone but the executing agent holds the card where it is; it is named, never changed. */

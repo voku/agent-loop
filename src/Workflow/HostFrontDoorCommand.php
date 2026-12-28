@@ -337,6 +337,8 @@ final readonly class HostFrontDoorCommand
         }
 
         [$taskId, $tokens, $format, $maxLines, $maxBytes] = $this->enterArguments($args);
+        // First, so that every later check of the board and its issue sees the card.
+        $restoredCard = (new KanbanLaneSynchronizer($this->rootPath))->restoreForAmendment($taskId->value);
         // The board wins (#1406): the board and the open Run are brought in step before anything else reads them.
         (new BoardRunSync($this->rootPath))->beforeCommand($taskId->value);
 
@@ -472,6 +474,13 @@ final readonly class HostFrontDoorCommand
                 'code' => 'enter.kanban_sync_failed',
                 'owner' => 'agent-kanban',
                 'message' => $preparationResult->kanbanWarning,
+            ];
+        }
+        if ($restoredCard !== null) {
+            $warnings[] = [
+                'code' => $restoredCard->warning === null ? 'enter.kanban_card_restored' : 'enter.kanban_sync_failed',
+                'owner' => 'agent-kanban',
+                'message' => $restoredCard->warning ?? sprintf('Board card %s, archived when the earlier Run closed, is back on the board in %s.', $taskId->value, $restoredCard->currentLane),
             ];
         }
         if ($preparationResult?->unindexedScopeWarning !== null) {
