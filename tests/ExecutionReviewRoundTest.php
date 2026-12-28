@@ -8,6 +8,9 @@ use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Execution\AttentionKind;
 use voku\AgentLoop\Execution\AttentionResolutionStore;
 use voku\AgentLoop\Execution\ExecutionContextPolicy;
+use voku\AgentLoop\Execution\ExecutionFlowProjector;
+use voku\AgentLoop\Execution\ExecutionFlowStageStatus;
+use voku\AgentLoop\Execution\ExecutionFlowTransition;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
@@ -983,7 +986,10 @@ final class ExecutionReviewRoundTest extends TestCase
      */
     private function submit(array $arguments): array
     {
-        return $this->pipeline(['submit', 'SUB-1', ...$arguments, '--workspace', $this->workspace]);
+        $result = $this->pipeline(['submit', 'SUB-1', ...$arguments, '--workspace', $this->workspace]);
+        $this->assertTheFlowShowsWhereTheRunIs();
+
+        return $result;
     }
 
     /**
@@ -1015,6 +1021,45 @@ final class ExecutionReviewRoundTest extends TestCase
         self::assertNotNull($attention);
         (new AttentionResolutionStore($this->root))->record($this->plan(), $attention, $this->projection()->currentAttempt, 'lars', $response);
         (new ExecutionGateway($this->root))->resolveAttention('SUB-1', $attention->id);
+        $this->assertTheFlowShowsWhereTheRunIs();
+    }
+
+    /** ExecutionStateStore decides where the Run goes; the flow a consumer draws has to say the same after every result. */
+    private function assertTheFlowShowsWhereTheRunIs(): void
+    {
+        $flow = (new ExecutionFlowProjector())->forTask($this->root, 'SUB-1');
+        self::assertNotNull($flow);
+        $projection = $this->projection();
+        $attempts = [];
+        $waiting = [];
+        foreach ($flow->stages as $stage) {
+            if ($stage->status === ExecutionFlowStageStatus::CURRENT) {
+                $attempts[$stage->id] = $stage->attempt;
+            }
+            if ($stage->status === ExecutionFlowStageStatus::WAITING) {
+                $waiting[] = $stage->id;
+            }
+        }
+        $current = $projection->currentStageId;
+        self::assertSame($projection->attention === null ? [] : [$current], $waiting);
+        self::assertSame(match (true) {
+            $projection->attention !== null || $current === null => [],
+            $projection->openReviewStages !== [] => $projection->openReviewStages,
+            default => [$current => $projection->currentAttempt],
+        }, $attempts);
+        self::assertSame($projection->complete(), $flow->complete);
+        self::assertSame(
+            array_map(static fn (StageResult $result): array => [$result->stageId, $result->attempt, $result->outcome], $this->results()),
+            array_map(static fn (ExecutionFlowTransition $transition): array => [$transition->stageId, $transition->attempt, $transition->outcome], $flow->transitions),
+        );
+        $last = $flow->transitions[array_key_last($flow->transitions) ?? 0] ?? null;
+        foreach ($last->routes ?? [] as $number) {
+            $target = $flow->routes[$number]->to;
+            self::assertTrue($target === $current || isset($projection->openReviewStages[$target]), 'A taken route has to lead to where the Run is.');
+        }
+        if ($last !== null && $last->routes === [] && $projection->attention === null) {
+            self::assertContains($current, [$last->stageId, ...array_keys($projection->openReviewStages)], 'Without a route the Run is still where it was.');
+        }
     }
 
     private function stagePrompt(string $stageId): string
