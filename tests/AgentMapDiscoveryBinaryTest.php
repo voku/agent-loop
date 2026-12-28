@@ -70,13 +70,14 @@ final class AgentMapDiscoveryBinaryTest extends TestCase
                 ),
             ],
         );
-        (new IndexWriter())->write($map, $root . '/.agent-map/php-symbols.json');
+        (new IndexWriter())->write($map, $root . '/.agent-loop/map/php-symbols.json');
 
         try {
             [$exit, $stdout, $stderr] = $this->runBinary(['map', 'discover', '--format=json'], $root);
 
             self::assertSame(0, $exit, $stderr);
             self::assertSame('', trim($stderr));
+            self::assertFileDoesNotExist($root . '/.agent-map/php-symbols.json');
 
             /** @var array<string, mixed> $payload */
             $payload = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
@@ -94,6 +95,17 @@ final class AgentMapDiscoveryBinaryTest extends TestCase
                 'links' => 1,
                 'uncertain_links' => 0,
             ], $payload['file_coupling'] ?? []);
+
+            [$impactExit, $impactStdout, $impactStderr] = $this->runBinary(
+                ['map', 'impact', 'Service::run', '--format=json'],
+                $root,
+            );
+            self::assertSame(0, $impactExit, $impactStderr);
+            self::assertSame('', trim($impactStderr));
+
+            /** @var array<string, mixed> $impact */
+            $impact = json_decode($impactStdout, true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame('impact', $impact['type'] ?? null);
         } finally {
             $this->removeDirectory($root);
         }

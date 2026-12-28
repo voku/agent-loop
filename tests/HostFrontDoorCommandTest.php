@@ -483,6 +483,27 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertStringContainsString('requires at least one --file', $resultNoFile['stderr']);
     }
 
+    public function testEnterFinishAndQuickTreatHelpAnywhereAsHelp(): void
+    {
+        foreach ([
+            ['enter', 'ABC-123', '--help'],
+            ['finish', '--help'],
+            ['finish', 'ABC-123', '-h'],
+            ['quick', '--help'],
+            ['quick', 'Fix a typo', '--file=src/Foo.php', '--help'],
+        ] as $args) {
+            $result = $this->runBinary($args);
+            self::assertSame(0, $result['exit'], implode(' ', $args) . "\n" . $result['stderr']);
+            self::assertStringContainsString('Usage: agent-loop ' . $args[0], $result['stdout'], implode(' ', $args));
+            self::assertStringNotContainsString('Unknown option: --help', $result['stderr'] . $result['stdout']);
+        }
+
+        $enter = $this->runBinary(['enter', 'ABC-123', '--help']);
+        self::assertStringContainsString('Example: agent-loop enter ABC-123 --format=json', $enter['stdout']);
+        $finish = $this->runBinary(['finish', 'ABC-123', '--help']);
+        self::assertStringContainsString('Example: agent-loop finish ABC-123 --format=json', $finish['stdout']);
+    }
+
     /** An agent reads this instead of a skill, so it holds the rules, the way out and nothing else. */
     public function testQuickHelpStatesWhenItFitsAndTheWayOut(): void
     {

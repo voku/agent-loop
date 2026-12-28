@@ -70,6 +70,18 @@ final class CommandCatalogTest extends TestCase
         }
     }
 
+    public function testMapAndPipelineUsageNameTheCommandsAgentsRun(): void
+    {
+        $map = (string) CommandCatalog::get(CommandId::Map)->usage;
+        foreach (['scope', 'context', 'discover', 'impact', 'tests', 'history', '*-plan', 'help'] as $command) {
+            self::assertStringContainsString($command, $map);
+        }
+
+        $pipeline = (string) CommandCatalog::get(CommandId::Pipeline)->usage;
+        self::assertStringContainsString('recover', $pipeline);
+        self::assertStringContainsString('remote-validation', $pipeline);
+    }
+
     public function testCommandsCommandRendersJson(): void
     {
         $cmd = new CommandsCommand();

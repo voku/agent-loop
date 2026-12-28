@@ -159,7 +159,8 @@ rejected, as are arbitrary edit plans and Rector execution).
 Options:
   --task ID            Required. The governed task ID, or a short local label for a refactor outside
                        any governed task.
-  --map-index PATH     Current agent-map JSON/TOON. Default: the agent-map project index.
+  --map-index PATH     Current agent-map JSON/TOON. Default: ProjectLayout::mapIndex()
+                       (umbrella map root .agent-loop/map, or paths.map_root when configured).
   --map-root PATH      Runtime source root for hash/currentness checks. Default: project root.
   --output-dir PATH    Evidence bundle. Default: edit/<task-id> under the configured state root
                        (.agent-loop unless paths.state_root says otherwise).

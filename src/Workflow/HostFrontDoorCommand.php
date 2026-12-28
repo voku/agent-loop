@@ -332,6 +332,7 @@ final readonly class HostFrontDoorCommand
             echo "On the initial PLAN path, --request may project existing current Map/Search evidence; it never builds indexes or chooses scope.\n";
             echo "--visual writes a local offline HTML snapshot when a human decision is pending. JSON exposes decision_visual.path.\n";
             echo "--target (Class, Class::method, Class::\$property or function; repeatable) lists files that structurally reference it in the current Map; evidence only, never scope.\n";
+            echo "Example: agent-loop enter ABC-123 --format=json\n";
 
             return 0;
         }
@@ -975,6 +976,7 @@ final readonly class HostFrontDoorCommand
             echo "--revalidate re-runs the Contract's declared validation for the current implementation after a failure whose cause was not the code (environment, missing tool); without it a failed result is not re-run.\n";
             echo self::DETAILS_HELP;
             echo "--workspace observes the reviewed content in a registered worktree (snapshot, declared validation, close-gate drift) while every record stays in this checkout, so a squash-merged checkout is never switched; it is refused unless that worktree holds exactly the reviewed candidate. An isolated Run (contract.workspace) observes its own worktree when --workspace is omitted.\n";
+            echo "Example: agent-loop finish ABC-123 --format=json\n";
 
             return 0;
         }
@@ -2673,7 +2675,17 @@ final readonly class HostFrontDoorCommand
     /** @param list<string> $args */
     private function helpRequested(array $args): bool
     {
-        return count($args) === 1 && in_array($args[0], ['help', '--help', '-h'], true);
+        if (count($args) === 1 && $args[0] === 'help') {
+            return true;
+        }
+
+        foreach ($args as $arg) {
+            if ($arg === '--help' || $arg === '-h') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param list<string> $tokens */

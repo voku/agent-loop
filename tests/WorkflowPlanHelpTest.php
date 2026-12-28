@@ -72,6 +72,10 @@ final class WorkflowPlanHelpTest extends TestCase
             self::assertStringContainsString($line . "\n", $this->help($command), $command);
             self::assertLessThan(3000, strlen($this->help($command)), $command);
         }
+
+        self::assertMatchesRegularExpression('/^  interaction {2,}\S/m', $whole);
+        self::assertMatchesRegularExpression('/^  history {2,}\S/m', $whole);
+        self::assertMatchesRegularExpression('/^  process-review {2,}\S/m', $whole);
     }
 
     private function help(string $command): string
