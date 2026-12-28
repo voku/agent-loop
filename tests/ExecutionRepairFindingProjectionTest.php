@@ -18,6 +18,7 @@ use voku\AgentLoop\Execution\ExecutionStage;
 use voku\AgentLoop\Execution\ExecutionState;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\ReviewTriageGuidance;
+use voku\AgentLoop\Execution\StageExecutionBundle;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
@@ -334,6 +335,26 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
 
         $this->writeRecall("- `src/Foo.php`\n");
         self::assertStringNotContainsString(self::MOVED_LINES, $prompt(), 'Recall gives no line range');
+    }
+
+    /** Recall is compiled before the first build: its navigation facts describe the files as they were then. */
+    public function testAStageThatChangesCodeAfterABuildGetsTheShortBriefing(): void
+    {
+        $this->setUpRun('surgical');
+        $this->writeRecall(self::RECALL_LINE_RANGES, "SHORT BRIEFING\n");
+        $stage = fn (): StageExecutionBundle => (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build');
+
+        self::assertStringContainsString('## Navigation Facts', $stage()->prompt);
+        // A first build that only asks has changed nothing that a result knows.
+        self::assertStringContainsString('## Navigation Facts', $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION));
+
+        $this->build(1);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'No.', '--context-id', 'ctx:review-1']);
+        $repair = $stage()->prompt;
+        self::assertStringContainsString('SHORT BRIEFING', $repair);
+        self::assertStringContainsString('The full one, with the complete learnings, is .agent-loop/recall/SUB-1/system.md.', $repair);
+        self::assertStringNotContainsString('## Navigation Facts', $repair);
+        self::assertStringNotContainsString(self::MOVED_LINES, $repair, 'no line range is left to warn about');
     }
 
     public function testTheHintOnLineRangesCoversEditsWithoutAnAcceptedBuild(): void
@@ -1077,13 +1098,19 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         return (new ExecutionGateway($this->root))->projection('SUB-1')->currentStageId;
     }
 
-    private function writeRecall(string $content): void
+    /** A compilation with `$content` as the full briefing; without `$short` an older one that knows no short briefing. */
+    private function writeRecall(string $content, ?string $short = null): void
     {
-        $path = $this->root . '/.agent-loop/recall/SUB-1/system.md';
-        if (!is_dir(dirname($path))) {
-            mkdir(dirname($path), 0o775, true);
+        $directory = $this->root . '/.agent-loop/recall/SUB-1';
+        if (!is_dir($directory)) {
+            mkdir($directory, 0o775, true);
         }
-        file_put_contents($path, $content);
+        file_put_contents($directory . '/system.md', $content);
+        file_put_contents($directory . '/system.reviewer.md', (string) $short);
+        file_put_contents($directory . '/meta.json', json_encode([
+            'task_id' => 'SUB-1',
+            'output_hashes' => $short === null ? [] : ['system.reviewer.md' => hash('sha256', $short)],
+        ], JSON_THROW_ON_ERROR));
     }
 
     /** @return list<string> */

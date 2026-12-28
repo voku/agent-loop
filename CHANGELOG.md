@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- A repair, and any other stage that changes code after a build of the same Run, gets the short Recall briefing that reviews already get. Recall is usually compiled before the first build, so the method list of the full briefing had wrong line numbers by then. In a recorded Run that is 26 instead of 42 KB, and the repair prompt shrinks from 70 to 54 KB. The prompt names the file with the full briefing. A Recall compilation without the short briefing is used as before.
+
 ## [0.24.8] - 2026-12-27
 
 An agent that continues a task gets what is already known about it: findings, answers and notes, also after a question or a new Contract revision. A stopped decision and `workflow report` show what is open. After the update run `setup install-assets --agent=<agent>` and start a new agent session, so that the agent gets the new instructions.
