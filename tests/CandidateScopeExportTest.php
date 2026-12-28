@@ -286,6 +286,9 @@ final class CandidateScopeExportTest extends TestCase
         self::assertNotNull($projection->attention);
         self::assertStringContainsString('[export]', $projection->attention->message);
         self::assertStringContainsString('declare their preparation', $projection->attention->message);
+        // A merge of main during the task has the same effect, but another way out than a changed Contract.
+        self::assertStringContainsString('agent-loop workflow plan VER-1 --supersede', $projection->attention->message);
+        self::assertStringContainsString('--base-commit set to the merged main commit', $projection->attention->message);
     }
 
     public function testExplicitCandidateWorktreeKeepsTheExactWholeTreeIdentity(): void
