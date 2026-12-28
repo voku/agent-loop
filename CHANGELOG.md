@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.24.14] - 2026-12-28
+
 ### Fixed
 
 - `agent-loop map discover` and `map impact` read the project map at `ProjectLayout::mapRoot()` (`.agent-loop/map` by default, or `paths.map_root`). The binary used to intercept those commands and look under `.agent-map/`, so the investigate skill's `map discover --limit=10` failed on a default layout unless `--index` was passed. `map help` also printed the architecture-discovery overview twice.
