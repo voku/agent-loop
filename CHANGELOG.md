@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Fixed
+
+- The result of a quick fix no longer lists files that you had already changed before it started, such as those of an earlier fix that is not committed, as its own changes outside the Contract scope. `finish` and the review page show them on their own as `Already changed before this task` and leave them out of the number of changed files. A file that was edited again since the start still counts as outside the scope.
+
+## [0.24.12] - 2026-12-28
+
 ### Changed
 
 - The code-review, simplify-review and simplify-audit skills point to `agent-loop-investigate` for the choice between text search and the map when they look up callers and code; they named only or mainly map commands. The example for same-named methods in `agent-loop-investigate` shows the map as an alternative to reading each match, not as a second step. What a review or audit must check is unchanged.
@@ -8,7 +14,6 @@
 ### Fixed
 
 - The `agent-loop-investigate` skill searches a name with `rg -F`. Without it, the backslashes of a qualified PHP name are regex syntax, so the search failed or found nothing.
-- The result of a quick fix no longer lists files that you had already changed before it started, such as those of an earlier fix that is not committed, as its own changes outside the Contract scope. `finish` and the review page show them on their own as `Already changed before this task` and leave them out of the number of changed files. A file that was edited again since the start still counts as outside the scope.
 - `workflow plan --supersede` drops the two acceptance criteria that `quick` writes into its Contract when the new revision leaves the fast path. The approval card asked you to approve "Surgical change applied within declared fast-path scope" for a task that no longer has such a scope, and the build and the reviews then had to meet it. Without `--acceptance` the card now says that no criteria are stated and lists the two as removed, with the observations that belong to them. All other criteria stay. A criterion with exactly the same text as one of the two goes too, even if you stated it before; give it again with `--acceptance` to keep it. As before, `--acceptance` replaces the whole list. Contracts of `quick` itself are as before. `TaskContractStore::reviseKeeping()` follows the same rule.
 
 ## [0.24.11] - 2026-12-28
