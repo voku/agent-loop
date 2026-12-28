@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- The planning skill tells the agent when a fresh reviewer should challenge the plan before you approve it: for permissions, personal data, deletion, a distinction that is described only in words, or a criterion about "every", "any" or "no". It is advice and no new stage. The blind-spot skill says what blocks a plan: a missing file, a criterion that no build can ever finish, a contradiction, or a goal that the criteria do not reach. Its rule fitted only finished changes, so a reviewer noticed an endless criterion and still let it pass. After the update run `setup install-assets --agent=<agent>` and start a new agent session.
+
 ## [0.24.9] - 2026-12-28
 
 ### Added

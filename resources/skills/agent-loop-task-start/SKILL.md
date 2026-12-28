@@ -36,6 +36,14 @@ When you present a Contract for approval, propose an execution profile with its 
 - `standard` (independent correctness and blindspot reviews; the default): work across several components, and every change to what a safeguard enforces (review prompts and reviewer instructions, approval, commit authority, evidence acceptance). Such a change keeps two independent reviews.
 - `hardened` (adds architecture review, a hardening stage and independent verification): when the developer asks for it, or when a failure of the change would be hard to notice or to undo.
 
+Before you ask for the approval, have a fresh agent review the plan when a mistake in it would be found late or cost much. That is the case when at least one of these holds:
+
+- the change touches permissions, personal data, deletion or another step that is hard to undo;
+- the result depends on a distinction that the Contract describes only in words;
+- a criterion speaks of "every", "all other", "any" or "no".
+
+Use the `agent-loop-blindspot-reviewer` subagent, or a fresh agent with the `agent-loop-blindspot-review` skill. Give it the Contract and the repository, not your reasoning. Check each blocking finding yourself, put the confirmed ones into the Contract with `workflow plan --supersede`, and then ask once for the approval of that revision and say what the review changed. One review of a plan is enough. This is advice, not a lifecycle stage: skip it when no point holds, and never count it as one of the independent reviews of the finished change.
+
 When `enter` returned `references.project_planning`, the project committed planning choices. Use them for this proposal:
 
 - `prose_review_profile`: for a task whose actual changes are confirmed pure prose, propose this profile with its reason in the approval message (it can be `manual`, which runs no review), then select it after approval and before the next `enter`. The developer's approval of the message that names the profile is the word to select it. Under delegated approval the committed value counts as the developer's word for a confirmed pure-prose task and for nothing else. If the finished diff is no longer pure prose, supersede the Contract and use the normal profile.

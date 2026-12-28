@@ -36,6 +36,17 @@ For a governed task, read the `prompting` projection from `agent-loop workflow c
    - Abstraction justification: a new helper, enum, interface or layer needs evidence of repeated pain at its call sites; without it, prefer the local change.
 4. **Actionable Mitigations**: identify the single dominant hidden trade-off and name the smallest constructive next action.
 
+## Plans Before Approval
+
+Nothing is built yet, so no candidate can miss a criterion. For a plan, this section replaces the rule in `references/triage.md` for when a finding blocks: it blocks when a build that follows the plan would fail its reviews, need another approval, or pass and still miss the goal. Check the seams above first, then all four points:
+
+1. **Missing file:** something that must change to meet a criterion is not in the file list. Follow the behavior outward through its callers and wrappers, not only the files that the plan names.
+2. **No end:** later reviewers apply a criterion literally to every input it covers, also one the plan does not name. For each criterion write down five such inputs and the result that it demands for each. It blocks when you could go on adding inputs and no simple rule decides them all, or when two careful readers could decide one differently. A clear intention does not settle it: the criterion needs a closed list, or a rule that decides every input. Typical words are "every", "all other", "no sentence" and "texts that say that".
+3. **Contradiction:** two criteria, or a criterion and a file or test that must stay as it is, demand different results for the same input. Run the existing code on it where you can.
+4. **Goal missed:** every criterion can be met, the goal is still not reached, and the plan does not say so.
+
+Name the smallest change to the plan for each. A wording that is only nicer does not block. The person who approves the plan decides on every change.
+
 ## Triage Before Blocking
 
 In a governed pipeline review stage, the stage prompt states the triage rule and the result format. Use those and skip the rest of this section and the next one.

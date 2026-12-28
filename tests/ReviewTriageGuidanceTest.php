@@ -54,6 +54,31 @@ final class ReviewTriageGuidanceTest extends TestCase
         self::assertStringContainsString('Your analysis may cross module boundaries; a change you ask for must fit the approved change scope.', $rule);
     }
 
+    /** The shared rule judges a finished candidate; for a plan the skill names its own reasons to block. */
+    public function testAPlanBlocksForItsOwnReasonsBeforeApproval(): void
+    {
+        $skill = file_get_contents(dirname(__DIR__) . '/resources/skills/agent-loop-blindspot-review/SKILL.md');
+        self::assertIsString($skill);
+        $plans = explode("\n## ", explode("\n## Plans Before Approval\n", $skill, 2)[1] ?? '', 2)[0];
+
+        self::assertStringContainsString('replaces the rule in `references/triage.md` for when a finding blocks', $plans);
+        foreach (['**Missing file:**', '**No end:**', '**Contradiction:**', '**Goal missed:**'] as $reason) {
+            self::assertStringContainsString($reason, $plans);
+        }
+    }
+
+    public function testPlanningOffersThePlanReviewBeforeTheApprovalAndOnlyAsAdvice(): void
+    {
+        $skill = file_get_contents(dirname(__DIR__) . '/resources/skills/agent-loop-task-start/SKILL.md');
+        self::assertIsString($skill);
+        $advice = explode('When `enter` returned `references.project_planning`', explode('Before you ask for the approval, have a fresh agent review the plan', $skill, 2)[1] ?? '', 2)[0];
+
+        self::assertStringContainsString('`agent-loop-blindspot-reviewer` subagent', $advice);
+        self::assertStringContainsString('ask once for the approval of that revision', $advice);
+        self::assertStringContainsString('This is advice, not a lifecycle stage', $advice);
+        self::assertStringContainsString('never count it as one of the independent reviews of the finished change', $advice);
+    }
+
     public function testThePremiseCheckKeepsTheBoundedOutcomesOf345WithoutANewPhase(): void
     {
         $check = implode("\n", ReviewTriageGuidance::PREMISE_CHECK);
