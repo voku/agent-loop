@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Fixed
+
+- After you approve a follow-up change to a finished task, `enter` no longer asks whether the board still wants the task just because `finish` had archived its card. It recognises that card by the new note `Archived by: standing:agent-loop`, brings it back, to the active lane where the board permits the move, and says so in one line. If the board refuses to restore the card, the question stays. A card that a person archived still leads to the same question or result as before, and so does a card that `finish` archived before this version.
+
+## [0.24.12] - 2026-12-28
+
 ### Changed
 
 - The code-review, simplify-review and simplify-audit skills point to `agent-loop-investigate` for the choice between text search and the map when they look up callers and code; they named only or mainly map commands. The example for same-named methods in `agent-loop-investigate` shows the map as an alternative to reading each match, not as a second step. What a review or audit must check is unchanged.
@@ -8,7 +14,6 @@
 ### Fixed
 
 - The `agent-loop-investigate` skill searches a name with `rg -F`. Without it, the backslashes of a qualified PHP name are regex syntax, so the search failed or found nothing.
-- After you approve a follow-up change to a finished task, `enter` no longer asks whether the board still wants the task just because `finish` had archived its card. It recognises that card by the new note `Archived by: standing:agent-loop`, brings it back, to the active lane where the board permits the move, and says so in one line. If the board refuses to restore the card, the question stays. A card that a person archived still leads to the same question or result as before, and so does a card that `finish` archived before this version.
 - `workflow plan --supersede` drops the two acceptance criteria that `quick` writes into its Contract when the new revision leaves the fast path. The approval card asked you to approve "Surgical change applied within declared fast-path scope" for a task that no longer has such a scope, and the build and the reviews then had to meet it. Without `--acceptance` the card now says that no criteria are stated and lists the two as removed, with the observations that belong to them. All other criteria stay. A criterion with exactly the same text as one of the two goes too, even if you stated it before; give it again with `--acceptance` to keep it. As before, `--acceptance` replaces the whole list. Contracts of `quick` itself are as before. `TaskContractStore::reviseKeeping()` follows the same rule.
 
 ## [0.24.11] - 2026-12-28
