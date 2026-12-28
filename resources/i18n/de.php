@@ -490,6 +490,7 @@ return [
     'Contract has no base commit; Git change orientation cannot be derived without guessing a baseline.' => 'Der Contract hat keinen Basis-Commit; ohne eine geratene Basis lässt sich keine Git-Orientierung über die Änderungen ableiten.',
     'Project root is unavailable.' => 'Das Projektverzeichnis ist nicht verfügbar.',
     'Git could not verify the Contract base commit.' => 'Git konnte den Basis-Commit des Contracts nicht prüfen.',
+    'The execution plan, which says in which worktree the task worked, is unreadable.' => 'Der Ausführungsplan, der sagt, in welchem Worktree die Aufgabe lief, ist nicht lesbar.',
     'Contract base commit is not available in this Git checkout.' => 'Der Basis-Commit des Contracts ist in diesem Git-Checkout nicht vorhanden.',
     'Git could not derive the review change orientation.' => 'Git konnte die Orientierung über die Änderungen für das Review nicht ableiten.',
     'recorded at %s' => 'festgehalten unter %s',

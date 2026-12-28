@@ -13,6 +13,8 @@ use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
+use voku\AgentLoop\Workflow\HumanReviewDiffCollector;
+use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowHumanReviewCommand;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
@@ -224,6 +226,10 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
         self::assertSame(0, $exit, $output);
         self::assertNull((new ExecutionPlanStore($this->root))->boundWorkspace('ISO-1'), 'a closed Run no longer claims its worktree');
         self::assertStringNotContainsString('Already changed before this task', $page());
+
+        file_put_contents((new ExecutionPlanStore($this->root))->path('ISO-1'), '{');
+        $contract = (new TaskContractStore($this->root))->load('ISO-1');
+        self::assertStringContainsString('execution plan', (string) (new HumanReviewDiffCollector($this->root))->collect($contract)->unavailableReason);
     }
 
     /** Approving a new revision starts an empty worktree. Neither the approval nor `enter` said where the work so far is. */

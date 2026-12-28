@@ -24,17 +24,13 @@ final readonly class FastPathScopeBaseline
      * the task has no baseline, or when it worked in another worktree: that one began without these changes.
      *
      * @return list<string>
+     * @throws RuntimeException when the plan, which says where the task worked, is unreadable
      */
     public function unchangedSinceStart(TaskContract $contract): array
     {
         $entries = $this->observesOwnerCheckout() ? $this->read($contract)['entries'] ?? [] : [];
-        try {
-            // Asked of the plan itself, because a closed Run no longer claims its worktree.
-            if ($entries === [] || (new ExecutionPlanStore($this->rootPath))->find($contract->taskId)?->boundWorkspace() !== null) {
-                return [];
-            }
-        } catch (RuntimeException) {
-            // An unreadable plan does not say where the task worked.
+        // Asked of the plan itself, because a closed Run no longer claims its worktree.
+        if ($entries === [] || (new ExecutionPlanStore($this->rootPath))->find($contract->taskId)?->boundWorkspace() !== null) {
             return [];
         }
 

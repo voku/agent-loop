@@ -55,7 +55,11 @@ final readonly class HumanReviewDiffCollector
         $scope = $contract->scope;
         $layout = new ProjectLayout($root);
         $stateRoot = $layout->display($layout->stateRoot());
-        $changedBefore = (new FastPathScopeBaseline($this->rootPath))->unchangedSinceStart($contract);
+        try {
+            $changedBefore = (new FastPathScopeBaseline($this->rootPath))->unchangedSinceStart($contract);
+        } catch (RuntimeException) {
+            return HumanReviewDiff::unavailable($base, 'The execution plan, which says in which worktree the task worked, is unreadable.');
+        }
         try {
             // A moved file counts under its old name, too: `--find-renames` would list only the new one.
             $allTrackedNames = $runner->run(
