@@ -38,12 +38,14 @@ For a governed task, read the `prompting` projection from `agent-loop workflow c
 
 ## Plans Before Approval
 
-Nothing is built yet, so no candidate can miss a criterion. For a plan, this section replaces the rule in `references/triage.md` for when a finding blocks: it blocks when a build that follows the plan would fail its reviews, need another approval, or pass and still miss the goal. Check the seams above first, then all four points:
+Nothing is built yet, so no candidate can miss a criterion. For a plan, this section replaces the rule in `references/triage.md` for when a finding blocks: it blocks when a build that follows the plan would fail its reviews, need another approval, or pass and still miss the goal. Check the seams above first, then these four points:
 
 1. **Missing file:** something that must change to meet a criterion is not in the file list. Follow the behavior outward through its callers and wrappers, not only the files that the plan names.
-2. **No end:** later reviewers apply a criterion literally to every input it covers, also one the plan does not name. For each criterion write down five such inputs and the result that it demands for each. It blocks when you could go on adding inputs and no simple rule decides them all, or when two careful readers could decide one differently. A clear intention does not settle it: the criterion needs a closed list, or a rule that decides every input. Typical words are "every", "all other", "no sentence" and "texts that say that".
+2. **Undecided requirement:** the input domain, the expected behavior or the verification of a material criterion is open. Two careful readers could then demand different results, a reviewer could keep naming inputs that no rule decides, or every listed check could pass while the criterion is missed. A clear intention does not close it; a rule that decides each input, a closed list or a check does.
 3. **Contradiction:** two criteria, or a criterion and a file or test that must stay as it is, demand different results for the same input. Run the existing code on it where you can.
 4. **Goal missed:** every criterion can be met, the goal is still not reached, and the plan does not say so.
+
+Judge what a criterion means, not its words. "All", "any" and "no" can point to an open question, but they are never a finding on their own: a universal criterion with a clear domain and a decidable result is precise, and a criterion without such a word can be open. First see whether a deterministic check or a clearly defined invariant already settles the question. If not, prove the gap with a counterexample aimed at exactly that uncertainty: one concrete input, the results that the plan allows for it, and why nothing in the plan decides between them. Without such a counterexample an undecided requirement does not block. Do not work through inputs of a criterion that is clear.
 
 Name the smallest change to the plan for each. A wording that is only nicer does not block. The person who approves the plan decides on every change.
 
