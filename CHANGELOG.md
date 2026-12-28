@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.24.9] - 2026-12-28
+
 ### Added
 
 - After the investigation agent-loop says that the same agent context may go on with the first build, and which one it is. It named only the stages that need a fresh context, so a new agent read the same files again: 88 % of the lines the build read in a recorded Run. `pipeline stage --context-id <id>` with the id of the investigation leaves out the Recall text that this context already has. The reviews keep their own fresh contexts, and a repair gets no such hint.
