@@ -1414,4 +1414,7 @@ an undeclared fast-path change.
 - human Contract/risk/changed-intent authority is never fabricated;
 - falsify a phase's completion claim before declaring it done.
 
-The review stage uses the Recall reviewer briefing when advertised by the current compilation. Older compilations use the full briefing. An invalid advertised briefing stops stage preparation.
+The review stage uses the Recall reviewer briefing when advertised by the current compilation. So does a stage that
+changes code after a build of the same Run was accepted, such as a repair or `hardening`: Recall is usually compiled before
+that build, and the reviewer briefing leaves out the navigation facts, whose line numbers then no longer fit, and the full
+text of the Learning precedents. The prompt names the file with the complete briefing. Older compilations use the full briefing. An invalid advertised briefing stops stage preparation.

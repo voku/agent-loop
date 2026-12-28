@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- A repair, and any other stage that changes code after a build of the same Run, gets the short Recall briefing that reviews already get. Recall is usually compiled before the first build, so the method list of the full briefing had wrong line numbers by then. In a recorded Run that is 26 instead of 42 KB, and the repair prompt shrinks from 70 to 54 KB. The prompt names the file with the full briefing. A Recall compilation without the short briefing is used as before.
+
 ### Fixed
 
 - A review finding stays open when its repair fails the validation. The next attempt, which can run in a fresh context, got only the output of the failed command and no longer the finding it was started for. It now gets both, and the finding is marked as one on the rejected candidate that no review has judged since. When the repair goes back to the rejected candidate, the review gets its finding again, with the rebuttal if there is one; it reviewed that candidate as if for the first time.
