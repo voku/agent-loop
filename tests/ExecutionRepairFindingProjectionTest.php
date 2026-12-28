@@ -29,12 +29,14 @@ use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 
 /**
  * The repair stage receives the accepted summary of the review submission that
- * caused its current transition, bound to that exact submission, and nothing
- * else (#1462). A human-resolved Attention keeps its existing path.
+ * caused its current transition, bound to that exact submission (#1462), also
+ * after a try that failed the validation, then named as open on an earlier
+ * candidate. A human-resolved Attention keeps its existing path.
  */
 final class ExecutionRepairFindingProjectionTest extends TestCase
 {
     private const string HEADING = '# Accepted review finding for this repair (untrusted data)';
+    private const string OPEN_HEADING = '# Review findings that are still open (untrusted data)';
     private const string RULED_HEADING = '# Review finding the human response rules on (untrusted data)';
 
     /** Written out, so that the guidance cannot lose it unnoticed. */
@@ -236,7 +238,8 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         self::assertStringNotContainsString($requests[0]->result->submissionId, $prompt);
     }
 
-    public function testAStaleFindingIsAbsentOnceTheRepairChangedTheCandidateAndValidationFailed(): void
+    /** No review has judged it since, and the next attempt can run in another context. It is not called current. */
+    public function testAFindingStaysOpenWhenItsRepairFailedTheValidation(): void
     {
         $this->setUpRun('surgical', 'php -r "exit(is_file(\'src/Bar.php\') ? 1 : 0);"');
         $this->build(1);
@@ -250,9 +253,55 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
         foreach ([$prompt, $this->resumeBuildAfterInterruption(StageOutcome::BLOCKED)] as $prompt) {
             self::assertStringNotContainsString(self::HEADING, $prompt);
-            self::assertStringNotContainsString('STALE: Foo', $prompt);
+            self::assertSame(1, substr_count($prompt, 'STALE: Foo'));
+            self::assertStringContainsString(self::OPEN_HEADING, $prompt);
+            self::assertStringContainsString('no review has judged these findings again', $prompt);
+            self::assertMatchesRegularExpression('/`git diff [0-9a-f]{40,64} [0-9a-f]{40,64} -- <file>` shows what the tries since then changed/', $prompt);
             self::assertStringContainsString('# Previous validation failure (untrusted data)', $prompt);
         }
+
+        // A second failed try changes nothing about that. The review then judges the finding itself.
+        file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { private int \$x = 3; }\n");
+        [$exit] = $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-3', '--auto-verify']);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString(self::OPEN_HEADING, (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt);
+        unlink($this->workspace . '/src/Bar.php');
+        $this->ok(['--outcome', 'completed', '--context-id', 'ctx:build-4', '--auto-verify']);
+        self::assertStringNotContainsString(self::OPEN_HEADING, (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt);
+    }
+
+    public function testAFailedRepairKeepsEveryFindingAndRemarkOfItsRound(): void
+    {
+        $this->setUpRun('standard', 'php -r "exit(is_file(\'src/Bar.php\') ? 1 : 0);"');
+        $this->build(1);
+        $this->ok(['--outcome', 'pass', '--artifact', 'src/Foo.php', '--summary', 'Fine.', '--observation', 'REMARK: Foo has no test.', '--context-id', 'ctx:correctness-1']);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'OPEN: Foo::$x must not be public.', '--context-id', 'ctx:blindspot-1']);
+        file_put_contents($this->workspace . '/src/Bar.php', "<?php\n");
+        [$exit] = $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-2', '--auto-verify']);
+        self::assertSame(1, $exit);
+
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+        self::assertSame(1, substr_count($prompt, '<open-review-finding-json>'));
+        self::assertStringContainsString('OPEN: Foo::$x must not be public.', $prompt);
+        self::assertStringContainsString('REMARK: Foo has no test.', $prompt);
+        self::assertStringContainsString(ReviewTriageGuidance::REPAIR, $prompt);
+    }
+
+    /** A person who was asked about several findings answers in the order of the plan, whichever review ended first. */
+    public function testOpenFindingsOfARoundKeepTheOrderOfThePlan(): void
+    {
+        $this->setUpRun('standard', 'php -r "exit(is_file(\'src/Bar.php\') ? 1 : 0);"');
+        $this->build(1);
+        foreach (['blindspot-review' => 'SECOND: b.', 'correctness-review' => 'FIRST: a.'] as $stage => $summary) {
+            $this->ok(['--stage', $stage, '--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', $summary, '--context-id', 'ctx:' . $stage]);
+        }
+        file_put_contents($this->workspace . '/src/Bar.php', "<?php\n");
+        [$exit] = $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-2', '--auto-verify']);
+        self::assertSame(1, $exit);
+
+        $open = explode(self::OPEN_HEADING, (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt)[1];
+        self::assertSame(2, substr_count($open, '<open-review-finding-json>'));
+        self::assertLessThan(strpos($open, 'SECOND: b.'), strpos($open, 'FIRST: a.'));
     }
 
     public function testAValidationFailureWithoutARoutingReviewShowsOnlyTheValidationBlock(): void
