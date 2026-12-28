@@ -305,7 +305,69 @@ final class ExecutionReworkProgressTest extends TestCase
         self::assertStringContainsString('# Disputed review finding (untrusted data)', $prompt);
         self::assertStringContainsString('Foo::$x must not be public.', $prompt);
         self::assertStringContainsString('intentionally public', $prompt);
-        self::assertStringContainsString('"answers_to_the_repair":[{"attempt":2,"question":"Is Foo::$x public API?","human_answer":"Yes."}]', $prompt);
+        self::assertStringContainsString('"answers_to_the_repair":[{"stage":"build","attempt":2,"question":"Is Foo::$x public API?","human_answer":"Yes."}]', $prompt);
+    }
+
+    /** The repair tried a fix, its validation failed, and it went back to the rejected candidate. */
+    public function testAFindingReachesTheReviewAfterAFailedTryAndTheWayBack(): void
+    {
+        $this->setUpRun('surgical', 'php -r "exit(str_contains(file_get_contents(\'src/Foo.php\'), \'public\') ? 0 : 1);"');
+        $this->reachReviewWithChange();
+        foreach ([['ctx:dispute', self::REBUTTAL], ['ctx:silent', null]] as $try => [$context, $rebuttal]) {
+            $this->requestChanges('ctx:review-' . $try, 'Foo::$x must not be public.');
+            file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { private int \$x = 1; }\n");
+            [$exit] = $this->submit(['--outcome', 'completed', '--context-id', $context . '-fix', '--auto-verify']);
+            self::assertSame(1, $exit, 'The validation needs Foo::$x to be public.');
+            file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 1; }\n");
+            [$exit, $payload] = $this->submit(['--outcome', 'completed', '--context-id', $context, '--auto-verify', ...($rebuttal === null ? [] : ['--summary', $rebuttal, '--artifact', 'src/Foo.php'])]);
+            self::assertSame(0, $exit, (string) json_encode($payload));
+
+            $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt;
+            self::assertStringContainsString('The repair stage tried another candidate and went back to the one this stage rejected', $prompt);
+            self::assertStringContainsString('Foo::$x must not be public.', $prompt);
+            self::assertSame($rebuttal !== null, str_contains($prompt, 'intentionally public'));
+            self::assertSame($rebuttal === null, str_contains($prompt, 'It cited no evidence against the finding, so the finding is still open.'));
+        }
+    }
+
+    public function testANoteAfterAFailedValidationDoesNotReplaceTheRebuttal(): void
+    {
+        $this->setUpRun('surgical', 'php -r "exit(is_file(\'vendor/down\') ? 1 : 0);"');
+        $this->reachReviewWithChange();
+        $this->requestChanges('ctx:review-1');
+        mkdir($this->workspace . '/vendor', 0o775, true);
+        file_put_contents($this->workspace . '/vendor/down', '1');
+        [$exit] = $this->submit(['--outcome', 'completed', '--summary', self::REBUTTAL, '--artifact', 'src/Foo.php', '--context-id', 'ctx:dispute', '--auto-verify']);
+        self::assertSame(1, $exit);
+        unlink($this->workspace . '/vendor/down');
+        [$exit] = $this->submit(['--outcome', 'completed', '--summary', 'The database was down; started it.', '--artifact', 'src/Foo.php', '--context-id', 'ctx:note', '--auto-verify']);
+        self::assertSame(0, $exit);
+
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt;
+        self::assertStringContainsString('intentionally public', $prompt);
+        self::assertStringNotContainsString('database was down', $prompt);
+    }
+
+    /** Three failed fixes of one finding stop for a person; the review gets the answer and is not told that nothing was said. */
+    public function testTheReviewGetsTheAnswerToAFailedValidationOfTheRepair(): void
+    {
+        $this->setUpRun('surgical', 'php -r "exit(str_contains(file_get_contents(\'src/Foo.php\'), \'public\') ? 0 : 1);"');
+        $this->reachReviewWithChange();
+        $this->requestChanges('ctx:review-1');
+        for ($try = 2; $this->projection()->attention === null; ++$try) {
+            self::assertLessThan(9, $try, 'The failed validations never stop for a person.');
+            file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { private int \$x = " . $try . "; }\n");
+            $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-' . $try, '--auto-verify']);
+        }
+        $this->answer('The finding is wrong: Foo::$x stays public.');
+        file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 1; }\n");
+        [$exit, $payload] = $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-back', '--auto-verify']);
+        self::assertSame(0, $exit, (string) json_encode($payload));
+
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt;
+        self::assertStringContainsString('"human_answer":"The finding is wrong: Foo::$x stays public."', $prompt);
+        self::assertStringContainsString('where it decides about the finding, it stands', $prompt);
+        self::assertStringNotContainsString('the finding is still open', $prompt);
     }
 
     public function testTheAnswerToARoundEndsTheDisputeForEachOfItsReviews(): void
