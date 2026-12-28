@@ -593,6 +593,12 @@ after several such stops in a row, next to the human answer. It gets none of the
 once such a stop registered another candidate, or once `pipeline recover` reopened
 `build` for a changed workspace.
 
+Until a build completes, such a reopened `build` is told that it was reopened, with
+the changed files, the `git diff` command for the change and what the reviews that
+passed the earlier candidate remarked, marked as from before the change.
+agent-loop does not know why the files changed and does not guess. No blocking
+finding on the earlier candidate comes back.
+
 When a repair completes and its validation fails, no review has judged the
 findings again. The next attempt gets the failed command and, as
 `<open-review-finding-json>`, the findings of that round with its remarks, also
@@ -607,7 +613,8 @@ the finding and the validation of the unchanged candidate then fails.
 
 A `build` or `hardening` stage gets the summaries as untrusted data, oldest
 first, each in its own `<stage-notes-json>` block with stage, attempt and whether
-it belongs to the current candidate. One summary takes at most 4 KB of escaped
+it belongs to the current candidate; in a `build` reopened by `pipeline recover`
+that is the one that the workspace held then, until a stop registers another. One summary takes at most 4 KB of escaped
 JSON and is cut at its end, which is marked; all together take at most 16 KB, and
 the prompt says how many of the oldest are left out. Only `completed` results
 count, and one submitted without a summary passes on nothing. agent-loop does not

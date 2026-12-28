@@ -8,9 +8,12 @@ use Closure;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use voku\AgentLearning\LearningNoteService;
 use voku\AgentLoop\AgentGuidance\InteractionPreferenceStore;
 use voku\AgentLoop\AgentLoopVerifier;
 use voku\AgentLoop\Dispatcher;
+use voku\AgentLoop\Execution\ExecutionProfileName;
+use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\RunManifestProjector;
@@ -401,6 +404,174 @@ final class QuickTaskContextTest extends TestCase
         $small = $details('SHOP-3', '30');
         $large = $details('SHOP-4', '200');
         self::assertLessThan(count($large['lines']), count($small['lines']), 'The limits also apply to the complete context.');
+    }
+
+    /** A note records the test that proves it, so a task that extends this test makes the note stale. */
+    public function testTheTaskThatMakesANoteStaleIsTold(): void
+    {
+        $this->writeFinding('finding.2026-09-16.5c4992');
+        $this->writeNote('learning-note.2026-09-17.000001', 'Case 1', 'Check the key.', 'tests/CartTest.php');
+        $this->writeNote('learning-note.2026-09-17.000002', 'Case 2', 'Check the item.');
+        $this->commit();
+        self::assertStringContainsString('Check the key.', $this->quick('SHOP-1', self::NAMED));
+
+        file_put_contents($this->root . '/tests/CartTest.php', "// one more case\n", FILE_APPEND);
+        [$exit, $output] = $this->frontDoor('finish', ['SHOP-1', '--format=json']);
+
+        self::assertSame(0, $exit, $output);
+        $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertTrue($payload['complete']);
+        self::assertSame('none', $payload['next_action_kind']);
+        self::assertArrayHasKey('learning_maintenance', $payload, $output);
+        $message = 'tests/CartTest.php changed since this task started. LearningNote learning-note.2026-09-17.000001 records this as evidence (review_needed). '
+            . 'Recall withholds the note from later tasks until it is republished or retired. If its lesson still holds, republish it with current evidence; '
+            . 'if not, retire it through the Learning owner.';
+        self::assertSame([[
+            'note_id' => 'learning-note.2026-09-17.000001',
+            'pattern_key' => 'shop.cart.case1',
+            'evidence_state' => 'review_needed',
+            'matching_task_files' => ['src/Cart.php'],
+            'note_scope' => ['src/Cart.php'],
+            'matching_note_scope' => ['src/Cart.php'],
+            'message' => $message,
+            'review_command' => 'agent-learning-note review learning-note.2026-09-17.000001',
+        ]], $payload['learning_maintenance']);
+        self::assertStringContainsString("\nLearning maintenance (advisory): " . $message . "\n", $this->frontDoor('finish', ['SHOP-1'])[1]);
+
+        // The next task on the file is told before it writes code, and not what the note advises.
+        $warning = 'Recall withholds LearningNotes that match this task, because their evidence needs a review: Case 1 (learning-note.2026-09-17.000001, review_needed). They are no guidance for this task until then.';
+        $quick = $this->quick('SHOP-2', self::NAMED);
+        self::assertStringContainsString("\n[WARN] " . $warning . "\n", $quick);
+        self::assertStringNotContainsString('Check the key.', $quick);
+        self::assertStringContainsString('Check the item.', $quick);
+        [$exit, $output] = $this->frontDoor('enter', ['SHOP-2', '--format=json']);
+        self::assertSame(0, $exit, $output);
+        self::assertSame(
+            [['code' => 'enter.learning_note_withheld', 'owner' => 'agent-learning', 'message' => $warning]],
+            array_values(array_filter(json_decode($output, true, 512, JSON_THROW_ON_ERROR)['warnings'], static fn (array $item): bool => $item['code'] === 'enter.learning_note_withheld')),
+        );
+    }
+
+    /** The project is a folder of a larger repository, where Git names the files from the top. */
+    public function testFinishNamesOnlyTheChangedEvidenceInTheScopeOfTheTask(): void
+    {
+        $repository = $this->root;
+        $this->root .= '/shop';
+        $this->write('src/Cart.php', "<?php\n\nfinal class Cart\n{\n}\n");
+        $this->write('tests/CartTest.php', "<?php\n");
+        $this->write('README.md', "# Shop\n");
+        $this->write('.agent-loop/init.json', '{}');
+        $this->writeFinding('finding.2026-09-16.5c4992');
+        $this->writeNote('learning-note.2026-09-17.000001', 'Case 1', 'Check the key.', 'README.md', 'tests/CartTest.php');
+        $this->writeNote('learning-note.2026-09-17.000002', 'Case 2', 'Check the item.', 'README.md');
+        [$project, $this->root] = [$this->root, $repository];
+        $this->commit();
+        $this->root = $project;
+        try {
+            $contracts = new TaskContractStore($this->root);
+            $contract = $contracts->create('SHOP-1', self::NAMED, ['src/Cart.php', 'tests'], [], ['php -l src/Cart.php'], 'tester', baseCommit: GitWorkTree::headCommit($this->root));
+            $contracts->approve('SHOP-1', 'reviewer', $contract->revision);
+            (new ExecutionProfileSelectionStore($this->root))->select('SHOP-1', ExecutionProfileName::MANUAL, 'tester');
+            [$exit, $output] = $this->frontDoor('enter', ['SHOP-1', '--format=json']);
+            self::assertSame(0, $exit, $output);
+            self::assertCount(2, json_decode($output, true, 512, JSON_THROW_ON_ERROR)['learning_precedents']['precedents']);
+
+            // Another task changes README.md in the same checkout.
+            foreach (['README.md', 'tests/CartTest.php'] as $file) {
+                file_put_contents($this->root . '/' . $file, "// more\n", FILE_APPEND);
+            }
+            $open = json_decode($this->frontDoor('finish', ['SHOP-1', '--format=json'])[1], true, 512, JSON_THROW_ON_ERROR);
+            self::assertArrayNotHasKey('learning_maintenance', $open, 'A repair can still change the evidence again.');
+            preg_match('/sha256:[0-9a-f]{64}/', $open['next_action'], $report);
+            [$exit, $output] = $this->frontDoor('finish', ['SHOP-1', '--reviewed-report-sha256', $report[0] ?? '', '--learning', 'no_durable_learning', '--by', 'tester', '--format=json']);
+
+            self::assertSame(0, $exit, $output);
+            $notes = json_decode($output, true, 512, JSON_THROW_ON_ERROR)['learning_maintenance'] ?? [];
+            self::assertSame(['learning-note.2026-09-17.000001'], array_column($notes, 'note_id'), $output);
+            self::assertStringStartsWith('tests/CartTest.php changed since this task started. ', $notes[0]['message']);
+        } finally {
+            $this->root = $repository;
+        }
+    }
+
+    /** Recall blocks a task that matches such a note, and `publish` alone does not remove the missing file from it. */
+    public function testFinishSaysHowToRepairANoteWhoseEvidenceIsGone(): void
+    {
+        $this->writeFinding('finding.2026-09-16.5c4992');
+        $this->writeNote('learning-note.2026-09-17.000001', 'Case 1', 'Check the key.', 'tests/CartTest.php');
+        $this->commit();
+        $this->quick('SHOP-1', self::NAMED, ['--verify=php -l src/Cart.php']);
+
+        unlink($this->root . '/tests/CartTest.php');
+        [$exit, $output] = $this->frontDoor('finish', ['SHOP-1', '--format=json']);
+
+        self::assertSame(0, $exit, $output);
+        self::assertSame(
+            ['tests/CartTest.php changed since this task started. LearningNote learning-note.2026-09-17.000001 records this as evidence (source_missing). '
+                . 'Recall blocks later tasks that match the note until this is repaired. If a missing file was only moved, run agent-learning-note reanchor learning-note.2026-09-17.000001 --from <old-path> --to <new-path>. '
+                . 'If the lesson still holds with other evidence, publish the note with that evidence, then run agent-learning-note drop-evidence learning-note.2026-09-17.000001 --source-ref <missing-path>. '
+                . 'If it no longer holds, retire the note through the Learning owner.'],
+            array_column(json_decode($output, true, 512, JSON_THROW_ON_ERROR)['learning_maintenance'] ?? [], 'message'),
+        );
+    }
+
+    public function testOnlyTheFirstFiveWithheldNotesAreNamed(): void
+    {
+        $this->writeFinding('finding.2026-09-16.5c4992');
+        foreach (range(1, 7) as $number) {
+            $this->writeNote('learning-note.2026-09-17.00000' . $number, 'Case ' . $number, 'Check the key.');
+        }
+        $this->write('src/Cart.php', file_get_contents($this->root . '/src/Cart.php') . "// changed later\n");
+        $this->commit();
+
+        $quick = $this->quick('SHOP-1', self::NAMED);
+        self::assertStringContainsString('Case 5 (learning-note.2026-09-17.000005, review_needed); and 2 more. They are no guidance', $quick);
+        self::assertStringNotContainsString('Case 6', $quick);
+    }
+
+    /** @param Closure(self): void $change what happens between `quick` and `finish` */
+    #[DataProvider('changesThatMakeNoNoteStale')]
+    public function testFinishNamesNoNoteThatTheChangeDidNotMakeStale(Closure $change): void
+    {
+        $this->writeFinding('finding.2026-09-16.5c4992');
+        $this->writeNote('learning-note.2026-09-17.000001', 'Case 1', 'Check the key.', 'tests/CartTest.php');
+        $this->writeNote('learning-note.2026-09-17.000002', 'Case 2', 'Check the item.', 'README.md');
+        $this->commit();
+        $quick = $this->quick('SHOP-1', self::NAMED);
+        self::assertStringContainsString('Check the key.', $quick);
+        self::assertStringNotContainsString('Recall withholds', $quick);
+
+        $change($this);
+        [$exit, $output] = $this->frontDoor('finish', ['SHOP-1', '--format=json']);
+
+        self::assertSame(0, $exit, $output);
+        $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertTrue($payload['complete'], $output);
+        self::assertArrayNotHasKey('learning_maintenance', $payload, $output);
+    }
+
+    /** @return iterable<string, array{Closure(self): void}> */
+    public static function changesThatMakeNoNoteStale(): iterable
+    {
+        $note = '.agent-loop/learning/notes/active/learning-note.2026-09-17.000001.json';
+        $extendTest = static fn (self $test) => $test->write('tests/CartTest.php', file_get_contents($test->root . '/tests/CartTest.php') . "// one more case\n");
+        yield 'only the code' => [static fn (self $test) => $test->write('src/Cart.php', file_get_contents($test->root . '/src/Cart.php') . "// done\n")];
+        yield 'the note was retired' => [static function (self $test) use ($extendTest): void {
+            $extendTest($test);
+            (new LearningNoteService())->retire($test->root . '/.agent-loop/learning', 'learning-note.2026-09-17.000001', 'The case is gone.');
+        }];
+        yield 'the note is missing' => [static function (self $test) use ($extendTest, $note): void {
+            $extendTest($test);
+            unlink($test->root . '/' . $note);
+        }];
+        yield 'the note cannot be read' => [static function (self $test) use ($extendTest, $note): void {
+            $extendTest($test);
+            $test->write($note, '{');
+        }];
+        yield 'the note was republished' => [static function (self $test) use ($extendTest): void {
+            $extendTest($test);
+            $test->writeNote('learning-note.2026-09-17.000001', 'Case 1', 'Check the key.', 'tests/CartTest.php');
+        }];
     }
 
     public function testEarlierFindingsAboutTheFilesAreShownWithTheirDateAndNumber(): void
@@ -820,7 +991,7 @@ final class QuickTaskContextTest extends TestCase
         ], JSON_THROW_ON_ERROR));
     }
 
-    private function writeNote(string $id, string $title, string $guidance): void
+    private function writeNote(string $id, string $title, string $guidance, string ...$evidence): void
     {
         $this->write('.agent-loop/learning/notes/active/' . $id . '.json', json_encode([
             'schema_version' => '1.0',
@@ -832,7 +1003,10 @@ final class QuickTaskContextTest extends TestCase
             'source_findings' => ['finding.2026-09-16.5c4992'],
             'source_proposals' => [],
             'validation_case' => ['given' => 'a cart', 'when' => 'an item goes', 'then' => 'it is gone'],
-            'repository_evidence' => [['source_ref' => 'src/Cart.php', 'sha256' => hash_file('sha256', $this->root . '/src/Cart.php')]],
+            'repository_evidence' => array_map(
+                fn (string $file): array => ['source_ref' => $file, 'sha256' => hash_file('sha256', $this->root . '/' . $file)],
+                $evidence === [] ? ['src/Cart.php'] : array_values($evidence),
+            ),
             'content' => [
                 'title' => $title,
                 'context' => 'A cart.',

@@ -3,6 +3,8 @@
 ### Fixed
 
 - The result of a quick fix no longer lists files that you had already changed before it started, such as those of an earlier fix that is not committed, as its own changes outside the Contract scope. `finish` and the review page show them on their own as `Already changed before this task` and leave them out of the number of changed files. A file that was edited again since the start still counts as outside the scope.
+- `finish` names each LearningNote that the task got at its start and whose recorded evidence in the task's scope has changed since then, for example because the task added a case to the test that proves the note. It names the changed files and says how to repair or retire the note. It said nothing, and Recall withheld the note from the next task, or blocked that task when the file was gone. `quick` and `enter` warn when Recall withholds matching notes, with title, id and state; only the `finish` of that task named them. `workflow plan` does not name withheld notes yet.
+- A build that `agent-loop pipeline recover` reopened is told so: its prompt names the changed files, the `git diff` command that shows the change, and what the reviews of the earlier candidate remarked, marked as from before the change. An agent in a fresh context got an ordinary build prompt and could not know that the workspace already held a new edit. There, `on_current_candidate` of a note now goes by the changed workspace, not by the earlier candidate.
 
 ## [0.24.12] - 2026-12-28
 

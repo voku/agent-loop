@@ -10,6 +10,7 @@ use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\Workflow\Explanation\DecisionBinding;
 use voku\AgentLoop\Workflow\Explanation\HostDecisionVisual;
 use voku\AgentLoop\Workflow\Explanation\WorkflowExplainCommand;
+use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
 use Closure;
 use InvalidArgumentException;
 use RuntimeException;
@@ -24,6 +25,9 @@ use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLearning\LearningClassification;
+use voku\AgentLearning\LearningNoteEvidenceState;
+use voku\AgentLearning\LearningNoteRepositoryEvidenceReview;
+use voku\AgentLearning\LearningNoteService;
 use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Cli\OptionTokens;
@@ -50,7 +54,10 @@ use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
 use voku\AgentRecallCompiler\CompileRequest;
 use voku\AgentRecallCompiler\CompileResult;
+use voku\AgentRecallCompiler\Output\CompiledRecallOutput;
 use voku\AgentRecallCompiler\Output\CompiledRecallOutputReader;
+use voku\AgentRecallCompiler\Output\RenderedLearningPrecedent;
+use voku\AgentRecallCompiler\Output\SuppressedLearningPrecedent;
 use voku\AgentRecallCompiler\OutcomeCloseOutService;
 use voku\AgentRecallCompiler\OutcomeLoggingConfig;
 use voku\AgentRecallCompiler\RecallRootResolver;
@@ -65,6 +72,8 @@ use voku\AgentSession\ValidationStatus;
  * `enter` reconciles deterministic post-approval preparation. `finish` collects
  * deterministic close-out evidence and accepts only explicit authority-bearing
  * review / Learning inputs. Neither command invents approval, judgment, or risk.
+ *
+ * @phpstan-type LearningMaintenance array{note_id: string, pattern_key: string|null, evidence_state: string, matching_task_files: list<string>, note_scope: list<string>, matching_note_scope: list<string>, message: string, review_command: string}
  */
 final readonly class HostFrontDoorCommand
 {
@@ -487,6 +496,9 @@ final readonly class HostFrontDoorCommand
                 'owner' => 'agent-learning',
                 'message' => $preparationResult->learningWarning,
             ];
+        }
+        if ($policy->mutationAllowed) {
+            array_push($warnings, ...$this->withheldNoteWarnings('enter', $taskId->value));
         }
         array_push($warnings, ...$this->hostSetupDriftWarnings('enter'));
 
@@ -1442,6 +1454,9 @@ final readonly class HostFrontDoorCommand
             $payload['developer_hints'] = $developerHints;
         }
         $learningMaintenance = $this->learningMaintenance($taskId->value);
+        if ($complete) {
+            array_push($learningMaintenance, ...$this->notesMadeStale($taskId->value, $isolatedResult !== null));
+        }
         if ($learningMaintenance !== []) {
             $payload['learning_maintenance'] = $learningMaintenance;
         }
@@ -1639,45 +1654,109 @@ final readonly class HostFrontDoorCommand
      * judge whether the lesson still holds. This is advisory only: it changes
      * no lifecycle state and carries no authority to republish or retire.
      *
-     * @return list<array{note_id: string, pattern_key: string|null, evidence_state: string, matching_task_files: list<string>, note_scope: list<string>, matching_note_scope: list<string>, message: string, review_command: string}>
+     * @return list<LearningMaintenance>
      */
     private function learningMaintenance(string $taskId): array
+    {
+        $items = [];
+        foreach ($this->compiledRecall($taskId)?->suppressedLearningPrecedents() ?? [] as $precedent) {
+            $files = $precedent->matchingTaskFiles === [] ? 'this task' : implode(', ', $precedent->matchingTaskFiles);
+            $items[] = self::maintenanceItem($precedent, $precedent->evidenceState, sprintf(
+                'LearningNote %s matched %s but was withheld from Recall (%s). If you know whether its lesson still holds after this change, republish it with current evidence or retire it through the Learning owner.',
+                $precedent->noteId,
+                $files,
+                $precedent->evidenceState,
+            ));
+        }
+
+        return $items;
+    }
+
+    /**
+     * The LearningNotes that this task got and whose recorded evidence in its scope is no longer the same. Recall renders
+     * only current notes, so the files changed since then; outside the scope another task may have changed them.
+     *
+     * @return list<LearningMaintenance>
+     */
+    private function notesMadeStale(string $taskId, bool $isolated): array
+    {
+        $items = [];
+        foreach ($this->compiledRecall($taskId)?->renderedLearningPrecedents() ?? [] as $precedent) {
+            $id = $precedent->noteId;
+            try {
+                $run = (new GovernedRunStore($this->rootPath))->find($taskId) ?? throw new RuntimeException('No governed Run.');
+                $review = (new LearningNoteService())->reviewEvidence(WorkflowLearningRoot::forRun($this->rootPath, $run), $id, ObservedWorkspace::contentRoot($this->rootPath));
+                $scope = ApprovedScope::fromContract((new TaskContractStore($this->rootPath))->find($taskId));
+            } catch (Throwable) {
+                continue; // Retired, removed or unreadable: the Run is closed, and a hint must not fail its finish.
+            }
+            $changed = array_column(array_filter(
+                $review->repositoryEvidence,
+                static fn (LearningNoteRepositoryEvidenceReview $evidence): bool => $evidence->state !== LearningNoteEvidenceState::CURRENT && $scope->contains($evidence->sourceRef),
+            ), 'sourceRef');
+            if ($changed === []) {
+                continue;
+            }
+            $state = $review->evidenceState->value;
+            // `publish` adds evidence and never removes a source, so a missing one needs its own commands.
+            $next = $review->evidenceState === LearningNoteEvidenceState::SOURCE_MISSING
+                ? "Recall blocks later tasks that match the note until this is repaired. If a missing file was only moved, run agent-learning-note reanchor {$id} --from <old-path> --to <new-path>. If the lesson still holds with other evidence, publish the note with that evidence, then run agent-learning-note drop-evidence {$id} --source-ref <missing-path>. If it no longer holds, retire the note through the Learning owner."
+                : 'Recall withholds the note from later tasks until it is republished or retired. If its lesson still holds, republish it with current evidence; if not, retire it through the Learning owner.';
+            $items[] = self::maintenanceItem($precedent, $state, sprintf('%s changed since this task started. LearningNote %s records this as evidence (%s). ', implode(', ', $changed), $id, $state)
+                . ($isolated ? 'Integrate the change first. ' : '') . $next);
+        }
+
+        return $items;
+    }
+
+    /** @return LearningMaintenance */
+    private static function maintenanceItem(SuppressedLearningPrecedent|RenderedLearningPrecedent $note, string $evidenceState, string $message): array
+    {
+        return [
+            'note_id' => $note->noteId,
+            'pattern_key' => $note->patternKey,
+            'evidence_state' => $evidenceState,
+            'matching_task_files' => $note->matchingTaskFiles,
+            'note_scope' => $note->noteScope,
+            'matching_note_scope' => $note->matchingNoteScope,
+            'message' => $message,
+            'review_command' => 'agent-learning-note review ' . $note->noteId,
+        ];
+    }
+
+    /**
+     * Names the LearningNotes that match the task and that Recall withholds, before the code is written. Without their
+     * guidance: nobody has checked yet that it still holds.
+     *
+     * @return list<array{code: string, owner: string, message: string}>
+     */
+    private function withheldNoteWarnings(string $command, string $taskId): array
+    {
+        $notes = array_map(
+            static fn (SuppressedLearningPrecedent $note): string => TerminalText::line(($note->title === null ? '' : $note->title . ' ') . '(' . $note->noteId . ', ' . $note->evidenceState . ')'),
+            $this->compiledRecall($taskId)?->suppressedLearningPrecedents() ?? [],
+        );
+        $more = count($notes) - 5;
+
+        return $notes === [] ? [] : [[
+            'code' => $command . '.learning_note_withheld',
+            'owner' => 'agent-learning',
+            'message' => 'Recall withholds LearningNotes that match this task, because their evidence needs a review: ' . implode('; ', array_slice($notes, 0, 5)) . ($more > 0 ? '; and ' . $more . ' more' : '') . '. They are no guidance for this task until then.',
+        ]];
+    }
+
+    /** Null also when it cannot be read: the Recall close gate reports that, and a hint must not fail a second time. */
+    private function compiledRecall(string $taskId): ?CompiledRecallOutput
     {
         try {
             $layout = new ProjectLayout($this->rootPath);
             $layout->recallTaskDirectory($taskId);
             $layout->recallCurrentDirectory();
-            $output = (new CompiledRecallOutputReader())->readForTask($layout->recallRoot(), $taskId);
+
+            return (new CompiledRecallOutputReader())->readForTask($layout->recallRoot(), $taskId);
         } catch (RuntimeException) {
-            // Unreadable compiled output is reported by the Recall close gate;
-            // a maintenance hint must not turn it into a second failure.
-            return [];
+            return null;
         }
-        if ($output === null) {
-            return [];
-        }
-
-        $items = [];
-        foreach ($output->suppressedLearningPrecedents() as $precedent) {
-            $files = $precedent->matchingTaskFiles === [] ? 'this task' : implode(', ', $precedent->matchingTaskFiles);
-            $items[] = [
-                'note_id' => $precedent->noteId,
-                'pattern_key' => $precedent->patternKey,
-                'evidence_state' => $precedent->evidenceState,
-                'matching_task_files' => $precedent->matchingTaskFiles,
-                'note_scope' => $precedent->noteScope,
-                'matching_note_scope' => $precedent->matchingNoteScope,
-                'message' => sprintf(
-                    'LearningNote %s matched %s but was withheld from Recall (%s). If you know whether its lesson still holds after this change, republish it with current evidence or retire it through the Learning owner.',
-                    $precedent->noteId,
-                    $files,
-                    $precedent->evidenceState,
-                ),
-                'review_command' => 'agent-learning-note review ' . $precedent->noteId,
-            ];
-        }
-
-        return $items;
     }
 
     private function needsValidationReconciliation(RunManifest $manifest): bool
@@ -2924,6 +3003,7 @@ final readonly class HostFrontDoorCommand
                 'message' => $preparationResult->learningWarning,
             ];
         }
+        array_push($warnings, ...$this->withheldNoteWarnings('quick', $taskId->value));
         // quick approves its own Contract, so a gap against the project's declared validation guidance is
         // reported here, where the host still reads it (GH-1208 slice B, #1142 item 7). It changes no command.
         $guidance = (new ContractValidationGuidance($this->rootPath))->evaluate($validations, $baseCommit);
