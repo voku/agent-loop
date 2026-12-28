@@ -11,7 +11,7 @@ Repo-wide workflow overlay for `code-review-simplicity`. Keep engineering simpli
 
 ## Bounded audit
 
-Use generated navigation state only to select candidates:
+Select candidates with text search or the map; choose as `agent-loop-investigate` says. Map commands that help here:
 
 ```bash
 vendor/bin/agent-loop map stats
@@ -20,7 +20,7 @@ vendor/bin/agent-loop map related <symbol>
 vendor/bin/agent-loop map file <path>
 ```
 
-Use `rg` when needed for structural candidate discovery. Map/search output is navigation, not proof. Verify every candidate against real source and actual callers.
+Map/search output is navigation, not proof. Verify every candidate against real source and actual callers.
 
 Dispatch `code-review-simplicity` for the selected scope. Preserve its deterministic result and optional single handoff. Keep only one local concern: focused `agent-*` ownership must not be duplicated in the umbrella package.
 

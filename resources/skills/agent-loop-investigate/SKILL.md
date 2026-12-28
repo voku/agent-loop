@@ -96,8 +96,10 @@ grep -rn -e "->save(" src/
 
 ### Good
 ```bash
-# Several classes may have save(): establish each match's receiver in source, or ask the map
+# Several classes may have save(): find the matches, then establish each receiver in source
 grep -rn -e "->save(" src/
+
+# Or, instead of reading every match: ask the map, then check the callers it names in source
 vendor/bin/agent-loop map callers 'App\Service\UserService::save' --format=toon
 ```
 

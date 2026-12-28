@@ -77,6 +77,9 @@ final class AdaptiveNavigationGuidanceTest extends TestCase
         foreach ([
             'resources/skills/agent-loop-task-start/SKILL.md',
             'resources/skills/agent-loop-surgical-edit/SKILL.md',
+            'resources/skills/agent-loop-code-review/SKILL.md',
+            'resources/skills/agent-loop-simplify-review/SKILL.md',
+            'resources/skills/agent-loop-simplify-audit/SKILL.md',
             'resources/subagents/agent-loop-investigator.md',
             'resources/subagents/agent-loop-surgical-builder.md',
             'src/AgentGuidance/AgentDisciplineHook.php',
