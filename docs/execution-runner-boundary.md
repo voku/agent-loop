@@ -103,6 +103,15 @@ revised build candidate. The next deterministic stage validates it again before
 review. This uses the ordinary Loop stage transition; it does not automatically
 repair the Runner workspace.
 
+The first `build` is `reuse_allowed`: the context that investigated has read the
+files and may go on with it. When the investigation was submitted with
+`--context-id`, its transition and `pipeline status` name that context in
+`context_guidance`, and `pipeline stage --context-id <id>` with the same id does
+not repeat the Recall content. In another context, without the option, or when the
+Run took over a new Contract revision in between, the prompt is complete. A second
+attempt and a repair get no such hint, and the reviews still need a context of
+their own.
+
 Review outcomes may route back to an explicit mutation stage. Reviewer roles are
 read-only by default. Independent review stages additionally declare
 `context_policy=fresh_required`: the host must execute them under an observable

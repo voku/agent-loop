@@ -62,6 +62,7 @@
     "test:parallel": "paratest --functional",
     "ci:pre-review-static": [
       "@composer validate --strict",
+      "@php tools/verify-released-changelog.php",
       "@cs",
       "@review:slop:install",
       "@review:slop",
