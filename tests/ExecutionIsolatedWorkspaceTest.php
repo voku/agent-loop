@@ -13,6 +13,7 @@ use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
+use voku\AgentLoop\Workflow\WorkflowHumanReviewCommand;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 
@@ -203,6 +204,26 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
         file_put_contents($this->root . '/src/Stray.php', $source);
         self::assertStringStartsWith('agent-loop finish ISO-1 ', $answer('enter')['next_action'], 'a file in the owner checkout is not part of the Run');
         self::assertTrue($answer('finish')['complete']);
+    }
+
+    /** The task began in a worktree without the changes of the owner checkout, so the page claims nothing about them. */
+    public function testTheReviewPageOfAnIsolatedQuickRunDoesNotCallOwnerChangesEarlierOnes(): void
+    {
+        $this->commitProject(['workspace' => 'isolated']);
+        file_put_contents($this->root . '/src/Stray.php', "<?php\n");
+        [$exit, $output] = $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('quick', ['ISO-1', 'Grow Foo', '--file=src/Foo.php', '--format=json']));
+        self::assertSame(0, $exit, $output);
+        $workspace = (new ExecutionPlanStore($this->root))->boundWorkspace('ISO-1');
+        self::assertIsString($workspace);
+        self::assertFileExists($this->root . '/.agent-loop/runs/ISO-1/fast-path-scope-baseline.json');
+        $page = fn (): string => (new WorkflowHumanReviewCommand($this->root))->render('ISO-1');
+        self::assertStringNotContainsString('Already changed before this task', $page());
+
+        file_put_contents($workspace . '/src/Foo.php', "// grown\n", FILE_APPEND);
+        [$exit, $output] = $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', ['ISO-1', '--format=json']));
+        self::assertSame(0, $exit, $output);
+        self::assertNull((new ExecutionPlanStore($this->root))->boundWorkspace('ISO-1'), 'a closed Run no longer claims its worktree');
+        self::assertStringNotContainsString('Already changed before this task', $page());
     }
 
     /** Approving a new revision starts an empty worktree. Neither the approval nor `enter` said where the work so far is. */

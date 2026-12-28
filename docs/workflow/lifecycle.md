@@ -1140,7 +1140,11 @@ it. The summary carries:
 - `changed_files`: how many files changed against the Contract base, and which
   of them lie outside the Contract scope. A moved file counts under its old and
   its new name. A staged or committed change counts also when the working tree no
-  longer shows it.
+  longer shows it. Files outside the scope that were already changed when a
+  `quick` task started, and are unchanged since, are not counted there: they are
+  listed in `already_changed_before_task`, a key that is present only when there
+  are such files. A file whose staged or committed content differs from the
+  working tree stays outside the scope, and an isolated Run has no such key.
 - `lines`: the same as a text block in `language`, at most `width` terminal
   columns per row; a command, a path or a word longer than a row is continued
   on the next one. Reviewer summaries and observations are model-written. The

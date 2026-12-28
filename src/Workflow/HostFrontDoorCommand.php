@@ -1819,7 +1819,7 @@ final readonly class HostFrontDoorCommand
         $lineCount = array_sum($diff->lineCounts);
         // The entries of earlier fixes that were not committed when this one began are not its lines. Never more than
         // the changelog has changed now, so that they make no room for code.
-        foreach ($this->readFastPathBaseline($contract)['changelog_lines'] ?? [] as $file => $linesBefore) {
+        foreach ($this->fastPathBaseline()->read($contract)['changelog_lines'] ?? [] as $file => $linesBefore) {
             $lineCount -= min($linesBefore, $diff->lineCounts[$file] ?? 0);
         }
 
@@ -1828,7 +1828,7 @@ final readonly class HostFrontDoorCommand
         }
         // Counted all the same: agent-loop cannot tell who wrote them.
         $earlier = [];
-        foreach ($this->observesOwnerCheckout() ? $this->readFastPathBaseline($contract)['earlier_lines'] ?? [] : [] as $file => $linesBefore) {
+        foreach ($this->fastPathBaseline()->observesOwnerCheckout() ? $this->fastPathBaseline()->read($contract)['earlier_lines'] ?? [] : [] as $file => $linesBefore) {
             $earlier[$file] = min($linesBefore, $diff->lineCounts[$file] ?? 0);
         }
         $earlier = array_filter($earlier);
@@ -1843,12 +1843,6 @@ final readonly class HostFrontDoorCommand
             implode(', ', array_keys($earlier)),
             $escalation,
         );
-    }
-
-    /** False while finish reads another worktree: it began at the base commit, without the owner checkout's changes. */
-    private function observesOwnerCheckout(): bool
-    {
-        return in_array(ObservedWorkspace::bound($this->rootPath), [null, realpath($this->rootPath)], true);
     }
 
     /**
@@ -1896,7 +1890,7 @@ final readonly class HostFrontDoorCommand
     {
         $allTouched = array_values(array_unique([...$diff->changedFiles, ...$diff->untrackedFiles]));
         sort($allTouched, SORT_STRING);
-        $baseline = $this->readFastPathBaseline($contract)['entries'] ?? null;
+        $baseline = $this->fastPathBaseline()->read($contract)['entries'] ?? null;
         if ($baseline === null) {
             return array_values(array_diff($allTouched, $contract->scope));
         }
@@ -1906,7 +1900,7 @@ final readonly class HostFrontDoorCommand
             if (in_array($path, $contract->scope, true)) {
                 continue;
             }
-            $fingerprint = $this->workingTreeFingerprint($path);
+            $fingerprint = $this->fastPathBaseline()->fingerprint($path);
             if ($fingerprint === null) {
                 return array_values(array_diff($allTouched, $contract->scope));
             }
@@ -1921,7 +1915,7 @@ final readonly class HostFrontDoorCommand
         }
         foreach ($baseline as $path => $fingerprint) {
             if (!array_key_exists($path, $current)) {
-                if ($this->workingTreeFingerprint($path) !== $fingerprint) {
+                if ($this->fastPathBaseline()->fingerprint($path) !== $fingerprint) {
                     $unexpected[] = $path;
                 }
             }
@@ -1940,7 +1934,7 @@ final readonly class HostFrontDoorCommand
      */
     private function fastPathScopeBaseline(TaskContract $contract): ?array
     {
-        if (!in_array('fast_path', $contract->tags, true) || is_file($this->fastPathScopeBaselinePath($contract))) {
+        if (!in_array('fast_path', $contract->tags, true) || is_file($this->fastPathBaseline()->path($contract))) {
             return null;
         }
 
@@ -1956,7 +1950,7 @@ final readonly class HostFrontDoorCommand
             if (in_array($changedPath, $contract->scope, true)) {
                 continue;
             }
-            $fingerprint = $this->workingTreeFingerprint($changedPath);
+            $fingerprint = $this->fastPathBaseline()->fingerprint($changedPath);
             if ($fingerprint === null) {
                 throw new RuntimeException('Unable to capture fast-path scope baseline for: ' . $changedPath);
             }
@@ -1979,7 +1973,7 @@ final readonly class HostFrontDoorCommand
             return;
         }
 
-        $path = $this->fastPathScopeBaselinePath($contract);
+        $path = $this->fastPathBaseline()->path($contract);
         if (is_file($path)) {
             $this->rebindContinuedFastPathScopeBaseline($contract, $run, $path);
 
@@ -2038,70 +2032,9 @@ final readonly class HostFrontDoorCommand
         }
     }
 
-    /** @return null|array{entries: array<string, string>, changelog_lines: array<string, int>, earlier_lines: array<string, int>} */
-    private function readFastPathBaseline(TaskContract $contract): ?array
+    private function fastPathBaseline(): FastPathScopeBaseline
     {
-        $path = $this->fastPathScopeBaselinePath($contract);
-        if (!is_file($path)) {
-            return null;
-        }
-        $contents = file_get_contents($path);
-        if (!is_string($contents)) {
-            return null;
-        }
-        // Unreadable content is simply not a usable baseline, and the shape
-        // check below already rejects anything that is not one, so a decoding
-        // failure needs no separate answer.
-        $data = json_decode($contents, true);
-        if (
-            !is_array($data)
-            || ($data['schema_version'] ?? null) !== '1.0'
-            || ($data['task_id'] ?? null) !== $contract->taskId
-            || ($data['contract_revision'] ?? null) !== $contract->revision
-            || ($data['base_commit'] ?? null) !== $contract->baseCommit
-            || !is_array($data['entries'] ?? null)
-        ) {
-            return null;
-        }
-
-        $entries = [];
-        foreach ($data['entries'] as $path => $fingerprint) {
-            if (!is_string($path) || !is_string($fingerprint)) {
-                return null;
-            }
-            $entries[$path] = $fingerprint;
-        }
-        // A baseline of an earlier release has no such lines; then every line counts, as it did there.
-        $lines = ['changelog_lines' => [], 'earlier_lines' => []];
-        foreach (array_keys($lines) as $kind) {
-            foreach (is_array($data[$kind] ?? null) ? $data[$kind] : [] as $path => $count) {
-                if (is_string($path) && is_int($count) && $count > 0) {
-                    $lines[$kind][$path] = $count;
-                }
-            }
-        }
-
-        return ['entries' => $entries, ...$lines];
-    }
-
-    private function fastPathScopeBaselinePath(TaskContract $contract): string
-    {
-        return (new ProjectLayout($this->rootPath))->runFile($contract->taskId, 'fast-path-scope-baseline.json');
-    }
-
-    private function workingTreeFingerprint(string $path): ?string
-    {
-        $absolute = PathResolver::join($this->rootPath, $path);
-        if (is_link($absolute)) {
-            return null;
-        }
-        if (is_file($absolute)) {
-            $hash = hash_file('sha256', $absolute);
-
-            return $hash === false ? null : 'file:' . $hash;
-        }
-
-        return file_exists($absolute) ? null : 'absent';
+        return new FastPathScopeBaseline($this->rootPath);
     }
 
     private function withPreparationDisagreement(RunManifest $manifest, Throwable $failure): RunManifest
@@ -3007,7 +2940,7 @@ final readonly class HostFrontDoorCommand
         if ($changelog['left_out'] !== null) {
             $warnings[] = ['code' => 'quick.changelog_left_out', 'owner' => 'agent-loop', 'message' => $changelog['left_out']];
         }
-        $earlier = (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId->value) === null ? $this->readFastPathBaseline($contract)['earlier_lines'] ?? [] : [];
+        $earlier = (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId->value) === null ? $this->fastPathBaseline()->read($contract)['earlier_lines'] ?? [] : [];
         if ($earlier !== []) {
             $warnings[] = ['code' => 'quick.earlier_lines', 'owner' => 'agent-loop', 'message' => sprintf(
                 'Already changed and not committed: %s. These lines count towards the 60 of this fix, so %s. Keep them. If the fix needs more, change nothing yet: ask the developer to commit them, then start a new quick task.',

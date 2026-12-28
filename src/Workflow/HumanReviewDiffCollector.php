@@ -55,6 +55,7 @@ final readonly class HumanReviewDiffCollector
         $scope = $contract->scope;
         $layout = new ProjectLayout($root);
         $stateRoot = $layout->display($layout->stateRoot());
+        $changedBefore = (new FastPathScopeBaseline($this->rootPath))->unchangedSinceStart($contract);
         try {
             // A moved file counts under its old name, too: `--find-renames` would list only the new one.
             $allTrackedNames = $runner->run(
@@ -74,6 +75,16 @@ final readonly class HumanReviewDiffCollector
                     environment: $environment,
                 ),
                 $descends->exitCode === 0 ? [['--cached', $base], [$base, 'HEAD']] : [['--cached', $base]],
+            );
+            // The files whose working tree content is not the one that is staged, and not the one of HEAD.
+            $differingNames = $changedBefore === [] ? [] : array_map(
+                static fn (array $side): CommandProcessResult => $runner->run(
+                    ['git', 'diff', '--name-only', '-z', '--no-ext-diff', '--no-renames', ...$side, '--'],
+                    $root,
+                    self::COMMAND_TIMEOUT_SECONDS,
+                    environment: $environment,
+                ),
+                $descends->exitCode === 0 ? [[], ['HEAD']] : [[]],
             );
             $allUntrackedNames = $runner->run(
                 ['git', 'ls-files', '--others', '--exclude-standard', '-z', '--'],
@@ -106,7 +117,7 @@ final readonly class HumanReviewDiffCollector
 
         if (
             $allTrackedNames->exitCode !== 0
-            || array_filter($recordedNames, static fn (CommandProcessResult $names): bool => $names->exitCode !== 0) !== []
+            || array_filter([...$recordedNames, ...$differingNames], static fn (CommandProcessResult $names): bool => $names->exitCode !== 0) !== []
             || $allUntrackedNames->exitCode !== 0
             || $trackedPatch->exitCode !== 0
             || $trackedCounts->exitCode !== 0
@@ -122,6 +133,16 @@ final readonly class HumanReviewDiffCollector
         $changed = array_values(array_unique([...$tracked, ...$untracked]));
         sort($changed, SORT_STRING);
         sort($untracked, SORT_STRING);
+
+        // A recorded change that the working tree does not show was not there before the task, as far as agent-loop knows.
+        foreach ($recordedNames as $index => $recorded) {
+            if (isset($differingNames[$index])) {
+                $changedBefore = array_diff($changedBefore, array_intersect(
+                    self::nulList($recorded->stdout),
+                    [...self::nulList($differingNames[$index]->stdout), ...self::nulList($allUntrackedNames->stdout)],
+                ));
+            }
+        }
 
         $patch = rtrim($trackedPatch->stdout, "\n");
         $lineCounts = self::numstat($trackedCounts->stdout);
@@ -141,6 +162,7 @@ final readonly class HumanReviewDiffCollector
             untrackedFiles: $untracked,
             patch: $patch,
             lineCounts: $lineCounts,
+            changedBeforeTask: array_values(array_intersect($changed, $changedBefore)),
         );
     }
 

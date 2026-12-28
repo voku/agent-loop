@@ -8,6 +8,7 @@
 ### Fixed
 
 - The `agent-loop-investigate` skill searches a name with `rg -F`. Without it, the backslashes of a qualified PHP name are regex syntax, so the search failed or found nothing.
+- The result of a quick fix no longer lists files that you had already changed before it started, such as those of an earlier fix that is not committed, as its own changes outside the Contract scope. `finish` and the review page show them on their own as `Already changed before this task` and leave them out of the number of changed files. A file that was edited again since the start still counts as outside the scope.
 
 ## [0.24.11] - 2026-12-28
 

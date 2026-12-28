@@ -557,6 +557,7 @@ return [
     'Changed files: %d, all inside the Contract scope' => 'Geänderte Dateien: %d, alle im Contract-Scope',
     'Changed files: %d' => 'Geänderte Dateien: %d',
     'Outside the Contract scope' => 'Außerhalb des Contract-Scope',
+    'Already changed before this task' => 'Schon vor dieser Aufgabe geändert',
     'Blind-spot audit: %s' => 'Blind-Spot-Audit: %s',
     'this Run plans no review stage.' => 'Dieser Run plant keine Review-Stage.',
     'The acknowledged digest covers the blind-spot audit only, not the reviewer results.' => 'Der bestätigte Digest deckt nur das Blind-Spot-Audit ab, nicht die Reviewer-Ergebnisse.',

@@ -33,7 +33,7 @@ use voku\AgentLoop\Run\RunPolicyEvaluation;
  * }
  * @phpstan-type Acknowledgement 'agent_work'|'human_decision_pending'|'next_step_first'|'recorded'|'not_recorded'
  * @phpstan-type ValidationCounts array{declared: int, run: int, passed: int, reused: int, failed: list<string>, not_run: list<string>}
- * @phpstan-type ChangedFiles array{available: bool, unavailable_reason: string|null, total: int, outside_contract_scope: list<string>}
+ * @phpstan-type ChangedFiles array{available: bool, unavailable_reason: string|null, total: int, outside_contract_scope: list<string>, already_changed_before_task?: list<string>}
  * @phpstan-type ReviewFacts array{
  *     acknowledgement: Acknowledgement,
  *     acknowledged_by: string|null,
@@ -278,8 +278,9 @@ final readonly class ReviewResultSummary
             'changed_files' => [
                 'available' => $diff->available,
                 'unavailable_reason' => $diff->unavailableReason,
-                'total' => count($diff->changedFiles),
-                'outside_contract_scope' => is_array($outside) ? array_values(array_filter($outside, is_string(...))) : [],
+                'total' => count(array_diff($diff->changedFiles, $diff->changedBeforeTask)),
+                'outside_contract_scope' => is_array($outside) ? array_values(array_diff(array_filter($outside, is_string(...)), $diff->changedBeforeTask)) : [],
+                ...($diff->changedBeforeTask === [] ? [] : ['already_changed_before_task' => $diff->changedBeforeTask]),
             ],
         ];
     }
@@ -368,6 +369,7 @@ final readonly class ReviewResultSummary
             default => sprintf($this->t('Changed files: %d'), $files['total']),
         });
         $this->entry($lines, $this->t('Outside the Contract scope'), $outside);
+        $this->entry($lines, $this->t('Already changed before this task'), $files['already_changed_before_task'] ?? []);
 
         $this->text($lines, sprintf($this->t('Blind-spot audit: %s'), $summary['audit_status'] ?? $this->t('unavailable')));
         foreach (array_slice($auditReasons, 0, self::OBSERVATIONS) as $reason) {
