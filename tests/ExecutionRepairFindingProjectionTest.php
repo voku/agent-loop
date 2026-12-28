@@ -386,6 +386,55 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         self::assertStringNotContainsString(self::MOVED_LINES, $prompt(), 'Recall gives no line range');
     }
 
+    public function testTheContextThatInvestigatedMayBuildWithoutTheSameRecallTextAgain(): void
+    {
+        $this->setUpRun('standard', investigation: null, testPaths: 'tests/**/*Test.php');
+        $this->writeRecall(self::RECALL_LINE_RANGES, "SHORT BRIEFING\n");
+        $stage = $this->pipeline(['stage', 'SUB-1', '--format=json']);
+        self::assertStringContainsString('--context-id "<host-context-id>"', (string) $stage->next_action);
+
+        [$exit, $submitted] = $this->submit(['--outcome', 'completed', '--context-id', 'ctx:one']);
+        self::assertSame(0, $exit);
+        $guidance = (string) $submitted->context_guidance;
+        self::assertStringContainsString('agent-loop pipeline stage SUB-1 --context-id ctx:one', $guidance);
+        self::assertSame($guidance, $this->pipeline(['status', 'SUB-1', '--format=json'])->context_guidance);
+
+        $same = (string) $this->pipeline(['stage', 'SUB-1', '--context-id', 'ctx:one', '--format=json'])->prompt;
+        self::assertStringNotContainsString('## Navigation Facts', $same);
+        self::assertStringContainsString('Not repeated: this host context got the same Recall content with the investigation.', $same);
+        self::assertStringContainsString('read .agent-loop/recall/SUB-1/system.md.', $same);
+        foreach ([['--context-id', 'ctx:other'], []] as $context) {
+            self::assertStringContainsString('## Navigation Facts', (string) $this->pipeline(['stage', 'SUB-1', ...$context, '--format=json'])->prompt);
+        }
+
+        // The Run takes over a new revision: Recall is compiled again, and the context has not seen that text.
+        ob_start();
+        try {
+            self::assertSame(0, (new WorkflowPlanCommand($this->root))->run(['SUB-1', '--supersede', '--by', 'planner', '--add-scope', 'tests/FooTest.php']));
+            self::assertSame(0, (new HostFrontDoorCommand($this->root))->run('enter', ['SUB-1', '--format=json']));
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+        self::assertStringContainsString('carried', $output);
+        $this->writeRecall(self::RECALL_LINE_RANGES, "SHORT BRIEFING\n");
+        self::assertNotNull($this->pipeline(['status', 'SUB-1', '--format=json'])->context_guidance);
+        self::assertStringContainsString('## Navigation Facts', (string) $this->pipeline(['stage', 'SUB-1', '--context-id', 'ctx:one', '--format=json'])->prompt);
+
+        // After a question another context can hold the unfinished build.
+        $this->resumeBuildAfterInterruption(StageOutcome::NEEDS_CLARIFICATION);
+        self::assertNull($this->pipeline(['status', 'SUB-1', '--format=json'])->context_guidance);
+
+        // A review needs its own context, and a repair is not sent back to the old one.
+        mkdir($this->workspace . '/tests');
+        file_put_contents($this->workspace . '/tests/FooTest.php', "<?php\n");
+        $this->build(1);
+        self::assertStringContainsString('separate host context', (string) $this->pipeline(['status', 'SUB-1', '--format=json'])->context_guidance);
+        $this->ok(['--outcome', 'pass', '--artifact', 'src/Foo.php', '--artifact', 'tests/FooTest.php', '--summary', 'Fine.', '--context-id', 'ctx:review-0']);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'No.', '--context-id', 'ctx:review-1']);
+        self::assertNull($this->pipeline(['status', 'SUB-1', '--format=json'])->context_guidance);
+        self::assertStringContainsString('SHORT BRIEFING', (string) $this->pipeline(['stage', 'SUB-1', '--context-id', 'ctx:one', '--format=json'])->prompt);
+    }
+
     /** Recall is compiled before the first build: its navigation facts describe the files as they were then. */
     public function testAStageThatChangesCodeAfterABuildGetsTheShortBriefing(): void
     {
@@ -1215,7 +1264,7 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
      * @param string|null $investigation the summary of the investigation; '' submits it without one, null leaves it open
      * @param list<string> $files
      */
-    private function setUpRun(string $profile, string $validation = 'php -l src/Foo.php', ?string $investigation = '', array $files = ['src/Foo.php']): void
+    private function setUpRun(string $profile, string $validation = 'php -l src/Foo.php', ?string $investigation = '', array $files = ['src/Foo.php'], ?string $testPaths = null): void
     {
         $suffix = bin2hex(random_bytes(5));
         $this->root = sys_get_temp_dir() . '/agent-loop-repair-finding-' . $suffix;
@@ -1225,7 +1274,11 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         foreach ($files as $file) {
             file_put_contents($this->root . '/' . $file, "<?php\nfinal class " . basename($file, '.php') . " {}\n");
         }
-        file_put_contents($this->root . '/.gitignore', "/.agent-loop/\n/vendor/\n");
+        file_put_contents($this->root . '/.gitignore', "/.agent-loop/*\n!/.agent-loop/init.json\n/vendor/\n");
+        if ($testPaths !== null) {
+            // An approval carries over when the scope only grows by a test file that matches.
+            file_put_contents($this->root . '/.agent-loop/init.json', json_encode(['version' => 1, 'contract' => ['focused_test_paths' => [$testPaths]]], JSON_THROW_ON_ERROR));
+        }
         $this->git($this->root, 'init', '-q');
         $this->git($this->root, 'config', 'user.email', 'x@y.test');
         $this->git($this->root, 'config', 'user.name', 'X');
@@ -1241,7 +1294,7 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
                     'SUB-1', '--by', 'planner', ...array_merge(...array_map(static fn (string $file): array => ['--file', $file], $files)), '--goal', 'Change Foo.',
                     '--validation', $validation, '--base-commit', $base,
                 ]),
-                (new WorkflowApproveCommand($this->root))->run(['SUB-1', '--revision', '1', '--by', 'approver']),
+                (new WorkflowApproveCommand($this->root))->run(['SUB-1', '--revision', '1', '--by', 'lars']),
                 (new WorkflowExecutionProfileCommand($this->root))->run(['SUB-1', '--profile', $profile, '--by', 'approver']),
                 (new HostFrontDoorCommand($this->root))->run('enter', ['SUB-1', '--format=json']),
             ];
