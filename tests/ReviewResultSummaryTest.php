@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Dispatcher;
@@ -15,6 +16,7 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\HumanReviewDiff;
+use voku\AgentLoop\Workflow\ObservedWorkspace;
 use voku\AgentLoop\Workflow\ReviewResultSummary;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
@@ -272,6 +274,100 @@ final class ReviewResultSummaryTest extends TestCase
         $text = implode("\n", (new ReviewResultSummary($this->root, MessageCatalog::forLanguage('en')))->forFinish('QCK-2', ReviewResultSummary::ROUTED_NOTHING)['lines']);
         self::assertStringContainsString('  missing_review_checkpoint: this Run plans no review stage.', $text);
         self::assertMatchesRegularExpression('/^  security_sensitive_context: Task files/m', $text);
+    }
+
+    /** The task's own baseline knows them; without it the result of a second quick fix claims the files of the first. */
+    public function testFilesChangedBeforeAQuickTaskAreNotListedAsItsOwnChanges(): void
+    {
+        $this->startQuickTaskAfterAnUncommittedChange();
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorCommand($this->root))->run('finish', ['QCK-3', '--format=json']);
+        } finally {
+            $json = (string) ob_get_clean();
+        }
+        self::assertSame(0, $exit, $json);
+        $summary = json_decode($json, true, 512, JSON_THROW_ON_ERROR)['review_presentation']['summary'] ?? null;
+        self::assertIsArray($summary, $json);
+
+        self::assertStringContainsString("\nChanged files: 1, all inside the Contract scope\nAlready changed before this task (2):\n  src/Foo.php\n  src/New.php\nBlind-spot audit: ", implode("\n", $summary['lines']));
+        self::assertSame([
+            'available' => true,
+            'unavailable_reason' => null,
+            'total' => 1,
+            'outside_contract_scope' => [],
+            'already_changed_before_task' => ['src/Foo.php', 'src/New.php'],
+        ], $summary['changed_files']);
+
+        $html = (new WorkflowHumanReviewCommand($this->root))->render('QCK-3');
+        self::assertStringContainsString('1 changed file(s)', $html);
+        self::assertStringNotContainsString('outside Contract scope', $html);
+        self::assertMatchesRegularExpression('~<code>src/Bar\.php</code></div><h3>Already changed before this task</h3><div class="file-row" data-searchable><span class="meta">[^<]*</span><code>src/Foo\.php</code></div><div class="file-row" data-searchable><span class="meta">[^<]*</span><code>src/New\.php</code></div></div></section>~', $html);
+    }
+
+    public function testAFileEditedAgainSinceTheQuickTaskStartedStaysOutsideTheScope(): void
+    {
+        $this->startQuickTaskAfterAnUncommittedChange();
+        file_put_contents($this->root . '/src/Foo.php', "// edited again\n", FILE_APPEND);
+
+        $summary = (new ReviewResultSummary($this->root, MessageCatalog::forLanguage('en')))->forFinish('QCK-3', ReviewResultSummary::ROUTED_OTHER_STEP);
+        self::assertStringContainsString("\nChanged files: 2\nOutside the Contract scope: src/Foo.php\nAlready changed before this task: src/New.php\n", implode("\n", $summary['lines']));
+
+        $html = (new WorkflowHumanReviewCommand($this->root))->render('QCK-3');
+        self::assertStringContainsString('2 changed file(s)', $html);
+        self::assertMatchesRegularExpression('~outside Contract scope</span><code>src/Foo\.php</code>.*<h3>Already changed before this task</h3>.*<code>src/New\.php</code>~', $html);
+    }
+
+    /** The working tree looks as it did at the start, but the next commit or HEAD holds a change of the task. */
+    #[DataProvider('changesThatOnlyGitStillHolds')]
+    public function testARecordedChangeThatTheWorkingTreeNoLongerShowsStaysOutsideTheScope(string $edit, string $record): void
+    {
+        $this->startQuickTaskAfterAnUncommittedChange();
+        $before = (string) file_get_contents($this->root . '/src/Foo.php');
+        file_put_contents($this->root . '/src/Foo.php', $edit, FILE_APPEND);
+        exec('cd ' . escapeshellarg($this->root) . ' && ' . $record . ' 2>&1', $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+        file_put_contents($this->root . '/src/Foo.php', $before);
+
+        $summary = (new ReviewResultSummary($this->root, MessageCatalog::forLanguage('en')))->forFinish('QCK-3', ReviewResultSummary::ROUTED_OTHER_STEP);
+        self::assertStringContainsString("\nChanged files: 2\nOutside the Contract scope: src/Foo.php\nAlready changed before this task: src/New.php\n", implode("\n", $summary['lines']));
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function changesThatOnlyGitStillHolds(): iterable
+    {
+        yield 'committed' => ["// edited again\n", 'git commit -qam fix'];
+        yield 'committed, then staged back' => ["// edited again\n", 'git commit -qam fix && git show HEAD~1:src/Foo.php > src/Foo.php && echo "// earlier fix" >> src/Foo.php && git add src/Foo.php'];
+        yield 'staged' => ["// edited again\n", 'git add src/Foo.php'];
+        yield 'staged as deleted' => ['', 'git rm -q --cached src/Foo.php'];
+        yield 'committed as deleted' => ['', 'git rm -q --cached src/Foo.php && git commit -qm fix'];
+    }
+
+    public function testAnEarlierFixThatIsCommittedDuringTheTaskWasStillThereBefore(): void
+    {
+        $this->startQuickTaskAfterAnUncommittedChange();
+        exec('git -C ' . escapeshellarg($this->root) . ' commit -qm earlier src/Foo.php 2>&1 && git -C ' . escapeshellarg($this->root) . ' add src/New.php 2>&1', $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+
+        $summary = (new ReviewResultSummary($this->root, MessageCatalog::forLanguage('en')))->forFinish('QCK-3', ReviewResultSummary::ROUTED_OTHER_STEP);
+        self::assertStringContainsString("\nChanged files: 1, all inside the Contract scope\nAlready changed before this task (2):\n  src/Foo.php\n  src/New.php\n", implode("\n", $summary['lines']));
+    }
+
+    /** Another worktree began at the base commit, so a change there to a file of the baseline was made since the start. */
+    public function testAChangeInAnotherObservedWorktreeIsNeverAlreadyThereBeforeTheTask(): void
+    {
+        $this->startQuickTaskAfterAnUncommittedChange();
+        $worktree = $this->root . '/.agent-loop/observed';
+        exec('git -C ' . escapeshellarg($this->root) . ' worktree add -q --detach ' . escapeshellarg($worktree) . ' HEAD 2>&1', $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+        file_put_contents($worktree . '/src/Foo.php', "// changed in the worktree\n", FILE_APPEND);
+
+        ObservedWorkspace::during($this->root, $worktree, function (): int {
+            $summary = (new ReviewResultSummary($this->root, MessageCatalog::forLanguage('en')))->forFinish('QCK-3', ReviewResultSummary::ROUTED_OTHER_STEP);
+            self::assertStringContainsString("\nChanged files: 1\nOutside the Contract scope: src/Foo.php\nBlind-spot audit: ", implode("\n", $summary['lines']));
+
+            return 0;
+        });
     }
 
     /** After `workflow plan --supersede` the plan and the report of the quick Run stay on disk; they say nothing about the new revision. */
@@ -600,6 +696,24 @@ final class ReviewResultSummaryTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Cannot summarize a review without a durable Contract.');
         (new ReviewResultSummary($this->root))->forFinish('RVW-2', ReviewResultSummary::ROUTED_ACKNOWLEDGEMENT);
+    }
+
+    /** src/Foo.php and src/New.php are changed and not committed when QCK-3 starts, which then changes src/Bar.php. */
+    private function startQuickTaskAfterAnUncommittedChange(): void
+    {
+        file_put_contents($this->root . '/src/Bar.php', "<?php\nfinal class Bar {}\n");
+        $git = 'git -C ' . escapeshellarg($this->root);
+        exec("$git add . && $git commit -qm bar", $output, $exit);
+        self::assertSame(0, $exit);
+        file_put_contents($this->root . '/src/Foo.php', "// earlier fix\n", FILE_APPEND);
+        file_put_contents($this->root . '/src/New.php', "<?php\nfinal class NewFile {}\n");
+        ob_start();
+        try {
+            self::assertSame(0, (new HostFrontDoorCommand($this->root))->run('quick', ['QCK-3', 'Note the class', '--file=src/Bar.php', '--verify=php -l src/Bar.php', '--format=json']));
+        } finally {
+            ob_end_clean();
+        }
+        file_put_contents($this->root . '/src/Bar.php', "// second fix\n", FILE_APPEND);
     }
 
     private function reachSecondCorrectnessPass(): void
