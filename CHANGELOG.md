@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `ExecutionFlowProjector` gives embedding hosts such as agent-ui the execution plan of a Run as a graph: its stages with their state, the routes the plan allows, and which of them each accepted result took. The reviews of a review round are independent there. The plan stores them as a chain, so a host that drew the transitions of the plan showed parallel reviews one after another.
+
 ### Changed
 
 - One skill, `agent-loop-investigate`, says when an agent uses text search and when the map. For a known file, name or literal, text search is enough; the map is a choice for relationships that text search cannot establish. It required the map for a PHP name before, and the investigator subagent, the surgical-builder subagent, the surgical-edit and task-start skills, the agent assets reference and the discipline hook each carried their own version. Task start still asks for the affected callers and tests before planning, and for other readers of a changed persisted field. When `agent-edit` is required and what governed preparation needs from a map are unchanged. Projects get the new texts with their next `setup install-assets`.
