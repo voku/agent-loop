@@ -9,7 +9,10 @@ declare(strict_types=1);
  * [Unreleased]; when it merges after the release, Git's text merge can place
  * that entry inside the newly released section instead. This compares
  * everything from the newest tagged version's heading to the end of the file
- * with the same span of CHANGELOG.md at that tag.
+ * with the same span of CHANGELOG.md at that tag. A section without a local
+ * tag is compared with origin/main, which can hold a release before its tag:
+ * there only added lines fail, because a correction or a branch behind main
+ * also differs and is no misplaced entry.
  *
  * Usage: php tools/verify-released-changelog.php [repository-root]
  * Exit codes: 0 match (or nothing to compare), 1 mismatch, 2 usage error.
@@ -48,33 +51,52 @@ $span = static function (string $text, string $version): ?string {
     return $offset === false ? null : substr($text, $offset);
 };
 
-foreach ($matches[1] as $version) {
-    if ($git('rev-parse', '--verify', '--quiet', 'refs/tags/' . $version) === null) {
-        // Not tagged yet: a release-prep commit adds this section before its marker.
-        continue;
-    }
+if ($git('rev-parse', '--git-dir') === null) {
+    fwrite(STDOUT, "released-changelog: no Git repository, not checked\n");
+    exit(0);
+}
 
-    $tagged = $git('show', $version . ':CHANGELOG.md');
-    if ($tagged === null) {
+$compared = false;
+foreach ($matches[1] as $version) {
+    $tagged = $git('rev-parse', '--verify', '--quiet', 'refs/tags/' . $version) !== null;
+    $source = $tagged ? 'tag ' . $version : 'origin/main';
+    $released = $git('show', ($tagged ? 'refs/tags/' . $version : 'refs/remotes/origin/main') . ':CHANGELOG.md');
+    if ($tagged && $released === null) {
         fwrite(STDERR, "released-changelog: cannot read CHANGELOG.md at tag {$version}\n");
         exit(1);
     }
 
-    $expected = $span($tagged, $version);
-    $actual = $span($current, $version);
-    if ($expected === null) {
-        fwrite(STDERR, "released-changelog: tag {$version} has no \"## [{$version}]\" section\n");
-        exit(1);
+    if (!$tagged && $compared) {
+        // The newest section on main includes the older ones.
+        continue;
     }
-    if ($actual !== $expected) {
-        fwrite(STDERR, "released-changelog: the [{$version}] section or an older one differs from tag {$version}.\n"
-            . "Move new entries under [Unreleased]; released sections must stay byte-identical to their tag.\n");
+
+    $expected = $released === null ? null : $span($released, $version);
+    if ($expected === null) {
+        if ($tagged) {
+            fwrite(STDERR, "released-changelog: tag {$version} has no \"## [{$version}]\" section\n");
+            exit(1);
+        }
+
+        // On no main yet: a release-prep commit adds this section before its marker.
+        continue;
+    }
+    $actual = (string) $span($current, $version);
+    if ($actual !== $expected && ($tagged || array_diff(explode("\n", $expected), explode("\n", $actual)) === [])) {
+        fwrite(STDERR, "released-changelog: the [{$version}] section or an older one differs from {$source}.\n"
+            . "Merging main can put entries of this branch there without a conflict. Move them under [Unreleased]; released sections must stay byte-identical.\n");
         exit(1);
     }
 
-    fwrite(STDOUT, "released-changelog: [{$version}] and older match tag {$version}\n");
-    exit(0);
+    fwrite(STDOUT, "released-changelog: [{$version}] and older " . ($actual === $expected ? 'match ' : 'hold no added entry against ') . "{$source}\n");
+    if ($tagged) {
+        exit(0);
+    }
+    // Main is no proof for the tagged sections below: they still have to match their tag.
+    $compared = true;
 }
 
-fwrite(STDOUT, "released-changelog: no dated release section has a local tag, nothing to compare\n");
+if (!$compared) {
+    fwrite(STDOUT, "released-changelog: no dated release section has a local tag or is on origin/main, nothing to compare\n");
+}
 exit(0);
