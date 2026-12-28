@@ -1,12 +1,23 @@
 ## [Unreleased]
 
+### Changed
+
+- Pull-request CI cancels a superseded run of the same workflow, and Skill checks, the guidance-consistency dogfood and the release-upgrade proof run only when their inputs change. `ci.yml` still runs on every pull request, and a main, tag or release run is not cancelled. A typical source pull request no longer starts Skill checks unless `resources/skills` changed.
+
+## [0.24.10] - 2026-12-28
+
+### Added
+
+- The planning skill tells the agent when a fresh reviewer should challenge the plan before you approve it: when an important requirement leaves open what it covers, what should happen or how it is checked, when requirements conflict, or when it touches access, personal data, money or deletion, even if it is clear. The agent then has the plan reviewed before it asks you. The workflow skill, often the only one that agents load, now leads to this advice. The agent judges the meaning: words such as "all", "any" and "no" are never a reason on their own. It is advice and no new stage. The blind-spot skill says what blocks a plan: a missing file, an undecided requirement (shown with a counterexample), a contradiction, or a goal that the criteria do not reach. Its rule fitted only finished changes, so a reviewer noticed an endless criterion and still let it pass. After the update run `setup install-assets --agent=<agent>` and start a new agent session.
+
+## [0.24.9] - 2026-12-28
+
 ### Added
 
 - After the investigation agent-loop says that the same agent context may go on with the first build, and which one it is. It named only the stages that need a fresh context, so a new agent read the same files again: 88 % of the lines the build read in a recorded Run. `pipeline stage --context-id <id>` with the id of the investigation leaves out the Recall text that this context already has. The reviews keep their own fresh contexts, and a repair gets no such hint.
 
 ### Changed
 
-- Pull-request CI cancels a superseded run of the same workflow, and Skill checks, the guidance-consistency dogfood and the release-upgrade proof run only when their inputs change. `ci.yml` still runs on every pull request, and a main, tag or release run is not cancelled. A typical source pull request no longer starts Skill checks unless `resources/skills` changed.
 - A repair, and any other stage that changes code after a build of the same Run, gets the short Recall briefing that reviews already get. Recall is usually compiled before the first build, so the method list of the full briefing had wrong line numbers by then. In a recorded Run that is 26 instead of 42 KB, and the repair prompt shrinks from 70 to 54 KB. The prompt names the file with the full briefing. A Recall compilation without the short briefing is used as before.
 - When a check runs on an exported copy of the candidate, its message also names the way out after a merge of main: move the Contract's base commit. It named only the preparation of ignored files, which changes the Contract and needs a new approval.
 - Requires `voku/agent-edit` `^0.9.0` (was `^0.8.6`), which no longer supports `voku/agent-map` before 0.26.15. agent-loop already needed that version, so nothing changes for your project unless it requires agent-edit itself: then allow `^0.9.0` there.
