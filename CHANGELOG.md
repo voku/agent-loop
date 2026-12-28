@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Fixed
+
+- `finish` names each LearningNote that the task got at its start and whose recorded evidence in the task's scope has changed since then, for example because the task added a case to the test that proves the note. It names the changed files and says how to repair or retire the note. It said nothing, and Recall withheld the note from the next task, or blocked that task when the file was gone. `quick` and `enter` warn when Recall withholds matching notes, with title, id and state; only the `finish` of that task named them. `workflow plan` does not name withheld notes yet.
+
+## [0.24.12] - 2026-12-28
+
 ### Changed
 
 - The code-review, simplify-review and simplify-audit skills point to `agent-loop-investigate` for the choice between text search and the map when they look up callers and code; they named only or mainly map commands. The example for same-named methods in `agent-loop-investigate` shows the map as an alternative to reading each match, not as a second step. What a review or audit must check is unchanged.
@@ -7,7 +13,6 @@
 
 ### Fixed
 
-- `finish` names each LearningNote that the task got at its start and whose recorded evidence in the task's scope has changed since then, for example because the task added a case to the test that proves the note. It names the changed files and says how to repair or retire the note. It said nothing, and Recall withheld the note from the next task, or blocked that task when the file was gone. `quick` and `enter` warn when Recall withholds matching notes, with title, id and state; only the `finish` of that task named them. `workflow plan` does not name withheld notes yet.
 - The `agent-loop-investigate` skill searches a name with `rg -F`. Without it, the backslashes of a qualified PHP name are regex syntax, so the search failed or found nothing.
 - `workflow plan --supersede` drops the two acceptance criteria that `quick` writes into its Contract when the new revision leaves the fast path. The approval card asked you to approve "Surgical change applied within declared fast-path scope" for a task that no longer has such a scope, and the build and the reviews then had to meet it. Without `--acceptance` the card now says that no criteria are stated and lists the two as removed, with the observations that belong to them. All other criteria stay. A criterion with exactly the same text as one of the two goes too, even if you stated it before; give it again with `--acceptance` to keep it. As before, `--acceptance` replaces the whole list. Contracts of `quick` itself are as before. `TaskContractStore::reviseKeeping()` follows the same rule.
 
