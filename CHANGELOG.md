@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Fixed
+
+- `agent-loop map discover` and `map impact` read the project map at `ProjectLayout::mapRoot()` (`.agent-loop/map` by default, or `paths.map_root`). The binary used to intercept those commands and look under `.agent-map/`, so the investigate skill's `map discover --limit=10` failed on a default layout unless `--index` was passed. `map help` also printed the architecture-discovery overview twice.
+- `enter`, `finish`, and `quick` treat `--help` or `-h` anywhere in the arguments as a help request. `enter ABC-123 --help` used to fail with `Unknown option: --help`. `enter --help` and `finish --help` now include a working `--format=json` example.
+- Top-level help names the map commands agents actually run (`scope`, `context`, `discover`, `impact`, `tests`, `history`, plan commands, `help`) and the pipeline commands `recover` and `remote-validation`. `edit help` says `--map-index` defaults to `ProjectLayout::mapIndex()` under the umbrella map root. `workflow help` describes `interaction`, `history`, and `process-review`.
+
 ## [0.24.13] - 2026-12-28
 
 ### Fixed

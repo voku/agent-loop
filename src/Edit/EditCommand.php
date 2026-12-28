@@ -95,7 +95,8 @@ final readonly class EditCommand
         Options:
           --task ID                 Stable task ID. Generated from target and instruction by default.
           --recall-root PATH        Learning/recall root. Auto-discovered below the project root.
-          --map-index PATH          JSON or TOON map path. Default: the agent-map project index.
+          --map-index PATH          JSON or TOON map path. Default: ProjectLayout::mapIndex()
+                                    (umbrella map root .agent-loop/map, or paths.map_root when configured).
           --map-root PATH           Runtime source root for map freshness checks. Default: project root.
           --map-paths PATHS         Comma-separated map build paths. Default: .
                                     Without map paths and excludes, a stale map of directories keeps its

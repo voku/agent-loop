@@ -58,7 +58,7 @@ final class CommandCatalog
                 group: CommandGroup::Workflow,
                 owner: CommandOwner::Loop,
                 summary: 'Turnkey multi-stage execution runner for governed task profiles.',
-                usage: 'agent-loop pipeline <status|stage|run|submit> <task-id> [options]',
+                usage: 'agent-loop pipeline <status|stage|run|submit|recover|remote-validation> <task-id> [options]',
             ),
             new CommandDescriptor(
                 id: CommandId::Edit,
@@ -107,7 +107,7 @@ final class CommandCatalog
                 group: CommandGroup::Inspection,
                 owner: CommandOwner::Map,
                 summary: 'Deterministic repository map, search-index, and code navigation (voku/agent-map): PHP by default, TypeScript/JavaScript when declared in `map.languages` or passed as `map build --languages=php,typescript`. Run `agent-loop map help` for subcommands.',
-                usage: 'agent-loop map <query|build|search-index|refresh> [options]',
+                usage: 'agent-loop map <query|scope|context|discover|impact|tests|history|build|search-index|refresh|*-plan|help> [options]',
             ),
             new CommandDescriptor(
                 id: CommandId::Memory,

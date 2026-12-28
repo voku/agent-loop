@@ -144,6 +144,10 @@ review        deterministic review helpers
 setup         repository setup and managed agent assets
 ```
 
+Front-door commands sit beside those namespaces: `quick`, `enter`, `finish`,
+`repair`, `pipeline`, `commands`, and `help`. Use `vendor/bin/agent-loop enter --help`
+or `vendor/bin/agent-loop finish --help` for the executable details.
+
 ## Documentation
 
 | I want to… | Read |

@@ -50,6 +50,19 @@ final class CliSurfaceContractTest extends TestCase
         }
     }
 
+    public function testReadmeAndCliDocsNameFrontDoorCommandsBesideStableNamespaces(): void
+    {
+        $readme = file_get_contents(dirname(__DIR__) . '/README.md');
+        $cli = file_get_contents(dirname(__DIR__) . '/docs/cli.md');
+        self::assertNotFalse($readme);
+        self::assertNotFalse($cli);
+
+        foreach (['quick', 'enter', 'finish', 'repair', 'pipeline', 'commands', 'help'] as $command) {
+            self::assertMatchesRegularExpression('/\b' . preg_quote($command, '/') . '\b/', $readme);
+            self::assertMatchesRegularExpression('/\b' . preg_quote($command, '/') . '\b/', $cli);
+        }
+    }
+
     public function testReadmeDocumentsRunnableRepositoryStart(): void
     {
         $readme = file_get_contents(dirname(__DIR__) . '/README.md');

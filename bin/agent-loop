@@ -6,7 +6,6 @@ declare(strict_types=1);
 use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\GitCandidateEvidenceCommand;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
-use voku\AgentMap\Cli\DiscoveryCliApplication;
 
 // The outer autoloader comes first on purpose. When this package is installed as a dependency its
 // own vendor/ directory is normally absent, but a path repository, a mirrored checkout or a stale
@@ -45,19 +44,4 @@ if (($argv[1] ?? null) === 'verify' && GitCandidateEvidenceCommand::requested($v
     exit((new GitCandidateEvidenceCommand(getcwd()))->run($verifyArgv));
 }
 
-$discovery = null;
-$mapArgv = null;
-if (($argv[1] ?? null) === 'map') {
-    $mapArgv = array_merge([$argv[0] ?? 'agent-loop'], array_slice($argv, 2));
-    $discovery = new DiscoveryCliApplication();
-    if ($discovery->supports($mapArgv)) {
-        exit($discovery->run($mapArgv));
-    }
-}
-
-$exit = $dispatcher->run($argv);
-if ($discovery instanceof DiscoveryCliApplication && is_array($mapArgv) && $discovery->shouldAppendToGeneralHelp($mapArgv)) {
-    echo $discovery->helpOverview();
-}
-
-exit($exit);
+exit($dispatcher->run($argv));
