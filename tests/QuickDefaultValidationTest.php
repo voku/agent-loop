@@ -398,6 +398,35 @@ final class QuickDefaultValidationTest extends TestCase
         }
     }
 
+    /** finish compared the files of the developer's checkout, so an edit of the same file in the worktree passed. */
+    public function testTheDevelopersChangesDoNotDecideTheScopeOfAnIsolatedRun(): void
+    {
+        file_put_contents($this->root . '/CHANGELOG.md', "# Changelog\n");
+        file_put_contents($this->root . '/src/Bar.php', "<?php\n");
+        $this->commit('{"contract": {"workspace": "isolated"}}');
+        file_put_contents($this->root . '/src/Bar.php', "<?php\n// unfinished\n");
+        file_put_contents($this->root . '/CHANGELOG.md', "# Changelog\n" . str_repeat("- earlier\n", 90));
+        $this->quick('QUICK-ISO', 'src/Foo.php');
+        $workspace = (new ExecutionPlanStore($this->root))->boundWorkspace('QUICK-ISO');
+        self::assertIsString($workspace);
+
+        try {
+            file_put_contents($workspace . '/src/Foo.php', "<?php\n// fixed\n");
+            file_put_contents($workspace . '/src/Bar.php', "<?php\n// not in the scope\n");
+            $this->assertFinishes('QUICK-ISO', 'Fast-path scope violated: modified undeclared file(s): src/Bar.php');
+
+            file_put_contents($workspace . '/src/Bar.php', "<?php\n");
+            file_put_contents($workspace . '/CHANGELOG.md', "# Changelog\n" . str_repeat("- new\n", 90));
+            $this->assertFinishes('QUICK-ISO', 'Fast-path line limit exceeded: 91 modified lines');
+
+            file_put_contents($workspace . '/CHANGELOG.md', "# Changelog\n- new\n");
+            file_put_contents($this->root . '/src/Bar.php', "<?php\n// the developer goes on\n");
+            self::assertSame('', $this->finish('QUICK-ISO'), 'work in the other checkout is not a change of this Run');
+        } finally {
+            exec('git -C ' . escapeshellarg($this->root) . ' worktree remove --force ' . escapeshellarg($workspace) . ' 2>&1');
+        }
+    }
+
     public function testEarlierRestylingOfAChangelogMakesNoRoomForCode(): void
     {
         file_put_contents($this->root . '/CHANGELOG.md', str_repeat("v1.x\n------\n", 100));

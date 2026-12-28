@@ -1828,7 +1828,7 @@ final readonly class HostFrontDoorCommand
         }
         // Counted all the same: agent-loop cannot tell who wrote them.
         $earlier = [];
-        foreach ($this->observesOwnerCheckout() ? $this->readFastPathBaseline($contract)['earlier_lines'] ?? [] : [] as $file => $linesBefore) {
+        foreach ($this->readFastPathBaseline($contract)['earlier_lines'] ?? [] as $file => $linesBefore) {
             $earlier[$file] = min($linesBefore, $diff->lineCounts[$file] ?? 0);
         }
         $earlier = array_filter($earlier);
@@ -1845,7 +1845,7 @@ final readonly class HostFrontDoorCommand
         );
     }
 
-    /** False while finish reads another worktree: it began at the base commit, without the owner checkout's changes. */
+    /** False while finish reads another worktree, of an isolated Run or given with --workspace. */
     private function observesOwnerCheckout(): bool
     {
         return in_array(ObservedWorkspace::bound($this->rootPath), [null, realpath($this->rootPath)], true);
@@ -2038,11 +2038,16 @@ final readonly class HostFrontDoorCommand
         }
     }
 
-    /** @return null|array{entries: array<string, string>, changelog_lines: array<string, int>, earlier_lines: array<string, int>} */
+    /**
+     * What was changed in the owner checkout when the task began; null while finish reads another worktree. It says
+     * nothing about the content there, so that worktree is judged against the Contract base alone.
+     *
+     * @return null|array{entries: array<string, string>, changelog_lines: array<string, int>, earlier_lines: array<string, int>}
+     */
     private function readFastPathBaseline(TaskContract $contract): ?array
     {
         $path = $this->fastPathScopeBaselinePath($contract);
-        if (!is_file($path)) {
+        if (!$this->observesOwnerCheckout() || !is_file($path)) {
             return null;
         }
         $contents = file_get_contents($path);

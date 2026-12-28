@@ -7,6 +7,7 @@
 
 ### Fixed
 
+- `finish` of a `quick` task in its own worktree (`contract.workspace: "isolated"`) judges only that worktree. A file outside the scope that was changed there passed if the same file already had uncommitted changes in your checkout, and earlier changelog lines in your checkout made room for more lines of the fix. In the other direction, `finish` refused a correct fix when you kept working on such a file. `finish --workspace` of a fast-path task follows the same rule.
 - The `agent-loop-investigate` skill searches a name with `rg -F`. Without it, the backslashes of a qualified PHP name are regex syntax, so the search failed or found nothing.
 
 ## [0.24.11] - 2026-12-28
