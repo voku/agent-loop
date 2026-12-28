@@ -9,6 +9,7 @@
 
 - The `agent-loop-investigate` skill searches a name with `rg -F`. Without it, the backslashes of a qualified PHP name are regex syntax, so the search failed or found nothing.
 - A build that `agent-loop pipeline recover` reopened is told so: its prompt names the changed files, the `git diff` command that shows the change, and what the reviews of the earlier candidate remarked, marked as from before the change. An agent in a fresh context got an ordinary build prompt and could not know that the workspace already held a new edit. There, `on_current_candidate` of a note now goes by the changed workspace, not by the earlier candidate.
+- `workflow plan --supersede` drops the two acceptance criteria that `quick` writes into its Contract when the new revision leaves the fast path. The approval card asked you to approve "Surgical change applied within declared fast-path scope" for a task that no longer has such a scope, and the build and the reviews then had to meet it. Without `--acceptance` the card now says that no criteria are stated and lists the two as removed, with the observations that belong to them. All other criteria stay. A criterion with exactly the same text as one of the two goes too, even if you stated it before; give it again with `--acceptance` to keep it. As before, `--acceptance` replaces the whole list. Contracts of `quick` itself are as before. `TaskContractStore::reviseKeeping()` follows the same rule.
 
 ## [0.24.11] - 2026-12-28
 

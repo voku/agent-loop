@@ -64,6 +64,26 @@ final class TaskContractReviseKeepingTest extends TestCase
         self::assertSame(['Do not change the CLI.'], $contracts->reviseKeeping('GH-1', 'Change the interface.', ['src/Foo.php'], ['composer ci'], 'lars')->nonGoals);
     }
 
+    public function testTheCriteriaThatQuickWroteStayBehindWithItsTags(): void
+    {
+        $contracts = $this->storeWithContract(
+            ['fast_path', 'micro_task', 'surgical'],
+            acceptanceCriteria: ['Surgical change applied within declared fast-path scope', 'Required verification passes', 'Foo is fixed'],
+        );
+
+        self::assertSame(['Foo is fixed'], $contracts->reviseKeeping('GH-1', 'Fix more.', ['src/Foo.php'], ['composer ci'], 'lars')->acceptanceCriteria);
+    }
+
+    public function testCriteriaWithTheTextOfQuickStayOnAContractThatWasNoQuickTask(): void
+    {
+        $contracts = $this->storeWithContract(['docs'], acceptanceCriteria: ['Required verification passes', 'Foo is fixed']);
+
+        self::assertSame(
+            ['Required verification passes', 'Foo is fixed'],
+            $contracts->reviseKeeping('GH-1', 'Fix more.', ['src/Foo.php'], ['composer ci'], 'lars')->acceptanceCriteria,
+        );
+    }
+
     public function testRestatedListsReplaceTheCurrentOnesAndOrphanedObservationsAreDropped(): void
     {
         $contracts = $this->storeWithContract(['docs']);
@@ -147,9 +167,13 @@ final class TaskContractReviseKeepingTest extends TestCase
     /**
      * @param list<string> $tags
      * @param list<string> $nonGoals
+     * @param list<string> $acceptanceCriteria
      */
-    private function storeWithContract(array $tags, array $nonGoals = ['Do not change the CLI.']): TaskContractStore
-    {
+    private function storeWithContract(
+        array $tags,
+        array $nonGoals = ['Do not change the CLI.'],
+        array $acceptanceCriteria = ['Foo is fixed', 'Bar is fixed'],
+    ): TaskContractStore {
         $contracts = new TaskContractStore($this->root);
         $contracts->create(
             'GH-1',
@@ -163,7 +187,7 @@ final class TaskContractReviseKeepingTest extends TestCase
             ['Foo keeps its output'],
             'docs/prompts.json',
             [['id' => 'review.focus', 'arguments' => ['depth' => 2]]],
-            ['Foo is fixed', 'Bar is fixed'],
+            $acceptanceCriteria,
             [['acceptance' => 'Foo is fixed', 'validations' => ['composer test']]],
             ['composer lint'],
             ['public_api'],
