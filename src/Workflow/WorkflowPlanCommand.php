@@ -160,8 +160,13 @@ final readonly class WorkflowPlanCommand
                 $behaviorAnchors = $preserve && $options['behaviorAnchors'] === [] ? $existing->behaviorAnchors : $options['behaviorAnchors'];
                 $operatingPromptManifest = $preserveOperatingPrompts ? $existing->operatingPromptManifest : $options['operatingPromptManifest'];
                 $operatingPrompts = $preserveOperatingPrompts ? $existing->operatingPrompts : $options['operatingPrompts'];
-                $acceptanceCriteria = $preserveAcceptance ? $existing->acceptanceCriteria : $options['acceptanceCriteria'];
-                $acceptanceObservations = $preserveAcceptance && $options['acceptanceObservations'] === [] ? $existing->acceptanceObservations : $options['acceptanceObservations'];
+                $acceptanceCriteria = $preserveAcceptance ? $existing->acceptanceCriteriaKeptOnRevision($tags) : $options['acceptanceCriteria'];
+                $acceptanceObservations = $preserveAcceptance && $options['acceptanceObservations'] === []
+                    ? array_values(array_filter(
+                        $existing->acceptanceObservations,
+                        static fn (array $observation): bool => in_array($observation['acceptance'], $acceptanceCriteria, true),
+                    ))
+                    : $options['acceptanceObservations'];
                 $surfaces = self::revisedSurfaces($existing, $options);
                 if ($carried === null && $options['supersede'] && !$options['scopeOnly'] && $options['baseCommit'] !== null && $baseCommit !== null
                     && $options['replanRejected'] === null && $existing->hasNonReservedApproval()

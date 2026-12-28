@@ -42,6 +42,12 @@ final readonly class TaskContract
         'No breaking changes',
     ];
 
+    /** Acceptance criteria `quick` writes; they hold for the fast path only and say nothing about the goal. */
+    public const array FAST_PATH_ACCEPTANCE_CRITERIA = [
+        'Surgical change applied within declared fast-path scope',
+        'Required verification passes',
+    ];
+
     /**
      * @param list<string> $scope
      * @param list<string> $nonGoals
@@ -218,11 +224,28 @@ final readonly class TaskContract
      */
     public function nonGoalsKeptOnRevision(array $revisionTags): array
     {
-        if (!in_array('fast_path', $this->tags, true) || in_array('fast_path', $revisionTags, true)) {
-            return $this->nonGoals;
-        }
+        return $this->leavesFastPath($revisionTags)
+            ? array_values(array_diff($this->nonGoals, self::FAST_PATH_NON_GOALS))
+            : $this->nonGoals;
+    }
 
-        return array_values(array_diff($this->nonGoals, self::FAST_PATH_NON_GOALS));
+    /**
+     * The acceptance criteria a revision keeps when it does not restate them, by the rule of nonGoalsKeptOnRevision().
+     *
+     * @param list<string> $revisionTags the tags of the new revision
+     * @return list<string>
+     */
+    public function acceptanceCriteriaKeptOnRevision(array $revisionTags): array
+    {
+        return $this->leavesFastPath($revisionTags)
+            ? array_values(array_diff($this->acceptanceCriteria, self::FAST_PATH_ACCEPTANCE_CRITERIA))
+            : $this->acceptanceCriteria;
+    }
+
+    /** @param list<string> $revisionTags the tags of the new revision */
+    private function leavesFastPath(array $revisionTags): bool
+    {
+        return in_array('fast_path', $this->tags, true) && !in_array('fast_path', $revisionTags, true);
     }
 
     /** Whether a human retired this rejected revision; a retired revision cannot be re-planned. */
