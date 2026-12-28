@@ -1391,7 +1391,7 @@ final readonly class ExecutionGateway
         $reuseTree = $bundle->stageId === 'verify' ? $inPlaceTree : null;
         $references = [];
         $summary = $exported
-            ? ['[export] Validation ran against an exported copy of the accepted candidate (tracked files only) because the shared checkout holds files outside the approved scope. Ignored files such as vendor/ are absent. When main was merged after planning, repeat `agent-loop workflow plan ' . $bundle->taskId . ' --supersede` with the same goal, files and validation and --base-commit set to the merged main commit; it says whether the approval is kept. Otherwise declare their preparation in the Contract.']
+            ? ['[export] Validation ran against an exported copy of the accepted candidate (tracked files only) because the shared checkout holds files outside the approved scope. Ignored files such as vendor/ are absent. When main was merged after planning, repeat `agent-loop workflow plan ' . $bundle->taskId . ' --supersede` with --base-commit set to the merged main commit and every other option as before; it says whether the approval is kept. When main was not merged, or the check still runs on a copy after that, declare their preparation in the Contract.']
             : [];
         $isPreReviewValidation = ExecutionProfile::isCandidateValidationStage($bundle->stageId);
         // Verify of a plan that froze a validation policy (#1518) records identity receipts for the acceptance commands
