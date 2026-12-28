@@ -118,7 +118,7 @@ final class MessageCatalogTest extends TestCase
         $english[] = 'Operating prompt order';
         // The workbench translates the diff collector's reasons on display.
         $collector = (string) file_get_contents(dirname(__DIR__) . '/src/Workflow/HumanReviewDiffCollector.php');
-        self::assertSame(6, preg_match_all("/HumanReviewDiff::unavailable\(\s*[^,]+,\s*'([^']+)',?\s*\)/", $collector, $reasons));
+        self::assertSame(7, preg_match_all("/HumanReviewDiff::unavailable\(\s*[^,]+,\s*'([^']+)',?\s*\)/", $collector, $reasons));
         array_push($english, ...$reasons[1]);
         // The interactive setup wizard translates each question's prompt and effect on display: the prompts are the
         // wizard's question literals, the templates of the prompts that embed values, and the TypeScript variant.

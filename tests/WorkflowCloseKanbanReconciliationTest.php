@@ -9,10 +9,14 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\Run\ClosedRunRecord;
+use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
+use voku\AgentLoop\Tests\Support\RecordingExternalIssueProvider;
+use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskValidity;
 
@@ -655,6 +659,224 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
         self::assertStringNotContainsString('Restored', $archived);
     }
 
+    /**
+     * The close archived the card itself, so the person who approves the next revision is not asked whether the board
+     * still wants the task: enter brings the card back to work with the new Run and says so once.
+     */
+    public function testAnAmendmentTakesTheCardItsCloseArchivedBackToWork(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        $this->approveNextRevision();
+
+        [$exit, $payload] = $this->frontDoorJson('enter');
+
+        self::assertSame([], array_column($payload['blockers'] ?? [], 'message'), 'nobody took the task off the board');
+        self::assertSame(0, $exit);
+        self::assertTrue($payload['mutation_ready']);
+        self::assertSame('replaced', $payload['run_transition']);
+        self::assertFileDoesNotExist($this->archivePath());
+        self::assertStringContainsString('- **Lane:** DOING', (string) file_get_contents($this->cardPath()));
+        $restored = array_values(array_filter($payload['warnings'], static fn (array $warning): bool => $warning['code'] === 'enter.kanban_card_restored'));
+        self::assertCount(1, $restored);
+        self::assertStringContainsString(self::TASK, $restored[0]['message']);
+        self::assertStringNotContainsString("\n", $restored[0]['message']);
+
+        [$exit, $payload] = $this->frontDoorJson('enter');
+        self::assertSame(0, $exit);
+        self::assertNotContains('enter.kanban_card_restored', array_column($payload['warnings'], 'code'));
+
+        $this->finish();
+        self::assertFileDoesNotExist($this->cardPath());
+        self::assertStringNotContainsString('Restored', (string) file_get_contents($this->archivePath()));
+    }
+
+    /**
+     * A person's own archive between the close and the new Run keeps its meaning, although a closed Run exists. The
+     * unnamed `completed` one leaves the same card as the close did, except for the archiver the close records.
+     *
+     * @param list<string> $options
+     */
+    #[DataProvider('archivesByAPersonAfterTheClose')]
+    public function testAnArchiveByAPersonAfterTheCloseStillDecidesOverTheAmendment(array $options, ?string $question): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        $this->approveNextRevision();
+        $this->restore();
+        $this->archive($options);
+
+        [$exit, $payload] = $this->frontDoorJson('enter');
+
+        self::assertFalse($payload['mutation_ready']);
+        self::assertFileExists($this->archivePath());
+        self::assertFileDoesNotExist($this->cardPath());
+        self::assertNotContains('enter.kanban_card_restored', array_column($payload['warnings'], 'code'));
+        if ($question === null) {
+            $retirement = (new RunRetirementStore($this->root))->find(self::TASK);
+            self::assertSame(RunRetirementStore::BOARD_COMPLETED, $retirement?->status);
+            self::assertSame('maria', $retirement->retiredBy);
+
+            return;
+        }
+        self::assertSame(2, $exit);
+        self::assertSame('decision_required', $payload['next_action_kind']);
+        self::assertSame([$question], array_column($payload['blockers'], 'code'));
+    }
+
+    /** @return iterable<string, array{list<string>, string|null}> the code of the question, or null when the archive ends the Run */
+    public static function archivesByAPersonAfterTheClose(): iterable
+    {
+        yield 'completed, by a named human' => [['--disposition=completed', '--by=maria'], null];
+        yield 'completed, without a name' => [['--disposition=completed'], TaskValidity::CARD_ARCHIVED_UNATTRIBUTED];
+        yield 'no disposition, by a named human' => [['--by=maria'], TaskValidity::CARD_ARCHIVED_UNATTRIBUTED];
+        yield 'neither disposition nor name' => [[], TaskValidity::CARD_ARCHIVED_UNATTRIBUTED];
+        yield 'dropped, by a named human' => [['--disposition=dropped', '--by=maria'], TaskValidity::CARD_DROPPED];
+        yield 'dropped, without a name' => [['--disposition=dropped'], TaskValidity::CARD_DROPPED];
+    }
+
+    public function testAnUnnamedArchiveWhileTheRunOfTheAmendmentIsOpenStillAsks(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        $this->approveNextRevision();
+        self::assertSame(0, $this->frontDoor('enter'), 'enter the amendment');
+        $this->archive(['--disposition=completed']);
+
+        foreach (['enter', 'finish'] as $command) {
+            [$exit, $payload] = $this->frontDoorJson($command);
+
+            self::assertSame(2, $exit, $command);
+            self::assertSame([TaskValidity::CARD_ARCHIVED_UNATTRIBUTED], array_column($payload['blockers'], 'code'), $command);
+            self::assertFileExists($this->archivePath(), $command);
+        }
+    }
+
+    /** The archiver's name alone proves nothing: without the receipt of a closed Run, the archive was not the close's. */
+    public function testAnArchiveInTheNameOfTheCloseWithoutAClosedRunStillAsks(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->archive(['--disposition=completed', '--by=standing:agent-loop']);
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'retire', self::TASK, '--status', 'abandoned', '--reason', 'Planned again.', '--by', 'lars']), 'retire');
+        $this->approveNextRevision();
+
+        [$exit, $payload] = $this->frontDoorJson('enter');
+
+        self::assertSame(2, $exit);
+        self::assertSame([TaskValidity::CARD_ARCHIVED_UNATTRIBUTED], array_column($payload['blockers'], 'code'));
+        self::assertFileExists($this->archivePath());
+    }
+
+    /**
+     * A restore the board refuses leaves the card archived beside the new, open Run. The reserved archiver is no human,
+     * so that asks instead of ending the Run, and the next enter brings the card back once the board permits it.
+     */
+    public function testARefusedRestoreAsksAndTheNextEnterTriesAgain(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        $this->approveNextRevision();
+        $config = $this->requireNextActionIn('VERIFY');
+
+        [$exit, $payload] = $this->frontDoorJson('enter');
+
+        self::assertSame(2, $exit);
+        self::assertSame([TaskValidity::CARD_ARCHIVED_UNATTRIBUTED], array_column($payload['blockers'] ?? [], 'code'));
+        self::assertNull((new RunRetirementStore($this->root))->find(self::TASK), 'the close is no human who ends the Run');
+        self::assertStringContainsString('stays in the archive', $this->warning($payload, 'enter.kanban_sync_failed'));
+
+        file_put_contents($this->configPath(), $config);
+        [$exit, $payload] = $this->frontDoorJson('enter');
+
+        self::assertSame(0, $exit);
+        self::assertTrue($payload['mutation_ready']);
+        self::assertStringContainsString('in DOING', $this->warning($payload, 'enter.kanban_card_restored'));
+        self::assertStringContainsString('- **Lane:** DOING', (string) file_get_contents($this->cardPath()));
+    }
+
+    /** The restore reads the board first, and must not turn enter's own answer about it into a failure. */
+    public function testAnUnreadableArchivedCardIsLeftToEntersOwnCheck(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        $this->approveNextRevision();
+        file_put_contents($this->archivePath(), "no card\n");
+
+        [$exit, $payload] = $this->frontDoorJson('enter');
+
+        self::assertSame(2, $exit);
+        self::assertSame([TaskValidity::BOARD_UNREADABLE], array_column($payload['blockers'] ?? [], 'code'));
+        self::assertSame("no card\n", file_get_contents($this->archivePath()));
+    }
+
+    /** The next revision can be approved while the Run of the amendment is open and its card is still archived. */
+    public function testARefusedRestoreIsTriedAgainAfterAnotherRevision(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        $this->approveNextRevision();
+        $config = $this->requireNextActionIn('VERIFY');
+        self::assertSame(2, $this->frontDoor('enter'), 'the refused restore asks');
+        $this->approveNextRevision(3);
+        file_put_contents($this->configPath(), $config);
+
+        [, $payload] = $this->frontDoorJson('enter');
+
+        self::assertNotContains(TaskValidity::CARD_ARCHIVED_UNATTRIBUTED, array_column($payload['blockers'] ?? [], 'code'));
+        self::assertFileExists($this->cardPath());
+        self::assertFileDoesNotExist($this->archivePath());
+    }
+
+    /** Once a human answered that question by ending the Run, no later enter undoes the archive. */
+    public function testARunAHumanEndedOverTheArchivedCardIsNotRevived(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        $this->approveNextRevision();
+        $config = $this->requireNextActionIn('VERIFY');
+        self::assertSame(2, $this->frontDoor('enter'), 'the refused restore asks');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'retire', self::TASK, '--status', 'abandoned', '--reason', 'Not wanted.', '--by', 'lars']), 'retire');
+        file_put_contents($this->configPath(), $config);
+
+        $this->frontDoor('enter');
+        self::assertFileExists($this->archivePath());
+
+        $this->approveNextRevision(3);
+        foreach (['first', 'second'] as $enter) {
+            [, $payload] = $this->frontDoorJson('enter');
+            self::assertSame([TaskValidity::CARD_ARCHIVED_UNATTRIBUTED], array_column($payload['blockers'] ?? [], 'code'), $enter);
+            self::assertFileExists($this->archivePath(), $enter);
+        }
+    }
+
+    public function testARefusedMoveAfterTheRestoreSaysTheCardIsBack(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        $this->approveNextRevision();
+        $this->requireNextActionIn('DOING');
+
+        [, $payload] = $this->frontDoorJson('enter');
+
+        self::assertStringContainsString('is back on the board, but stays in VERIFY', $this->warning($payload, 'enter.kanban_sync_failed'));
+        self::assertStringContainsString('- **Lane:** VERIFY', (string) file_get_contents($this->cardPath()));
+    }
+
+    /** The restored card is linked again, so the host's tracker is asked before enter prepares or allows anything. */
+    public function testAnInactiveIssueStopsTheEnterThatRestoresTheCard(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        $this->approveNextRevision();
+
+        [$exit, $payload] = $this->frontDoorJson('enter', new RecordingExternalIssueProvider());
+
+        self::assertSame(2, $exit);
+        self::assertFalse($payload['mutation_ready']);
+        self::assertSame([TaskValidity::ISSUE_INACTIVE_REMOTELY], array_column($payload['blockers'] ?? [], 'code'));
+        self::assertArrayNotHasKey('run_transition', $payload, 'no Run is prepared');
+    }
+
     /** No Run closed, no archive: a refused close (nothing validated or reviewed yet) leaves the card alone. */
     public function testAnUnclosedRunNeverArchivesTheCard(): void
     {
@@ -699,6 +921,50 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
     {
         self::assertSame(0, $this->dispatch(['agent-loop', 'board', 'card', 'restore', self::TASK, ...$options]), 'card restore');
         self::assertFileExists($this->cardPath());
+    }
+
+    private function approveNextRevision(int $revision = 2): void
+    {
+        self::assertSame(0, $this->dispatch([
+            'agent-loop', 'workflow', 'plan', self::TASK, '--by', 'lars', '--supersede',
+            '--file', 'src/Greeter.php',
+            '--goal', 'Amend the closed task.',
+            '--validation', 'php -l src/Greeter.php',
+        ]), 'plan the amendment');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'approve', self::TASK, '--revision', (string) $revision, '--by', 'lars']), 'approve the amendment');
+    }
+
+    private function configPath(): string
+    {
+        return $this->root . '/.agent-loop/todo/kanban.config.json';
+    }
+
+    /** Makes the board refuse the task's card in that lane; returns the configuration before. */
+    private function requireNextActionIn(string $lane): string
+    {
+        $before = (string) file_get_contents($this->configPath());
+        $config = json_decode($before, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($config);
+        $config['requiredFieldsByLane'][$lane] = ['nextAction'];
+        file_put_contents($this->configPath(), json_encode($config, JSON_THROW_ON_ERROR));
+
+        return $before;
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function warning(array $payload, string $code): string
+    {
+        $messages = array_column($payload['warnings'], 'message', 'code');
+        self::assertArrayHasKey($code, $messages);
+
+        return $messages[$code];
+    }
+
+    /** @param list<string> $options */
+    private function archive(array $options): void
+    {
+        self::assertSame(0, $this->dispatch(['agent-loop', 'board', 'card', 'archive', self::TASK, ...$options]), 'card archive');
+        self::assertFileExists($this->archivePath());
     }
 
     /** Sets the card's `Restored at` relative to the closed Run's `verified_at`. */
@@ -794,6 +1060,20 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
         ob_end_clean();
 
         return $exit;
+    }
+
+    /** @return array{0: int, 1: array<string, mixed>} */
+    private function frontDoorJson(string $command, ?ExternalIssueProvider $provider = null): array
+    {
+        if ($command === 'enter') {
+            ManualProfileLifecycleFixture::beforeEnter($this->root, self::TASK);
+        }
+        ob_start();
+        $exit = (new HostFrontDoorApplication($this->root, $provider, 'status = open'))->run($command, [self::TASK, '--details', '--format=json']);
+        $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+
+        return [$exit, $payload];
     }
 
     /** @param list<string> $argv */
