@@ -277,7 +277,7 @@ final readonly class AgentDisciplineHook
         return <<<'TEXT'
         Agent Loop discipline:
         - Keep human-facing progress concise and factual.
-        - Use agent-map before broad PHP reads.
+        - Choose code navigation by the question, as agent-loop-investigate says.
         - Choose the smallest correct change in the owning package.
         - Preserve full diffs, source, tests, and verification artifacts unchanged.
         - Hooks are behavioral guardrails, never correctness or security boundaries.

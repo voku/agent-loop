@@ -1,6 +1,6 @@
 ---
 name: agent-loop-surgical-edit
-description: Apply an already-localized 1-2 file PHP change with the smallest verified diff. Use agent-map evidence, load coding-simplicity for implementation choices when installed, prefer deterministic agent-loop edit when possible, and escalate instead of silently widening scope.
+description: Apply an already-localized 1-2 file PHP change with the smallest verified diff. Load coding-simplicity for implementation choices when installed, prefer deterministic agent-loop edit when possible, and escalate instead of silently widening scope.
 metadata:
   author: Lars Moelleken <lars@moelleken.org>
 ---
@@ -18,7 +18,7 @@ This is investigation within the existing task, **not a new lifecycle phase or a
 ## Contract
 
 1. Read the exact target source. Never edit from map output alone.
-2. Check relevant callers/tests with `agent-loop map related` when shared behavior changes.
+2. Check relevant callers/tests when shared behavior changes; choose the tool as `agent-loop-investigate` says.
 3. Apply `coding-simplicity` when installed; it owns implementation minimization. This role owns only the bounded workflow/edit contract.
 4. Apply the smallest correct change in the owning layer.
 5. Prefer deterministic execution for exact replacements:
