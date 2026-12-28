@@ -56,6 +56,7 @@ if ($git('rev-parse', '--git-dir') === null) {
     exit(0);
 }
 
+$compared = false;
 foreach ($matches[1] as $version) {
     $tagged = $git('rev-parse', '--verify', '--quiet', 'refs/tags/' . $version) !== null;
     $source = $tagged ? 'tag ' . $version : 'origin/main';
@@ -83,8 +84,14 @@ foreach ($matches[1] as $version) {
     }
 
     fwrite(STDOUT, "released-changelog: [{$version}] and older " . ($actual === $expected ? 'match ' : 'hold no added entry against ') . "{$source}\n");
-    exit(0);
+    if ($tagged) {
+        exit(0);
+    }
+    // Main is no proof for the tagged sections below: they still have to match their tag.
+    $compared = true;
 }
 
-fwrite(STDOUT, "released-changelog: no dated release section has a local tag or is on origin/main, nothing to compare\n");
+if (!$compared) {
+    fwrite(STDOUT, "released-changelog: no dated release section has a local tag or is on origin/main, nothing to compare\n");
+}
 exit(0);

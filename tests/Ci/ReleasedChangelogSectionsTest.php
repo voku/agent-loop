@@ -78,6 +78,13 @@ final class ReleasedChangelogSectionsTest extends TestCase
 
         $this->write(str_replace("## [Unreleased]\n", "## [Unreleased]\n\n- entry of the branch\n", $main));
         self::assertSame(0, $this->runGuard());
+
+        // The tagged section below stays compared with its tag, also when main has the same wrong text.
+        $this->write(str_replace('- released fix', '- released fix, edited', $main));
+        self::assertSame(1, $this->runGuard());
+        $this->git('commit', '-qam', 'edit a released section');
+        $this->git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+        self::assertSame(1, $this->runGuard());
     }
 
     private function runGuard(): int
