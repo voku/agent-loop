@@ -794,6 +794,21 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
         self::assertStringContainsString('- **Lane:** DOING', (string) file_get_contents($this->cardPath()));
     }
 
+    /** The restore reads the board first, and must not turn enter's own answer about it into a failure. */
+    public function testAnUnreadableArchivedCardIsLeftToEntersOwnCheck(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        $this->approveNextRevision();
+        file_put_contents($this->archivePath(), "no card\n");
+
+        [$exit, $payload] = $this->frontDoorJson('enter');
+
+        self::assertSame(2, $exit);
+        self::assertSame([TaskValidity::BOARD_UNREADABLE], array_column($payload['blockers'] ?? [], 'code'));
+        self::assertSame("no card\n", file_get_contents($this->archivePath()));
+    }
+
     /** The next revision can be approved while the Run of the amendment is open and its card is still archived. */
     public function testARefusedRestoreIsTriedAgainAfterAnotherRevision(): void
     {

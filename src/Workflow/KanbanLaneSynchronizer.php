@@ -391,31 +391,41 @@ final readonly class KanbanLaneSynchronizer
 
     /**
      * enter on an amendment: brings the card that the close of the preceding Run archived back to the active lane, for
-     * a revision with its own approval, not a carried one, whose Run does not exist yet or is still open. It runs before the Run is
-     * prepared, and every enter tries again while the card is archived. A card a person archived is never touched:
-     * an archive replaces the archiver, a restore removes it, and agent-kanban refuses a card changed since it was read.
+     * a revision with its own approval, not a carried one, whose Run does not exist yet or is still open. It runs
+     * before the Run is prepared, and every enter tries again while the card is archived. A card a person archived is
+     * never touched: an archive replaces the archiver, a restore removes it, and agent-kanban refuses a card changed
+     * since it was read.
      *
-     * @return KanbanLaneSyncResult|null null when there is no such card, or enter's own checks report what is unreadable
+     * @return KanbanLaneSyncResult|null null when there is no such card; enter's own checks report an unreadable board
      */
     public function restoreForAmendment(string $taskId): ?KanbanLaneSyncResult
     {
-        $contract = $context = $archived = $card = null;
+        $contract = (new TaskContractStore($this->rootPath))->find($taskId);
+        $cardId = CardId::tryFromString($taskId);
+        if ($contract === null || $cardId === null || !$contract->hasNonReservedApproval() || $contract->hasCarriedApproval()) {
+            return null;
+        }
+        $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+        $open = TaskValidity::askedWithOpenRun($this->rootPath, $contract, $run);
+        // Any other code is a decision of a person, or a board that cannot be read.
+        if ($open === null || !in_array(TaskValidity::candidateGiveUpCode($this->rootPath, $contract), [null, TaskValidity::CARD_ARCHIVED_UNATTRIBUTED], true)) {
+            return null;
+        }
+        $context = $this->resolveBoardContext($cardId);
+        $archived = $context === null || $context->repository->exists($cardId) ? null : $context->repository->findArchived($cardId);
+        if (
+            $context === null
+            || $archived === null
+            || ($archived->extensionFields[ArchiveDisposition::FIELD_LABEL] ?? null) !== ArchiveDisposition::COMPLETED->value
+            || ($archived->extensionFields[ArchiveDisposition::ARCHIVED_BY_LABEL] ?? null) !== self::CLOSE_ARCHIVER
+            // The open Run of an amendment, also of an earlier one, began after the close.
+            || !$this->closedBefore($taskId, $open && $run !== null ? $run->contractRevision : $contract->revision)
+        ) {
+            return null;
+        }
+
+        $card = null;
         try {
-            $contract = (new TaskContractStore($this->rootPath))->find($taskId);
-            $cardId = CardId::tryFromString($taskId);
-            $context = $cardId === null ? null : $this->resolveBoardContext($cardId);
-            if ($contract === null || $cardId === null || $context === null || $context->repository->exists($cardId)) {
-                return null;
-            }
-            $archived = $context->repository->findArchived($cardId);
-            if (
-                $archived === null
-                || ($archived->extensionFields[ArchiveDisposition::FIELD_LABEL] ?? null) !== ArchiveDisposition::COMPLETED->value
-                || ($archived->extensionFields[ArchiveDisposition::ARCHIVED_BY_LABEL] ?? null) !== self::CLOSE_ARCHIVER
-                || !$this->amendsClosedRun($contract)
-            ) {
-                return null;
-            }
             $transitionPolicy = new TransitionPolicy($context->config);
             $mutationService = new CardMutationService($context->rootPath, $context->config, $context->repository, $transitionPolicy);
             $card = $mutationService->restore($cardId, $archived->revision, restoredBy: self::ACTOR)->card;
@@ -428,15 +438,16 @@ final readonly class KanbanLaneSynchronizer
                 }
             }
         } catch (Throwable $exception) {
-            // Unreadable, or a parallel enter brought the card back.
-            if ($contract === null || $context === null || $archived === null || ($card === null && $context->repository->exists($archived->id))) {
-                return null;
-            }
             $reason = rtrim($exception->getMessage(), '.');
-
-            return $this->refused($contract, $archived, $card ?? $archived, $card === null
-                ? sprintf('Card %s stays in the archive, where the close of the earlier Run put it: %s.', $archived->id, $reason)
-                : sprintf('Card %s is back on the board, but stays in %s: %s.', $card->id, $card->lane, $reason), null);
+            if ($card !== null) {
+                return $this->refused($contract, $archived, $card, sprintf('Card %s is back on the board, but stays in %s: %s.', $card->id, $card->lane, $reason), null);
+            }
+            try {
+                // A parallel enter brought it back, or only the last write of this restore failed.
+                $card = $context->repository->load($cardId);
+            } catch (Throwable) {
+                return $this->refused($contract, $archived, $archived, sprintf('Card %s stays in the archive, where the close of the earlier Run put it: %s.', $cardId, $reason), null);
+            }
         }
 
         return new KanbanLaneSyncResult(
@@ -448,21 +459,15 @@ final readonly class KanbanLaneSynchronizer
         );
     }
 
-    /** Whether the Run before the amendment closed with a receipt, and no Run of this approved revision ended. */
-    private function amendsClosedRun(TaskContract $contract): bool
+    /** Whether the last Run before this Contract revision closed with its receipt. */
+    private function closedBefore(string $taskId, int $revision): bool
     {
         $runs = new GovernedRunStore($this->rootPath);
-        $current = $runs->find($contract->taskId);
-        $open = TaskValidity::askedWithOpenRun($this->rootPath, $contract, $current);
-        if (!$contract->hasNonReservedApproval() || $contract->hasCarriedApproval() || $open === null) {
-            return false;
-        }
-        // The open Run of an amendment, also of an earlier one, began after the close.
-        for ($revision = ($open && $current !== null ? $current->contractRevision : $contract->revision) - 1; $revision > 0; --$revision) {
-            $earlier = $runs->findForRevision($contract->taskId, $revision);
+        while (--$revision > 0) {
+            $earlier = $runs->findForRevision($taskId, $revision);
             if ($earlier !== null) {
                 return (new RunVerificationReceiptStore($this->rootPath))
-                    ->findAt(dirname($earlier->path) . '/verification.json', $contract->taskId)?->belongsTo($earlier) === true;
+                    ->findAt(dirname($earlier->path) . '/verification.json', $taskId)?->belongsTo($earlier) === true;
             }
         }
 
