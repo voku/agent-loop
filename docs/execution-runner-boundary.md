@@ -590,9 +590,16 @@ revision also gets [what the earlier ones knew](#what-a-new-contract-revision-ha
 A repair that ends with `needs_clarification`, `blocked` or `failed` is not over:
 its next attempt gets the findings and remarks it was started for again, also
 after several such stops in a row, next to the human answer. It gets none of them
-once the repair registered another candidate, once `pipeline recover` reopened
-`build` for a changed workspace, or when a newer result, such as a failed
-validation, is what the attempt has to answer. After an exhausted review budget
+once such a stop registered another candidate, or once `pipeline recover` reopened
+`build` for a changed workspace.
+
+When a repair completes and its validation fails, no review has judged the
+findings again. The next attempt gets the failed command and, as
+`<open-review-finding-json>`, the findings of that round with its remarks, also
+after several failed tries. They are named as findings on the candidate that the
+review rejected, with the command that shows what the tries since then changed.
+
+After an exhausted review budget
 the finding that the human answer is bound to has a block of its own,
 `<ruled-review-finding-json>`; the other findings of its round and the remarks
 stand beside it. That block and the remarks also stay when the repair disputes
@@ -696,7 +703,11 @@ that cannot be inspected, and a delta that cannot be computed, are named as such
 without a command.
 
 A disputed finding and its rebuttal reach the review also when the repair asked a
-question before it disputed, then with that question and the answer, and they stay in the prompt while the review only
+question before it disputed, then with that question and the answer. The review
+also gets its finding back when the repair tried another candidate, failed the
+validation and went back to the rejected one; without a rebuttal and without
+an answer of a person the prompt says that the finding is still open. What a person answered to the repair or to its
+failed validation stands beside it. Both stay in the prompt while the review only
 stops. They are left out once the review gives a verdict, and when a person
 decided about the findings of that round (an exhausted review budget).
 
