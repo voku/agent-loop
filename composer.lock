@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "133c25bc98f83aa586f94cd36b2e630c",
+    "content-hash": "aa440d8b9a00af7d82a8bb07f1d2df52",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -930,23 +930,23 @@
         },
         {
             "name": "voku/agent-edit",
-            "version": "0.8.9",
+            "version": "0.9.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-edit.git",
-                "reference": "f447aaca3413215a7b8f0240f18347d6b4e7a11d"
+                "reference": "26bb73290e33c7a2e48e5b78f80df7d4f9c577a8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-edit/zipball/f447aaca3413215a7b8f0240f18347d6b4e7a11d",
-                "reference": "f447aaca3413215a7b8f0240f18347d6b4e7a11d",
+                "url": "https://api.github.com/repos/voku/agent-edit/zipball/26bb73290e33c7a2e48e5b78f80df7d4f9c577a8",
+                "reference": "26bb73290e33c7a2e48e5b78f80df7d4f9c577a8",
                 "shasum": ""
             },
             "require": {
                 "helgesverre/toon": "^3.1",
                 "nikic/php-parser": "^5.2",
                 "php": "^8.3",
-                "voku/agent-map": "^0.20.0 || ^0.21.0 || ^0.22.0 || ^0.23.0 || ^0.24.0 || ^0.25.0 || ^0.26.0",
+                "voku/agent-map": "^0.26.15",
                 "voku/simple-php-code-parser": "^0.22.17"
             },
             "require-dev": {
@@ -990,8 +990,8 @@
                 "issues": "https://github.com/voku/agent-edit/issues",
                 "source": "https://github.com/voku/agent-edit"
             },
-            "time": "2026-12-22T12:09:41+00:00",
-            "published-time": "2026-12-22T12:29:14+00:00"
+            "time": "2026-12-28T00:34:21+00:00",
+            "published-time": "2026-12-28T00:49:40+00:00"
         },
         {
             "name": "voku/agent-graph",
