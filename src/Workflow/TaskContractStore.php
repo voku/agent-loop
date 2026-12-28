@@ -228,14 +228,14 @@ final class TaskContractStore
      * Revise a Contract while keeping what the caller does not restate, mostly by the rules of
      * `workflow plan --supersede`, so an embedding host (agent-ui) that edits only the plan fields
      * cannot drop the rest. The current revision is read under the same mutation lock that writes the
-     * new one. A null $nonGoals or $acceptanceCriteria keeps the current list, without the non-goals that
-     * `quick` wrote (TaskContract::nonGoalsKeptOnRevision()). The new revision always
+     * new one. A null $nonGoals or $acceptanceCriteria keeps the current list, without the entries that
+     * `quick` wrote (TaskContract::nonGoalsKeptOnRevision(), acceptanceCriteriaKeptOnRevision()). The new revision always
      * keeps the tags (without a `quick` task's fast-path tags, see TaskContract::tagsKeptOnRevision()),
      * behaviour anchors, operating prompts, base commit, pre-review list and surfaces.
      *
      * Where it differs from the CLI: an acceptance observation is kept only while its criterion and all
      * of its validation commands are still part of the revision, and any other one is dropped silently.
-     * `workflow plan --supersede` instead keeps every observation while neither --acceptance nor
+     * `workflow plan --supersede` instead keeps every observation of a kept criterion while neither --acceptance nor
      * --acceptance-observation is given, and refuses the revision when one names a removed validation
      * command; when the criteria are restated without --acceptance-observation, it drops all observations,
      * still-valid ones too; and --acceptance-observation without --acceptance replaces all observations
@@ -288,7 +288,8 @@ final class TaskContractStore
                     $current->revision,
                 ), self::REVISION_CHANGED_SINCE_SHOWN);
             }
-            $acceptanceCriteria ??= $current->acceptanceCriteria;
+            $tags = TaskContract::tagsKeptOnRevision($current->tags);
+            $acceptanceCriteria ??= $current->acceptanceCriteriaKeptOnRevision($tags);
             $keptCriteria = $this->normalizedLines($acceptanceCriteria);
             $keptValidation = $this->normalizedLines($validation);
             $observations = array_values(array_filter(
@@ -312,8 +313,6 @@ final class TaskContractStore
                     $current->revision,
                 );
             }
-
-            $tags = TaskContract::tagsKeptOnRevision($current->tags);
 
             return $this->revise(
                 $taskId,
