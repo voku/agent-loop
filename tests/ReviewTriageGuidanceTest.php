@@ -54,6 +54,38 @@ final class ReviewTriageGuidanceTest extends TestCase
         self::assertStringContainsString('Your analysis may cross module boundaries; a change you ask for must fit the approved change scope.', $rule);
     }
 
+    /** The shared rule judges a finished candidate; for a plan the skill names its own reasons to block. */
+    public function testAPlanBlocksForItsOwnReasonsBeforeApproval(): void
+    {
+        $skill = file_get_contents(dirname(__DIR__) . '/resources/skills/agent-loop-blindspot-review/SKILL.md');
+        self::assertIsString($skill);
+        $plans = explode("\n## ", explode("\n## Plans Before Approval\n", $skill, 2)[1] ?? '', 2)[0];
+
+        self::assertStringContainsString('replaces the rule in `references/triage.md` for when a finding blocks', $plans);
+        foreach (['**Missing file:**', '**Undecided requirement:**', '**Contradiction:**', '**Goal missed:**'] as $reason) {
+            self::assertStringContainsString($reason, $plans);
+        }
+        self::assertStringContainsString('they are never a finding on their own', $plans);
+        self::assertStringContainsString('Without such a counterexample an undecided requirement does not block.', $plans);
+    }
+
+    public function testPlanningOffersThePlanReviewBeforeTheApprovalAndOnlyAsAdvice(): void
+    {
+        $skill = file_get_contents(dirname(__DIR__) . '/resources/skills/agent-loop-task-start/SKILL.md');
+        self::assertIsString($skill);
+        $advice = explode('When `enter` returned `references.project_planning`', explode('Before you ask for the approval, look for what a build could misunderstand.', $skill, 2)[1] ?? '', 2)[0];
+
+        foreach (['an ambiguous input domain', 'undefined expected behavior', 'conflicting constraints', 'insufficient verification', 'significant consequences'] as $reason) {
+            self::assertStringContainsString('- ' . $reason, $advice);
+        }
+        self::assertStringContainsString('never justify a review on their own', $advice);
+        self::assertStringContainsString('A deterministic check or a clearly defined invariant may already settle the question', $advice);
+        self::assertStringContainsString('`agent-loop-blindspot-reviewer` subagent', $advice);
+        self::assertStringContainsString('ask once for the approval of that revision', $advice);
+        self::assertStringContainsString('This is advice, not a lifecycle stage', $advice);
+        self::assertStringContainsString('never count it as one of the independent reviews of the finished change', $advice);
+    }
+
     public function testThePremiseCheckKeepsTheBoundedOutcomesOf345WithoutANewPhase(): void
     {
         $check = implode("\n", ReviewTriageGuidance::PREMISE_CHECK);

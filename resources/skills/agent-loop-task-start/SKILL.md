@@ -36,6 +36,18 @@ When you present a Contract for approval, propose an execution profile with its 
 - `standard` (independent correctness and blindspot reviews; the default): work across several components, and every change to what a safeguard enforces (review prompts and reviewer instructions, approval, commit authority, evidence acceptance). Such a change keeps two independent reviews.
 - `hardened` (adds architecture review, a hardening stage and independent verification): when the developer asks for it, or when a failure of the change would be hard to notice or to undo.
 
+Before you ask for the approval, look for what a build could misunderstand. Recommend a review of the plan by a fresh agent when a material requirement has at least one of these:
+
+- an ambiguous input domain: it is open which inputs, callers, states or people it covers;
+- undefined expected behavior: for something it covers, careful readers could expect different results;
+- conflicting constraints: another requirement, or something that must stay as it is, demands a different result for the same input;
+- insufficient verification: every listed check could pass and the requirement still be missed;
+- significant consequences if it is misunderstood, for example lost data, wrong access or a step that is hard to undo.
+
+Decide by meaning, not by words. "All", "any" and "no" can point to an open question, but never justify a review on their own. "`composer.json` gets no new dependency" is universal and precise: a diff decides it. "Reject unusual orders" has no such word and is open: nothing says which orders are unusual. If you are unsure, look for one counterexample aimed at the uncertainty: a concrete input for which the plan allows two results. A deterministic check or a clearly defined invariant may already settle the question; then this requirement needs no review. If you can close the gap yourself from the request or the repository, do that first.
+
+Use the `agent-loop-blindspot-reviewer` subagent, or a fresh agent with the `agent-loop-blindspot-review` skill. Give it the Contract and the repository, not your reasoning. Check each blocking finding yourself, put the confirmed ones into the Contract with `workflow plan --supersede`, and then ask once for the approval of that revision and say what the review changed. One review of a plan is enough. This is advice, not a lifecycle stage: never count it as one of the independent reviews of the finished change.
+
 When `enter` returned `references.project_planning`, the project committed planning choices. Use them for this proposal:
 
 - `prose_review_profile`: for a task whose actual changes are confirmed pure prose, propose this profile with its reason in the approval message (it can be `manual`, which runs no review), then select it after approval and before the next `enter`. The developer's approval of the message that names the profile is the word to select it. Under delegated approval the committed value counts as the developer's word for a confirmed pure-prose task and for nothing else. If the finished diff is no longer pure prose, supersede the Contract and use the normal profile.
