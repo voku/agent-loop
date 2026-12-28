@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Pull-request CI cancels a superseded run of the same workflow, and Skill checks, the guidance-consistency dogfood and the release-upgrade proof run only when their inputs change. `ci.yml` still runs on every pull request, and a main, tag or release run is not cancelled. A typical source pull request no longer starts Skill checks unless `resources/skills` changed.
+
 ## [0.24.11] - 2026-12-28
 
 ### Added

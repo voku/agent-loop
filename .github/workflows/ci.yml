@@ -6,6 +6,10 @@ on:
     tags: ['**']
   pull_request:
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CI_EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
 

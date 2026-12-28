@@ -5,12 +5,22 @@ name: Skill checks
 on:
   pull_request:
     branches: [main]
+    paths:
+      - 'resources/skills/**'
+      - '.github/workflows/skill-checks.yml'
   push:
     branches: [main]
+    paths:
+      - 'resources/skills/**'
+      - '.github/workflows/skill-checks.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: skill-checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   skills:

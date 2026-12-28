@@ -23,8 +23,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: visual-bundle-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: true
+  group: visual-bundle-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   rebuild:

@@ -8,6 +8,10 @@ on:
       - 'tools/published-consumer-onboarding.sh'
   workflow_dispatch:
 
+concurrency:
+  group: published-consumer-onboarding-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   LOOP_RELEASE: '0.24.5'
 
