@@ -661,6 +661,16 @@ authority: the card reflects progress, it neither proves it nor grants approval.
   else `VERIFY`, followed by the archive with the disposition `completed` where
   the board has an archive (agent-kanban's inferred and `board.md` boards have
   none: there `VERIFY` is the end). The close call alone never archives anything.
+- The close records its own archive as `Archived by: standing:agent-loop`, a
+  reserved name that stands for no human. On an approved amendment of that
+  closed Run, `enter` brings exactly such a card back, to the active lane where
+  the board permits the move, and says so in one line
+  (`enter.kanban_card_restored`); an `enter` that fails for another reason can
+  leave the line out, and the card records `Restored by: agent-loop`. If the
+  board refuses the restore, the card stays archived and leads to the question
+  below; the next `enter` tries again. An archive by a person, named or not, is
+  never undone: "The board wins" below decides. So it does for a card
+  agent-loop archived before it recorded this name.
 - Repeating it changes nothing more. After a crash between the receipt and the
   archive, `workflow close <task> --status done` answers `already_closed` and
   reconciles the card.
@@ -1140,7 +1150,11 @@ it. The summary carries:
 - `changed_files`: how many files changed against the Contract base, and which
   of them lie outside the Contract scope. A moved file counts under its old and
   its new name. A staged or committed change counts also when the working tree no
-  longer shows it.
+  longer shows it. Files outside the scope that were already changed when a
+  `quick` task started, and are unchanged since, are not counted there: they are
+  listed in `already_changed_before_task`, a key that is present only when there
+  are such files. A file whose staged or committed content differs from the
+  working tree stays outside the scope, and an isolated Run has no such key.
 - `lines`: the same as a text block in `language`, at most `width` terminal
   columns per row; a command, a path or a word longer than a row is continued
   on the next one. Reviewer summaries and observations are model-written. The

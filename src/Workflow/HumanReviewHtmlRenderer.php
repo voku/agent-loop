@@ -124,6 +124,7 @@ final readonly class HumanReviewHtmlRenderer
         $changedFiles = is_array($changedFilesValue)
             ? array_values(array_filter($changedFilesValue, 'is_string'))
             : $diff->changedFiles;
+        $changedFiles = array_values(array_diff($changedFiles, $diff->changedBeforeTask));
         $outsideScopeValue = $scope['outside_approved_scope'] ?? null;
         /** @var list<string> $outsideScope */
         $outsideScope = is_array($outsideScopeValue)
@@ -154,7 +155,9 @@ final readonly class HumanReviewHtmlRenderer
         $findingHtml = $this->findings($findings);
         $validationHtml = $this->validations($validation)
             . implode('', array_map(fn (string $entry): string => '<p class="meta" data-external-ci>' . self::escape($this->t(ContractValidationGuidance::EXTERNAL_CI_LABEL) . ': ' . $entry) . '</p>', ContractValidationGuidance::externalCiEntries($report)));
-        $fileHtml = $this->changedFiles($changedFiles, $outsideScope, $diff->untrackedFiles);
+        $fileHtml = $this->changedFiles($changedFiles, $outsideScope, $diff->untrackedFiles)
+            . ($diff->changedBeforeTask === [] ? '' : '<h3>' . self::escape($this->t('Already changed before this task')) . '</h3>'
+                . $this->changedFiles($diff->changedBeforeTask, [], $diff->untrackedFiles));
         $contractHtml = $this->contract($acceptanceCriteria, $behaviorAnchors, $contractScope, $nonGoals);
         $uncertaintyHtml = $this->uncertainty($reviewStatus, $diff);
         $diffHtml = $diff->available

@@ -1,5 +1,23 @@
 ## [Unreleased]
 
+### Fixed
+
+- `agent-loop map discover` and `map impact` read the project map at `ProjectLayout::mapRoot()` (`.agent-loop/map` by default, or `paths.map_root`). The binary used to intercept those commands and look under `.agent-map/`, so the investigate skill's `map discover --limit=10` failed on a default layout unless `--index` was passed. `map help` also printed the architecture-discovery overview twice.
+- `enter`, `finish`, and `quick` treat `--help` or `-h` anywhere in the arguments as a help request. `enter ABC-123 --help` used to fail with `Unknown option: --help`. `enter --help` and `finish --help` now include a working `--format=json` example.
+- Top-level help names the map commands agents actually run (`scope`, `context`, `discover`, `impact`, `tests`, `history`, plan commands, `help`) and the pipeline commands `recover` and `remote-validation`. `edit help` says `--map-index` defaults to `ProjectLayout::mapIndex()` under the umbrella map root. `workflow help` describes `interaction`, `history`, and `process-review`.
+
+## [0.24.13] - 2026-12-28
+
+### Fixed
+
+- `finish` of a `quick` task in its own worktree (`contract.workspace: "isolated"`) judges only that worktree. A file outside the scope that was changed there passed if the same file already had uncommitted changes in your checkout, and earlier changelog lines in your checkout made room for more lines of the fix. In the other direction, `finish` refused a correct fix when you kept working on such a file. `finish --workspace` of a fast-path task follows the same rule.
+- After you approve a follow-up change to a finished task, `enter` no longer asks whether the board still wants the task just because `finish` had archived its card. It recognises that card by the new note `Archived by: standing:agent-loop`, brings it back, to the active lane where the board permits the move, and says so in one line. If the board refuses to restore the card, the question stays. A card that a person archived still leads to the same question or result as before, and so does a card that `finish` archived before this version.
+- The result of a quick fix no longer lists files that you had already changed before it started, such as those of an earlier fix that is not committed, as its own changes outside the Contract scope. `finish` and the review page show them on their own as `Already changed before this task` and leave them out of the number of changed files. A file that was edited again since the start still counts as outside the scope.
+- `finish` names each LearningNote that the task got at its start and whose recorded evidence in the task's scope has changed since then, for example because the task added a case to the test that proves the note. It names the changed files and says how to repair or retire the note. It said nothing, and Recall withheld the note from the next task, or blocked that task when the file was gone. `quick` and `enter` warn when Recall withholds matching notes, with title, id and state; only the `finish` of that task named them. `workflow plan` does not name withheld notes yet.
+- A build that `agent-loop pipeline recover` reopened is told so: its prompt names the changed files, the `git diff` command that shows the change, and what the reviews of the earlier candidate remarked, marked as from before the change. An agent in a fresh context got an ordinary build prompt and could not know that the workspace already held a new edit. There, `on_current_candidate` of a note now goes by the changed workspace, not by the earlier candidate.
+
+## [0.24.12] - 2026-12-28
+
 ### Changed
 
 - The code-review, simplify-review and simplify-audit skills point to `agent-loop-investigate` for the choice between text search and the map when they look up callers and code; they named only or mainly map commands. The example for same-named methods in `agent-loop-investigate` shows the map as an alternative to reading each match, not as a second step. What a review or audit must check is unchanged.
@@ -7,9 +25,6 @@
 
 ### Fixed
 
-- `agent-loop map discover` and `map impact` read the project map at `ProjectLayout::mapRoot()` (`.agent-loop/map` by default, or `paths.map_root`). The binary used to intercept those commands and look under `.agent-map/`, so the investigate skill's `map discover --limit=10` failed on a default layout unless `--index` was passed. `map help` also printed the architecture-discovery overview twice.
-- `enter`, `finish`, and `quick` treat `--help` or `-h` anywhere in the arguments as a help request. `enter ABC-123 --help` used to fail with `Unknown option: --help`. `enter --help` and `finish --help` now include a working `--format=json` example.
-- Top-level help names the map commands agents actually run (`scope`, `context`, `discover`, `impact`, `tests`, `history`, plan commands, `help`) and the pipeline commands `recover` and `remote-validation`. `edit help` says `--map-index` defaults to `ProjectLayout::mapIndex()` under the umbrella map root. `workflow help` describes `interaction`, `history`, and `process-review`.
 - The `agent-loop-investigate` skill searches a name with `rg -F`. Without it, the backslashes of a qualified PHP name are regex syntax, so the search failed or found nothing.
 - `workflow plan --supersede` drops the two acceptance criteria that `quick` writes into its Contract when the new revision leaves the fast path. The approval card asked you to approve "Surgical change applied within declared fast-path scope" for a task that no longer has such a scope, and the build and the reviews then had to meet it. Without `--acceptance` the card now says that no criteria are stated and lists the two as removed, with the observations that belong to them. All other criteria stay. A criterion with exactly the same text as one of the two goes too, even if you stated it before; give it again with `--acceptance` to keep it. As before, `--acceptance` replaces the whole list. Contracts of `quick` itself are as before. `TaskContractStore::reviseKeeping()` follows the same rule.
 

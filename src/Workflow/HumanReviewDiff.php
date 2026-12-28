@@ -11,6 +11,8 @@ final readonly class HumanReviewDiff
      * @param list<string> $untrackedFiles
      * @param array<string, int|null> $lineCounts the added and removed lines of each file in the patch as Git counts
      *                                            them; null where it has no count: a binary file, or one marked `-diff`
+     * @param list<string> $changedBeforeTask the changed files outside the scope that a fast-path task found changed at
+     *                                        its start and that have the same content since, also in the index and HEAD
      */
     public function __construct(
         public bool $available,
@@ -20,6 +22,7 @@ final readonly class HumanReviewDiff
         public string $patch,
         public ?string $unavailableReason = null,
         public array $lineCounts = [],
+        public array $changedBeforeTask = [],
     ) {
     }
 

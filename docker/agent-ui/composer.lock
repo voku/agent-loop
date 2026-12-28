@@ -935,24 +935,24 @@
         },
         {
             "name": "voku/agent-edit",
-            "version": "0.8.6",
+            "version": "0.9.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-edit.git",
-                "reference": "e6488676e48dd599a4d224c18b2ae1895c39b5bc"
+                "reference": "26bb73290e33c7a2e48e5b78f80df7d4f9c577a8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-edit/zipball/e6488676e48dd599a4d224c18b2ae1895c39b5bc",
-                "reference": "e6488676e48dd599a4d224c18b2ae1895c39b5bc",
+                "url": "https://api.github.com/repos/voku/agent-edit/zipball/26bb73290e33c7a2e48e5b78f80df7d4f9c577a8",
+                "reference": "26bb73290e33c7a2e48e5b78f80df7d4f9c577a8",
                 "shasum": ""
             },
             "require": {
                 "helgesverre/toon": "^3.1",
                 "nikic/php-parser": "^5.2",
                 "php": "^8.3",
-                "voku/agent-map": "^0.20.0 || ^0.21.0 || ^0.22.0 || ^0.23.0 || ^0.24.0 || ^0.25.0 || ^0.26.0",
-                "voku/simple-php-code-parser": "^0.22.14"
+                "voku/agent-map": "^0.26.15",
+                "voku/simple-php-code-parser": "^0.22.17"
             },
             "require-dev": {
                 "phpstan/phpstan": "^2.1",
@@ -995,8 +995,8 @@
                 "issues": "https://github.com/voku/agent-edit/issues",
                 "source": "https://github.com/voku/agent-edit"
             },
-            "time": "2026-12-12T10:54:44+00:00",
-            "published-time": "2026-12-12T10:58:37+00:00"
+            "time": "2026-12-28T00:34:21+00:00",
+            "published-time": "2026-12-28T00:49:40+00:00"
         },
         {
             "name": "voku/agent-graph",
@@ -1123,16 +1123,16 @@
         },
         {
             "name": "voku/agent-learning",
-            "version": "0.27.4",
+            "version": "0.27.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-learning.git",
-                "reference": "118168d8536e77900df8afeccfc187b82e52d854"
+                "reference": "c0af5efb5e9cb0c96b3b734e1c98a8d1026aed63"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-learning/zipball/118168d8536e77900df8afeccfc187b82e52d854",
-                "reference": "118168d8536e77900df8afeccfc187b82e52d854",
+                "url": "https://api.github.com/repos/voku/agent-learning/zipball/c0af5efb5e9cb0c96b3b734e1c98a8d1026aed63",
+                "reference": "c0af5efb5e9cb0c96b3b734e1c98a8d1026aed63",
                 "shasum": ""
             },
             "require": {
@@ -1190,27 +1190,27 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-28T04:25:21+00:00",
-            "published-time": "2026-12-28T04:27:29+00:00"
+            "time": "2026-12-28T18:27:22+00:00",
+            "published-time": "2026-12-28T18:29:37+00:00"
         },
         {
             "name": "voku/agent-loop",
-            "version": "0.24.8",
+            "version": "0.24.12",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-loop.git",
-                "reference": "d5c2c91f91fef2cea2a7cf8d025ad4125f2e319d"
+                "reference": "5716ff7e76cc0846242283ecdf8056ccc0c52c65"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-loop/zipball/d5c2c91f91fef2cea2a7cf8d025ad4125f2e319d",
-                "reference": "d5c2c91f91fef2cea2a7cf8d025ad4125f2e319d",
+                "url": "https://api.github.com/repos/voku/agent-loop/zipball/5716ff7e76cc0846242283ecdf8056ccc0c52c65",
+                "reference": "5716ff7e76cc0846242283ecdf8056ccc0c52c65",
                 "shasum": ""
             },
             "require": {
                 "helgesverre/toon": "^3.1",
                 "php": "^8.3",
-                "voku/agent-edit": "^0.8.6",
+                "voku/agent-edit": "^0.9.0",
                 "voku/agent-kanban": "^0.5.8",
                 "voku/agent-learning": "^0.27.3",
                 "voku/agent-map": "^0.26.15",
@@ -1282,8 +1282,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-27T23:28:32+00:00",
-            "published-time": "2026-12-27T23:37:39+00:00"
+            "time": "2026-12-28T18:33:14+00:00",
+            "published-time": "2026-12-28T18:45:09+00:00"
         },
         {
             "name": "voku/agent-map",
@@ -1554,23 +1554,23 @@
         },
         {
             "name": "voku/agent-ui",
-            "version": "0.34.1",
+            "version": "0.34.6",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-ui.git",
-                "reference": "ab7588c4a8b2121aa64d2417938213a80fc071a4"
+                "reference": "497534a30e24eb300483697dd36b62e2d8620747"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-ui/zipball/ab7588c4a8b2121aa64d2417938213a80fc071a4",
-                "reference": "ab7588c4a8b2121aa64d2417938213a80fc071a4",
+                "url": "https://api.github.com/repos/voku/agent-ui/zipball/497534a30e24eb300483697dd36b62e2d8620747",
+                "reference": "497534a30e24eb300483697dd36b62e2d8620747",
                 "shasum": ""
             },
             "require": {
                 "php": "^8.3",
                 "voku/agent-kanban": "^0.5.5",
-                "voku/agent-learning": "^0.27.4",
-                "voku/agent-loop": "^0.24.8",
+                "voku/agent-learning": "^0.27.5",
+                "voku/agent-loop": "^0.24.12",
                 "voku/agent-map": "^0.26.14",
                 "voku/agent-recall-compiler": "^0.31.7"
             },
@@ -1632,8 +1632,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-28T04:29:12+00:00",
-            "published-time": "2026-12-28T04:31:07+00:00"
+            "time": "2026-12-28T19:03:35+00:00",
+            "published-time": "2026-12-28T19:05:03+00:00"
         },
         {
             "name": "voku/portable-ascii",
@@ -1893,16 +1893,16 @@
         },
         {
             "name": "voku/simple-php-code-parser",
-            "version": "0.22.15",
+            "version": "0.22.22",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/Simple-PHP-Code-Parser.git",
-                "reference": "08e2018bde2fad85026a090d0dd737a3cefb76b6"
+                "reference": "4b11201bf0303296aed0e00a97faac1cce93add4"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/Simple-PHP-Code-Parser/zipball/08e2018bde2fad85026a090d0dd737a3cefb76b6",
-                "reference": "08e2018bde2fad85026a090d0dd737a3cefb76b6",
+                "url": "https://api.github.com/repos/voku/Simple-PHP-Code-Parser/zipball/4b11201bf0303296aed0e00a97faac1cce93add4",
+                "reference": "4b11201bf0303296aed0e00a97faac1cce93add4",
                 "shasum": ""
             },
             "require": {
@@ -1944,7 +1944,7 @@
             ],
             "support": {
                 "issues": "https://github.com/voku/Simple-PHP-Code-Parser/issues",
-                "source": "https://github.com/voku/Simple-PHP-Code-Parser/tree/0.22.15"
+                "source": "https://github.com/voku/Simple-PHP-Code-Parser/tree/0.22.22"
             },
             "funding": [
                 {
@@ -1960,8 +1960,8 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-10-09T09:16:13+00:00",
-            "published-time": "2026-10-09T09:17:31+00:00"
+            "time": "2026-12-26T08:02:29+00:00",
+            "published-time": "2026-12-26T08:04:02+00:00"
         },
         {
             "name": "voku/stop-words",
