@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests\Ci;
 
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Yaml\Yaml;
+use Symfony\Component\Yaml\Parser;
 
 /**
  * CI volume is a repository invariant: every pull request still runs ci.yml, superseded
@@ -47,12 +47,14 @@ final class WorkflowTriggerPolicyTest extends TestCase
                     $cancel,
                     $file . ' also runs outside pull requests, so it may cancel only superseded pull-request runs.',
                 );
-            } else {
-                self::assertTrue(
-                    $cancel === true || $cancel === '${{ github.event_name == \'pull_request\' }}',
-                    $file . ' must cancel superseded pull-request runs.',
-                );
+
+                continue;
             }
+
+            self::assertTrue(
+                $cancel === true || $cancel === '${{ github.event_name == \'pull_request\' }}',
+                $file . ' must cancel superseded pull-request runs.',
+            );
         }
     }
 
@@ -123,7 +125,7 @@ final class WorkflowTriggerPolicyTest extends TestCase
      */
     private function parse(string $path): array
     {
-        $parsed = Yaml::parseFile($path);
+        $parsed = (new Parser())->parseFile($path);
         self::assertIsArray($parsed, basename($path) . ' must parse as a workflow mapping.');
         self::assertArrayHasKey('on', $parsed, basename($path) . ' must declare on: triggers.');
 
@@ -137,13 +139,13 @@ final class WorkflowTriggerPolicyTest extends TestCase
      */
     private function triggers(array $workflow): array
     {
-        $on = $workflow['on'] ?? null;
-        if (is_string($on)) {
-            return [$on => []];
+        $declaredTriggers = $workflow['on'] ?? null;
+        if (is_string($declaredTriggers)) {
+            return [$declaredTriggers => []];
         }
-        if (is_array($on) && array_is_list($on)) {
+        if (is_array($declaredTriggers) && array_is_list($declaredTriggers)) {
             $triggers = [];
-            foreach ($on as $event) {
+            foreach ($declaredTriggers as $event) {
                 self::assertIsString($event);
                 $triggers[$event] = [];
             }
@@ -151,9 +153,9 @@ final class WorkflowTriggerPolicyTest extends TestCase
             return $triggers;
         }
 
-        self::assertIsArray($on, 'Workflow must declare on: triggers.');
+        self::assertIsArray($declaredTriggers, 'Workflow must declare on: triggers.');
 
-        return $on;
+        return $declaredTriggers;
     }
 
     /**
