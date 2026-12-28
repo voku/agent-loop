@@ -99,7 +99,8 @@ grep -rn -e "->save(" src/
 # Several classes may have save(): find the matches, then establish each receiver in source
 grep -rn -e "->save(" src/
 
-# Or, instead of reading every match: ask the map, then check the callers it names in source
+# Or, instead of reading every match: ask the map, then check in source the callers and unresolved calls it lists;
+# each list stops at --limit and reports how many it left out
 vendor/bin/agent-loop map callers 'App\Service\UserService::save' --format=toon
 ```
 

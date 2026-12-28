@@ -1,6 +1,6 @@
 ---
 name: agent-loop-simplify-audit
-description: Run a bounded repo-wide complexity audit through the canonical code-review-simplicity lens, using agent-map only to choose and verify candidates.
+description: Run a bounded repo-wide complexity audit through the canonical code-review-simplicity lens, with candidates found by text search or agent-map and verified in real source.
 metadata:
   author: Lars Moelleken <lars@moelleken.org>
 ---
@@ -11,7 +11,7 @@ Repo-wide workflow overlay for `code-review-simplicity`. Keep engineering simpli
 
 ## Bounded audit
 
-Select candidates with text search or the map; choose as `agent-loop-investigate` says. Map commands that help here:
+Select candidates and look up their callers with text search or the map; choose as `agent-loop-investigate` says. Map commands that help here:
 
 ```bash
 vendor/bin/agent-loop map stats
