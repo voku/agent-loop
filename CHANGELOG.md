@@ -1,14 +1,14 @@
 ## [Unreleased]
 
+### Changed
+
+- One skill, `agent-loop-investigate`, says when an agent uses text search and when the map. For a known file, name or literal, text search is enough; the map is a choice for relationships that text search cannot establish. It required the map for a PHP name before, and the investigator subagent, the surgical-builder subagent, the surgical-edit and task-start skills, the agent assets reference and the discipline hook each carried their own version. Task start still asks for the affected callers and tests before planning, and for other readers of a changed persisted field. When `agent-edit` is required and what governed preparation needs from a map are unchanged. Projects get the new texts with their next `setup install-assets`.
+
 ## [0.24.10] - 2026-12-28
 
 ### Added
 
 - The planning skill tells the agent when a fresh reviewer should challenge the plan before you approve it: when an important requirement leaves open what it covers, what should happen or how it is checked, when requirements conflict, or when it touches access, personal data, money or deletion, even if it is clear. The agent then has the plan reviewed before it asks you. The workflow skill, often the only one that agents load, now leads to this advice. The agent judges the meaning: words such as "all", "any" and "no" are never a reason on their own. It is advice and no new stage. The blind-spot skill says what blocks a plan: a missing file, an undecided requirement (shown with a counterexample), a contradiction, or a goal that the criteria do not reach. Its rule fitted only finished changes, so a reviewer noticed an endless criterion and still let it pass. After the update run `setup install-assets --agent=<agent>` and start a new agent session.
-
-### Changed
-
-- One skill, `agent-loop-investigate`, says when an agent uses text search and when the map. For a known file, name or literal, text search is enough; the map is a choice for relationships that text search cannot establish. It required the map for a PHP name before, and the investigator subagent, the surgical-builder subagent, the surgical-edit and task-start skills, the agent assets reference and the discipline hook each carried their own version. Task start still asks for the affected callers and tests before planning, and for other readers of a changed persisted field. When `agent-edit` is required and what governed preparation needs from a map are unchanged. Projects get the new texts with their next `setup install-assets`.
 
 ## [0.24.9] - 2026-12-28
 
