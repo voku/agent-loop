@@ -34,7 +34,7 @@ use voku\AgentLoop\Run\RunVerificationReceiptStore;
  * provider itself, so the CLI never reaches a network. Each outcome is a disagreement that routes to a human
  * decision, with one exception: a card a named human archived with a disposition is that human's decision already,
  * which {@see BoardArchiveSettlement} carries out (#1406). Otherwise Loop restores, recreates and retires nothing
- * on its own.
+ * on its own, except the card its own close archived ({@see KanbanLaneSynchronizer::restoreForAmendment()}).
  */
 final readonly class TaskValidity
 {
