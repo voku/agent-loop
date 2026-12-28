@@ -2,6 +2,7 @@
 
 ### Changed
 
+- The code-review, simplify-review and simplify-audit skills point to `agent-loop-investigate` for the choice between text search and the map when they look up callers and code; they named only or mainly map commands. The example for same-named methods in `agent-loop-investigate` shows the map as an alternative to reading each match, not as a second step. What a review or audit must check is unchanged.
 - Pull-request CI cancels a superseded run of the same workflow, and Skill checks, the guidance-consistency dogfood and the release-upgrade proof run only when their inputs change. `ci.yml` still runs on every pull request, and a main, tag or release run is not cancelled. A typical source pull request no longer starts Skill checks unless `resources/skills` changed.
 
 ### Fixed
