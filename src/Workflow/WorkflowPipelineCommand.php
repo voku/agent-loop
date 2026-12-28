@@ -18,6 +18,7 @@ use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLoop\Execution\ExecutionProjection;
 use voku\AgentLoop\Execution\ExecutionStageKind;
+use voku\AgentLoop\Execution\ExecutionState;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\GitHubActionsRunSource;
 use voku\AgentLoop\Execution\RemoteValidationRunSource;
@@ -489,7 +490,7 @@ final readonly class WorkflowPipelineCommand
 
         $contextGuidance = $contextPolicy === "fresh_required" && $projection->attention === null
             ? "Run this stage in a separate host context from its predecessor; submit its distinct context ID. Use host-native delegation or an available execution consumer; agent-loop does not start one."
-            : null;
+            : self::investigationGuidance($taskId, $plan, $state, $projection);
 
         // #1481: only a completed pipeline lifts its own commit restriction, and even then agent-loop does not
         // grant permission; candidate_changed is reported before complete, so a drifted candidate stays denied.
@@ -620,7 +621,7 @@ final readonly class WorkflowPipelineCommand
         }
         $workspaceHint = $this->workspaceHint($gateway, $taskId, $projection, $candidateWorkspace);
 
-        $bundle = $gateway->prepareStage($taskId, $currentStageId, $candidateWorkspace);
+        $bundle = $gateway->prepareStage($taskId, $currentStageId, $candidateWorkspace, OptionTokens::value($tokens, 'context-id'));
         $acceptedOutcomes = array_map(static fn (StageOutcome $o): string => $o->value, $bundle->acceptedOutcomes);
 
         $outcomeArgument = $acceptedOutcomes[0] ?? "completed";
@@ -656,7 +657,7 @@ final readonly class WorkflowPipelineCommand
             // Named whenever more than one review of the round is open, so each reviewer submits its own stage.
             count($projection->openReviewStages) > 1 ? ' --stage ' . $bundle->stageId : '',
             $outcome,
-            $bundle->contextIdRequired ? ' --context-id "<host-context-id>"' : '',
+            $bundle->contextIdRequired || self::investigatesForABuild($plans->load($taskId), $bundle->stageId) ? ' --context-id "<host-context-id>"' : '',
             $bundle->mayMutate && $boundWorkspace === null ? ' --workspace "<workspace-with-edits>"' : '',
             // A review submit ignores the workspace for the candidate; it carries it so the
             // next review stage it names compares the same workspace again (#1407).
@@ -977,6 +978,33 @@ final readonly class WorkflowPipelineCommand
         }
 
         return $this->renderTransition($taskId, $newProjection, $format, $candidateFiles, $candidateWorkspace);
+    }
+
+    /**
+     * The first build may run in the context that investigated, which has read the files already. Without this a host
+     * learns only which stages need a fresh context. The reviews are not concerned.
+     */
+    private static function investigationGuidance(string $taskId, ExecutionPlan $plan, ?ExecutionState $state, ExecutionProjection $projection): ?string
+    {
+        if ($projection->currentStageId === null || $projection->attention !== null) {
+            return null;
+        }
+        $context = ExecutionGateway::investigationContext($plan, $state, $plan->stage($projection->currentStageId));
+
+        return $context === null ? null : sprintf(
+            'Host context %1$s investigated and may build too: it has read the files already. If it is still available, let it go on with agent-loop pipeline stage %2$s --context-id %1$s, which leaves out Recall content that this context already has. In any other context leave the option out. The reviews still need their own fresh contexts.',
+            $context,
+            $taskId,
+        );
+    }
+
+    /** Its context id is not needed for a proof, but names the context that may go on with the build. */
+    private static function investigatesForABuild(ExecutionPlan $plan, string $stageId): bool
+    {
+        $stage = $plan->stage($stageId);
+        $next = $stage->transitions[StageOutcome::COMPLETED->value] ?? null;
+
+        return $stage->kind === ExecutionStageKind::AGENT && !$stage->mayMutate && $next !== null && $plan->stage($next)->mayMutate;
     }
 
     private const array SUBMIT_OPTIONS = [
@@ -1627,6 +1655,11 @@ final readonly class WorkflowPipelineCommand
             $payload["workspace_candidate"] = $recoveryCandidate;
         }
 
+        $contextGuidance = self::investigationGuidance($taskId, $plan, $state, $projection);
+        if ($contextGuidance !== null) {
+            $payload['context_guidance'] = $contextGuidance;
+        }
+
         if ($candidateFiles !== null) {
             $payload["candidate_changed_files"] = $candidateFiles;
             $payload["candidate_scope_notice"] = "These are all changed files in the accepted candidate; pre-existing scoped changes are included and ownership is not inferred.";
@@ -1640,6 +1673,7 @@ final readonly class WorkflowPipelineCommand
                 echo "Validation failure (JSON-escaped untrusted data):\n" . $this->jsonEncodedValidationFeedback($repairFeedback) . "\n";
             }
             $this->renderTransitionText($taskId, $projection, $nextAction, $candidateFiles, $recoveryCandidate, $driftHostWork !== null);
+            echo $contextGuidance === null ? '' : 'Context guidance: ' . $contextGuidance . "\n";
         }
 
         return $projection->attention !== null || $repairFeedback !== null ? 1 : 0;
@@ -1745,7 +1779,7 @@ final readonly class WorkflowPipelineCommand
 Usage:
   agent-loop pipeline status <task-id> [--workspace <path>] [--format text|json]
   agent-loop pipeline status --all [--format text|json]
-  agent-loop pipeline stage <task-id> [--stage <open-review-stage>] [--workspace <path>] [--format text|json]
+  agent-loop pipeline stage <task-id> [--stage <open-review-stage>] [--context-id <id>] [--workspace <path>] [--format text|json]
   agent-loop pipeline run <task-id> [--profile surgical|standard|hardened] [--by <actor>] [--workspace <path>] [--auto-verify] [--local-verify] [--format text|json]
   agent-loop pipeline submit <task-id> [--stage <open-review-stage>] --outcome <completed|pass|changes_required|blocked|needs_clarification|failed> [--summary "<text>"] [--candidate <rev>] [--context-id <opaque-id>] [--artifact <path|deleted-file:path>] [--artifacts-file <path>] [--exclude-artifact <path>=<reason>] [--observation "<non-blocking review finding>" ...] [--finding '<json>' ...] [--auto-verify] [--workspace <path>] [--format text|json]
   agent-loop pipeline recover <task-id> --candidate <content-addressed-revision> [--workspace <path>] [--format text|json]

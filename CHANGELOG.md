@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- After the investigation agent-loop says that the same agent context may go on with the first build, and which one it is. It named only the stages that need a fresh context, so a new agent read the same files again: 88 % of the lines the build read in a recorded Run. `pipeline stage --context-id <id>` with the id of the investigation leaves out the Recall text that this context already has. The reviews keep their own fresh contexts, and a repair gets no such hint.
+
 ### Changed
 
 - A repair, and any other stage that changes code after a build of the same Run, gets the short Recall briefing that reviews already get. Recall is usually compiled before the first build, so the method list of the full briefing had wrong line numbers by then. In a recorded Run that is 26 instead of 42 KB, and the repair prompt shrinks from 70 to 54 KB. The prompt names the file with the full briefing. A Recall compilation without the short briefing is used as before.
