@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Requires `voku/agent-edit` `^0.9.0` (was `^0.8.6`), which no longer supports `voku/agent-map` before 0.26.15. agent-loop already needed that version, so nothing changes for your project unless it requires agent-edit itself: then allow `^0.9.0` there.
+
 ## [0.24.8] - 2026-12-27
 
 An agent that continues a task gets what is already known about it: findings, answers and notes, also after a question or a new Contract revision. A stopped decision and `workflow report` show what is open. After the update run `setup install-assets --agent=<agent>` and start a new agent session, so that the agent gets the new instructions.
