@@ -66,6 +66,11 @@ foreach ($matches[1] as $version) {
         exit(1);
     }
 
+    if (!$tagged && $compared) {
+        // The newest section on main includes the older ones.
+        continue;
+    }
+
     $expected = $released === null ? null : $span($released, $version);
     if ($expected === null) {
         if ($tagged) {
