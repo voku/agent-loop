@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: php-setup-skill-dogfood-${{ github.event.pull_request.number || github.ref }}
+  group: php-setup-skill-dogfood-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

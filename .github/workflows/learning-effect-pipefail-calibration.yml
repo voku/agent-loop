@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: learning-effect-pipefail-calibration-${{ github.event.pull_request.number || github.ref }}
+  group: learning-effect-pipefail-calibration-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

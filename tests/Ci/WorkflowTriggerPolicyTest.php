@@ -47,6 +47,15 @@ final class WorkflowTriggerPolicyTest extends TestCase
                     $cancel,
                     $file . ' also runs outside pull requests, so it may cancel only superseded pull-request runs.',
                 );
+                // GitHub keeps one waiting run per group: a shared group would drop the run of a quick merge.
+                // standalone-release.yml is the exception: it publishes only from tags, and each tag has its own group.
+                if ($file !== 'standalone-release.yml') {
+                    self::assertStringNotContainsString(
+                        'github.ref',
+                        (string) $concurrency['group'],
+                        $file . ' must not put runs of different main commits in one group.',
+                    );
+                }
 
                 continue;
             }

@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: codex-skill-consumption-proof-${{ github.event.pull_request.number || github.ref }}
+  group: codex-skill-consumption-proof-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
