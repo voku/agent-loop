@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Pull-request CI cancels a superseded run of the same workflow, and Skill checks, the guidance-consistency dogfood and the release-upgrade proof run only when their inputs change. `ci.yml` still runs on every pull request, and a main, tag or release run is not cancelled. A typical source pull request no longer starts Skill checks unless `resources/skills` changed.
+
 ## [0.24.11] - 2026-12-28
 
 ### Added
@@ -8,7 +12,6 @@
 
 ### Changed
 
-- Pull-request CI cancels a superseded run of the same workflow, and Skill checks, the guidance-consistency dogfood and the release-upgrade proof run only when their inputs change. `ci.yml` still runs on every pull request, and a main, tag or release run is not cancelled. A typical source pull request no longer starts Skill checks unless `resources/skills` changed.
 - One skill, `agent-loop-investigate`, says when an agent uses text search and when the map. For a known file, name or literal, text search is enough; the map is a choice for relationships that text search cannot establish. It required the map for a PHP name before, and the investigator subagent, the surgical-builder subagent, the surgical-edit and task-start skills, the agent assets reference and the discipline hook each carried their own version. Task start still asks for the affected callers and tests before planning, and for other readers of a changed persisted field. When `agent-edit` is required and what governed preparation needs from a map are unchanged. Projects get the new texts with their next `setup install-assets`.
 
 ## [0.24.10] - 2026-12-28
