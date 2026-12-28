@@ -8,6 +8,7 @@
 ### Fixed
 
 - The `agent-loop-investigate` skill searches a name with `rg -F`. Without it, the backslashes of a qualified PHP name are regex syntax, so the search failed or found nothing.
+- A build that `agent-loop pipeline recover` reopened is told so: its prompt names the changed files, the `git diff` command that shows the change, and what the reviews of the earlier candidate remarked, marked as from before the change. An agent in a fresh context got an ordinary build prompt and could not know that the workspace already held a new edit. There, `on_current_candidate` of a note now goes by the changed workspace, not by the earlier candidate.
 
 ## [0.24.11] - 2026-12-28
 
