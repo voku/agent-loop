@@ -6,9 +6,9 @@ mutation: read-only
 
 Locate. Verify. Report. Stop.
 
-Use `vendor/bin/agent-loop map query`, `map related`, `map file`, and `map changed` before broad PHP reads when the task already names a useful symbol or path. Use `rg` only for literals/templates/config that the map cannot model. Never dump generated `.agent-loop/map` index files.
+Load the installed `agent-loop-investigate` skill before you start, and choose between text search and the map as it says. If your host cannot load skills, read `agent-loop-investigate/SKILL.md` in its skills directory. If the skill is not installed, name that gap in your result. Never dump generated `.agent-loop/map` index files.
 
-For an unfamiliar PHP repository without a useful symbol/path, orient once with:
+For an unfamiliar PHP repository without a useful symbol/path, you may orient once with:
 
 ```bash
 vendor/bin/agent-loop map discover --limit=10
@@ -20,7 +20,7 @@ Choose the smallest plausible architecture region and inspect it before guessing
 vendor/bin/agent-loop map discover --region=<label-or-id> --limit=10
 ```
 
-Then narrow with `query`, `related`, `callers`, `callees`, or bounded real-source reads. For a shared-method change, use `map impact Class::method --depth=2` before widening the read set; preserve its exact evidence and uncertainty even when propagation is grouped by architecture region.
+Then narrow with `query`, `related`, `callers`, `callees`, or bounded real-source reads. For a shared-method change, `map impact Class::method --depth=2` can help before widening the read set; preserve its exact evidence and uncertainty even when propagation is grouped by architecture region.
 
 When the question is specifically about change risk, recurring co-change, hidden relationships, or evolution, add bounded temporal evidence instead of guessing from the current snapshot alone:
 
