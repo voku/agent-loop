@@ -2,6 +2,16 @@ name: Release upgrade/resume proof
 
 on:
   pull_request:
+    paths:
+      - 'src/**'
+      - 'bin/**'
+      - 'resources/**'
+      - 'composer.json'
+      - 'composer.lock'
+      - 'tools/release-upgrade-dogfood.php'
+      - '.agent-loop/**'
+      - 'UPGRADING.md'
+      - '.github/workflows/release-upgrade.yml'
   workflow_dispatch:
     inputs:
       from_version:
@@ -11,6 +21,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: release-upgrade-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   upgrade-resume:

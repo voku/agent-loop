@@ -3,10 +3,40 @@ name: Real-project guidance consistency dogfood
 on:
   push:
     branches: [main]
+    paths:
+      - 'AGENTS.md'
+      - 'MEMORY.md'
+      - 'resources/skills/**'
+      - 'docs/workflow/**'
+      - 'src/**'
+      - 'bin/**'
+      - 'composer.json'
+      - 'composer.lock'
+      - 'tools/guidance-consistency-dogfood.php'
+      - 'tools/Dogfood/**'
+      - '.agent-loop/learning/**'
+      - '.github/workflows/guidance-consistency-dogfood.yml'
   pull_request:
+    paths:
+      - 'AGENTS.md'
+      - 'MEMORY.md'
+      - 'resources/skills/**'
+      - 'docs/workflow/**'
+      - 'src/**'
+      - 'bin/**'
+      - 'composer.json'
+      - 'composer.lock'
+      - 'tools/guidance-consistency-dogfood.php'
+      - 'tools/Dogfood/**'
+      - '.agent-loop/learning/**'
+      - '.github/workflows/guidance-consistency-dogfood.yml'
 
 permissions:
   contents: read
+
+concurrency:
+  group: guidance-consistency-dogfood-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   guidance-dogfood:

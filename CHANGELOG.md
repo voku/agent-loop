@@ -6,6 +6,7 @@
 
 ### Changed
 
+- Pull-request CI cancels a superseded run of the same workflow, and Skill checks, the guidance-consistency dogfood and the release-upgrade proof run only when their inputs change. `ci.yml` still runs on every pull request, and a main, tag or release run is not cancelled. A typical source pull request no longer starts Skill checks unless `resources/skills` changed.
 - A repair, and any other stage that changes code after a build of the same Run, gets the short Recall briefing that reviews already get. Recall is usually compiled before the first build, so the method list of the full briefing had wrong line numbers by then. In a recorded Run that is 26 instead of 42 KB, and the repair prompt shrinks from 70 to 54 KB. The prompt names the file with the full briefing. A Recall compilation without the short briefing is used as before.
 - When a check runs on an exported copy of the candidate, its message also names the way out after a merge of main: move the Contract's base commit. It named only the preparation of ignored files, which changes the Contract and needs a new approval.
 - Requires `voku/agent-edit` `^0.9.0` (was `^0.8.6`), which no longer supports `voku/agent-map` before 0.26.15. agent-loop already needed that version, so nothing changes for your project unless it requires agent-edit itself: then allow `^0.9.0` there.
