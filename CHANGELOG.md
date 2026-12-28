@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.24.11] - 2026-12-28
+
 ### Added
 
 - `ExecutionFlowProjector` gives embedding hosts such as agent-ui the execution plan of a Run as a graph: its stages with their state, the routes the plan allows, and which of them each accepted result took. The reviews of a review round are independent there. The plan stores them as a chain, so a host that drew the transitions of the plan showed parallel reviews one after another.
