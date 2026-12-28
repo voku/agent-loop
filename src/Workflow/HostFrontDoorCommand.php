@@ -2933,10 +2933,7 @@ final readonly class HostFrontDoorCommand
             plannedBy: $actor,
             baseCommit: $baseCommit,
             tags: TaskContract::FAST_PATH_TAGS,
-            acceptanceCriteria: [
-                'Surgical change applied within declared fast-path scope',
-                'Required verification passes',
-            ],
+            acceptanceCriteria: TaskContract::FAST_PATH_ACCEPTANCE_CRITERIA,
         );
         $contractStore->approve($taskId->value, $actor, $contract->revision, recordedBy: $recordedBy);
         try {
