@@ -33,6 +33,7 @@ final readonly class InitScaffoldCommand
 /edit/
 *.lock
 /tool-inventory.json
+/init.local.json
 GITIGNORE;
 
     public function __construct(private string $rootPath)

@@ -112,6 +112,14 @@ final readonly class InitSyncSkillsCommand
             }
         }
 
+        try {
+            $ignore = ManagedAssetGitignore::plan($targetRoot, $sources, $adopted, true);
+        } catch (InvalidArgumentException $exception) {
+            echo '[FAIL] sync skills: ' . $exception->getMessage() . "\n";
+
+            return 1;
+        }
+
         foreach ($manifest->staleEntries($desiredEntries) as $staleEntry) {
             $targetPath = $targetRoot . '/' . $staleEntry;
             if ($dryRun) {
@@ -169,6 +177,14 @@ final readonly class InitSyncSkillsCommand
 
                 return 1;
             }
+        }
+
+        try {
+            $ignore->apply($dryRun);
+        } catch (InvalidArgumentException $exception) {
+            echo '[FAIL] sync skills: ' . $exception->getMessage() . "\n";
+
+            return 1;
         }
 
         return $this->finish($agent, count($sources), $targetRoot, $sourceRoots);

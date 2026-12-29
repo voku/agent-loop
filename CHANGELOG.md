@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- CLI `setup install-assets` writes precise Git ignore rules for reproducible package-owned skill and subagent files in project-local target directories instead of leaving them in the consumer's untracked changes. Custom and adopted assets, mixed ownership manifests, user ignore rules, and already tracked files stay visible under their existing Git policy. Dry-run writes nothing; a new scaffold also ignores the local init override. Existing scaffold policy and typed setup install/uninstall plans are unchanged.
+
 ## [0.24.14] - 2026-12-28
 
 ### Fixed

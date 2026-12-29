@@ -203,6 +203,15 @@ vendor/bin/agent-loop setup sync-hooks --agent=claude --dry-run
 
 After an install, restart the coding host in that environment so it reads the new instructions, skills and roles. Codex loads project rules for a trusted project only: read `.codex/rules/agent-loop.rules` before you grant trust.
 
+## Consumer Git footprint
+
+The CLI install-assets command maintains precise generated ignore rules for
+package-owned skills and subagents in project-local target directories. It
+does not ignore entire host or skill directories, adopted or mixed ownership
+manifests, or change the Git index. Dry-run previews the update without
+writing. See [consumer repository footprint](../workflow/consumer-repo-footprint.md)
+for classification, regeneration, existing policy and typed setup limitations.
+
 ## Desired set
 
 For one resolved `.agent-loop/init.json`, the managed skill and subagent source resolvers compute one **desired set**: the configured project roots, configured `extra_skills_roots`, and the enabled first-party package exports (`package_skills` / `package_subagents`). Maintainer-only package skills belong to it only in their owner repository. `install-assets`, `status`, `doctor`, and `host-status` all read that set. `install-assets` writes the whole set plus invocation-scoped `--extra-*-root` sources and removes managed entries outside it.

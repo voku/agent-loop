@@ -51,7 +51,7 @@ final class InitScaffoldArchiveTest extends TestCase
         self::assertSame(0, $first['exit'], $first['output']);
         self::assertSame($rootIgnore, file_get_contents($this->root . '/.gitignore'));
         self::assertSame(
-            "/map/\n/recall/\n/sessions/\n/edit/\n*.lock\n/tool-inventory.json\n",
+            "/map/\n/recall/\n/sessions/\n/edit/\n*.lock\n/tool-inventory.json\n/init.local.json\n",
             file_get_contents($this->root . '/.agent-loop/.gitignore'),
         );
         self::assertStringContainsString('[CREATE] .agent-loop/.gitignore', $first['output']);
@@ -62,7 +62,7 @@ final class InitScaffoldArchiveTest extends TestCase
         self::assertStringContainsString('[SKIP] .agent-loop/.gitignore already exists', $second['output']);
         self::assertSame($rootIgnore, file_get_contents($this->root . '/.gitignore'));
         self::assertSame(
-            "/map/\n/recall/\n/sessions/\n/edit/\n*.lock\n/tool-inventory.json\n",
+            "/map/\n/recall/\n/sessions/\n/edit/\n*.lock\n/tool-inventory.json\n/init.local.json\n",
             file_get_contents($this->root . '/.agent-loop/.gitignore'),
         );
     }
@@ -98,6 +98,9 @@ final class InitScaffoldArchiveTest extends TestCase
             exec('git -C ' . escapeshellarg($this->root) . ' check-ignore -q -- ' . escapeshellarg($lock), $ignored, $exit);
             self::assertSame(0, $exit, $lock . ' is not ignored by the scaffolded .agent-loop/.gitignore');
         }
+        exec('git -C ' . escapeshellarg($this->root) . ' check-ignore -q -- .agent-loop/init.local.json', $ignored, $exit);
+        self::assertSame(0, $exit);
+
         // The pattern is not a blanket ignore: durable state stays visible to Git.
         exec('git -C ' . escapeshellarg($this->root) . ' check-ignore -q -- .agent-loop/contracts/LOCK-1/contract.json', $ignored, $exit);
         self::assertSame(1, $exit);

@@ -106,6 +106,14 @@ final readonly class InitSyncSubagentsCommand
             }
         }
 
+        try {
+            $ignore = ManagedAssetGitignore::plan($targetRoot, $projectionSources, $adopted, false);
+        } catch (InvalidArgumentException $exception) {
+            echo '[FAIL] sync subagents: ' . $exception->getMessage() . "\n";
+
+            return 1;
+        }
+
         foreach ($manifest->staleEntries($desiredEntries) as $staleEntry) {
             $targetPath = $targetRoot . '/' . $staleEntry;
             if ($dryRun) {
@@ -164,6 +172,14 @@ final readonly class InitSyncSubagentsCommand
 
                 return 1;
             }
+        }
+
+        try {
+            $ignore->apply($dryRun);
+        } catch (InvalidArgumentException $exception) {
+            echo '[FAIL] sync subagents: ' . $exception->getMessage() . "\n";
+
+            return 1;
         }
 
         echo '[OK] sync subagents: synced ' . count($definitions) . ' subagent file(s) for ' . $agent . ' into ' . $targetRoot . "\n";
