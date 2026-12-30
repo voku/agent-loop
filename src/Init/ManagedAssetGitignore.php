@@ -84,6 +84,8 @@ final readonly class ManagedAssetGitignore
         if ($temporary === false) {
             throw new InvalidArgumentException('Unable to create temporary generated asset ignore file: ' . $this->path);
         }
+        $previous = $temporary . '.previous';
+        $published = false;
         try {
             if (dirname($temporary) !== $directory) {
                 throw new InvalidArgumentException('Temporary generated asset ignore file escaped its target directory: ' . $temporary);
@@ -98,15 +100,38 @@ final readonly class ManagedAssetGitignore
             if ($permissions === false || !chmod($temporary, $permissions & 0o777)) {
                 throw new InvalidArgumentException('Unable to preserve generated asset ignore permissions: ' . $this->path);
             }
-            if (!rename($temporary, $this->path)) {
+            // An editor can save after the comparison above. So the file is moved away and compared again, and the new one is
+            // only put there if no other file has appeared.
+            if ($this->before !== null && !rename($this->path, $previous)) {
                 throw new InvalidArgumentException('Unable to publish generated asset ignore rules: ' . $this->path);
             }
+            $published = ($this->before === null || self::read($previous) === $this->before) && self::putIfAbsent($temporary, $this->path);
+            if (!$published) {
+                throw new InvalidArgumentException('Ignore file changed while projecting assets: ' . $this->path);
+            }
         } finally {
-            if (is_file($temporary) && !unlink($temporary)) {
-                throw new InvalidArgumentException('Unable to remove temporary generated asset ignore rules: ' . $temporary);
+            $isAway = file_exists($previous) || is_link($previous);
+            if ($isAway && !$published && !self::putIfAbsent($previous, $this->path)) {
+                unlink($temporary);
+                throw new InvalidArgumentException('Ignore file changed while projecting assets: ' . $this->path . '. Its earlier content is in ' . $previous);
+            }
+            $leftover = array_filter([$temporary, $previous], static fn (string $file): bool => is_file($file) && !unlink($file));
+            if ($leftover !== []) {
+                throw new InvalidArgumentException('Unable to remove temporary generated asset ignore rules: ' . implode(', ', $leftover));
             }
         }
         echo '[OK] generated assets: updated ' . $this->path . "\n";
+    }
+
+    /** Unlike rename(), link() does not replace a file. Where the file system has no links, a small gap after the check remains. */
+    private static function putIfAbsent(string $from, string $to): bool
+    {
+        if (@link($from, $to)) {
+            return true;
+        }
+        clearstatcache(true, $to);
+
+        return !file_exists($to) && !is_link($to) && rename($from, $to);
     }
 
     private static function literalRule(string $path): string

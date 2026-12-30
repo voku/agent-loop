@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -193,6 +195,87 @@ final class InitInstallAssetsCommandTest extends TestCase
         self::assertStringEqualsFile($sentinel, "preserve\n");
         self::assertFileDoesNotExist($this->root . '/.cursor/agents/agent-loop-investigator.md');
         self::assertTrue(is_link($this->root . '/.cursor/agents/.gitignore'));
+    }
+
+    /**
+     * PHP looks for chmod() and link() in the namespace of the caller first. chmod() runs after the last comparison of the
+     * ignore file, and the first link() publishes the new one.
+     */
+    #[DataProvider('editsDuringTheIgnoreUpdate')]
+    #[RunInSeparateProcess]
+    public function testAnEditDuringTheIgnoreUpdateIsNotLost(?string $before, string $moment, bool $savesByRename): void
+    {
+        eval('namespace voku\AgentLoop\Init;
+            function chmod(string $path, int $mode): bool { \voku\AgentLoop\Tests\InitInstallAssetsCommandTest::editAt("chmod"); return \chmod($path, $mode); }
+            function link(string $from, string $to): bool { \voku\AgentLoop\Tests\InitInstallAssetsCommandTest::editAt("link"); return \link($from, $to); }');
+        $target = $this->root . '/skills';
+        self::assertTrue(mkdir($target));
+        $path = $target . '/.gitignore';
+        if ($before !== null) {
+            file_put_contents($path, $before);
+        }
+        self::$editAt = [$moment => static function () use ($path, $savesByRename): void {
+            file_put_contents($savesByRename ? $path . '.new' : $path, "/keep-mine\n");
+            if ($savesByRename) {
+                rename($path . '.new', $path);
+            }
+        }];
+
+        try {
+            ManagedAssetGitignore::plan($target, [], [], true)->apply(false);
+            self::fail('The edit was replaced.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertStringContainsString('changed while projecting assets', $exception->getMessage());
+        }
+
+        self::assertStringEqualsFile($path, "/keep-mine\n");
+        // The content from before is only left over if the edit made a new file in its place.
+        $left = array_values(array_diff((array) scandir($target), ['.', '..', '.gitignore']));
+        self::assertCount($before !== null && $moment === 'link' ? 1 : 0, $left);
+        if ($left !== []) {
+            self::assertStringEqualsFile($target . '/' . $left[0], (string) $before);
+            self::assertStringContainsString((string) $left[0], $exception->getMessage());
+        }
+    }
+
+    /** PHP looks for unlink() in the namespace of the caller first. */
+    #[RunInSeparateProcess]
+    public function testAFailedCleanupStillRemovesTheOtherFileAndNamesWhatIsLeft(): void
+    {
+        eval('namespace voku\AgentLoop\Init;
+            function unlink(string $path): bool { return str_ends_with($path, ".previous") && \unlink($path); }');
+        $target = $this->root . '/skills';
+        self::assertTrue(mkdir($target));
+        file_put_contents($target . '/.gitignore', "/mine\n");
+
+        try {
+            ManagedAssetGitignore::plan($target, [], [], true)->apply(false);
+            self::fail('A file that is left over is not named.');
+        } catch (\InvalidArgumentException $exception) {
+            $left = array_values(array_diff((array) scandir($target), ['.', '..', '.gitignore']));
+            self::assertCount(1, $left);
+            self::assertStringEndsWith('/' . $left[0], $exception->getMessage());
+            self::assertStringEndsNotWith('.previous', $exception->getMessage());
+        }
+    }
+
+    /** @return iterable<string, array{?string, string, bool}> */
+    public static function editsDuringTheIgnoreUpdate(): iterable
+    {
+        yield 'saved in place' => ["/mine\n", 'chmod', false];
+        yield 'saved as a new file' => ["/mine\n", 'chmod', true];
+        yield 'saved while the file is away' => ["/mine\n", 'link', false];
+        yield 'created after the comparison' => [null, 'chmod', false];
+    }
+
+    /** @var array<string, \Closure(): void> */
+    private static array $editAt = [];
+
+    public static function editAt(string $moment): void
+    {
+        $edit = self::$editAt[$moment] ?? null;
+        unset(self::$editAt[$moment]);
+        $edit !== null && $edit();
     }
 
     public function testLiteralRulesOnlyIgnoreExactPackageFilenamesWithGitPatternCharacters(): void
