@@ -126,6 +126,12 @@ final readonly class SyncManifestMigration
         if (($decoded['kind'] ?? null) !== $kind || ($decoded['agent'] ?? null) !== $agent) {
             return null;
         }
+        if (($decoded['version'] ?? null) === InitSyncManifest::PROJECTION_VERSION) {
+            $invalid = $this->invalid($path, $decoded, $kind, $agent);
+            if ($invalid !== null) {
+                return $invalid;
+            }
+        }
         $old = in_array($decoded['version'] ?? null, self::OLD_VERSIONS, true);
         if (!is_array($decoded['entries'] ?? null)) {
             return $old ? $display . ' has no list of entries. Repair or delete this file.' : null;
@@ -169,16 +175,31 @@ final readonly class SyncManifestMigration
             $entries[] = is_array($entry) ? [...$entry, 'source_reference' => null] : $entry;
         }
         $payload = [...$decoded, 'version' => InitSyncManifest::PROJECTION_VERSION, 'entries' => $entries];
-        try {
-            InitSyncManifest::fromPayload($path, $payload, $kind, $agent);
-        } catch (InvalidArgumentException $exception) {
-            return $exception->getMessage() . '. Repair or delete this file.';
+        $invalid = $this->invalid($path, $payload, $kind, $agent);
+        if ($invalid !== null) {
+            return $invalid;
         }
 
         return [
             'step' => $this->step('rewrite-manifest', $display, 'it was written before 0.18.4 and misses the source_reference field'),
             'content' => json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n",
         ];
+    }
+
+    /**
+     * Why the owner of the current format refuses this payload, or null when it reads it.
+     *
+     * @param array<array-key, mixed> $payload
+     */
+    private function invalid(string $path, array $payload, string $kind, string $agent): ?string
+    {
+        try {
+            InitSyncManifest::fromPayload($path, $payload, $kind, $agent);
+        } catch (InvalidArgumentException $exception) {
+            return $exception->getMessage() . '. Repair or delete this file.';
+        }
+
+        return null;
     }
 
     /** @return Step */

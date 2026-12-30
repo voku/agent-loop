@@ -157,7 +157,7 @@ final class ProjectMigrationTest extends TestCase
         $result = $this->loop(['setup', 'migrate']);
 
         self::assertSame(1, $result['exit']);
-        self::assertStringContainsString('.claude/agents/.agent-loop-manifest.json ' . $reason, $result['stdout']);
+        self::assertMatchesRegularExpression('~\.claude/agents/\.agent-loop-manifest\.json\b.*' . preg_quote($reason, '~') . '~', $result['stdout']);
         self::assertSame($before, $this->files());
     }
 
@@ -167,6 +167,8 @@ final class ProjectMigrationTest extends TestCase
         yield 'no JSON' => ['{"version":1,', 'is not valid JSON'];
         yield 'no entries' => ['{"version":1,"kind":"subagents","agent":"claude"}', 'has no list of entries'];
         yield 'an entry that is no name' => ['{"version":1,"kind":"subagents","agent":"claude","entries":[42]}', 'lists an entry that is not a name'];
+        yield 'a current one without entries' => ['{"version":3,"kind":"subagents","agent":"claude","entries":null}', 'Repair or delete this file'];
+        yield 'a current one with a damaged entry' => ['{"version":3,"kind":"subagents","agent":"claude","entries":["demo"]}', 'Repair or delete this file'];
     }
 
     public function testTheNewManifestIsNotWrittenThroughAPreparedLink(): void

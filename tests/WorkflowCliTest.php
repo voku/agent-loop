@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
+use ReflectionClassConstant;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
@@ -94,6 +95,16 @@ final class WorkflowCliTest extends TestCase
         $refused = (new WorkflowCli($root))->run(['interview', 'KAN-1', '--unknown', '--format=json']);
         self::assertJson((string) ob_get_clean());
         self::assertSame(1, $refused);
+    }
+
+    public function testEveryOptionThatTheHelpGivesATextIsKnownToTakeOne(): void
+    {
+        $known = (new ReflectionClassConstant(WorkflowCli::class, 'TAKES_FREE_TEXT'))->getValue();
+        self::assertIsArray($known);
+        preg_match_all('/(--[a-z-]+) <(?:text|reason|answer|question|response|why|command|ref)>/', $this->runCli(['help'])['output'], $matches);
+
+        self::assertNotSame([], $matches[1]);
+        self::assertSame([], array_values(array_diff(array_unique($matches[1]), $known)));
     }
 
     public function testUnknownCommandExitsOne(): void

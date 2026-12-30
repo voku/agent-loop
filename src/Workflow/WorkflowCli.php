@@ -11,6 +11,16 @@ final readonly class WorkflowCli
     /** These read `--name=value` themselves; `interaction` reads nothing else. */
     private const array READS_BOTH_FORMS = ['quick', 'repair', 'pipeline', 'interaction'];
 
+    /**
+     * Their value is a sentence, a command or a reference that somebody wrote. After one of them, a token such as
+     * `--format=json was wrong` is that text and stays whole.
+     */
+    private const array TAKES_FREE_TEXT = [
+        '--accept-risk', '--acceptance', '--affected-constraint', '--ask-agent', '--behavior-anchor', '--context',
+        '--evidence', '--follow-up', '--goal', '--minimum-change', '--non-goal', '--pre-review-validation', '--reason',
+        '--response', '--text', '--validation', '--why',
+    ];
+
     public function __construct(private string $rootPath)
     {
     }
@@ -71,8 +81,11 @@ final readonly class WorkflowCli
     private static function separateValues(array $tokens): array
     {
         $separated = [];
+        $option = null;
         foreach ($tokens as $token) {
-            if (preg_match('/^(--[a-z][a-z0-9-]*)=(.*)$/sD', $token, $match) === 1) {
+            $isText = in_array($option, self::TAKES_FREE_TEXT, true);
+            $option = $isText ? null : $token;
+            if (!$isText && preg_match('/^(--[a-z][a-z0-9-]*)=(.*)$/sD', $token, $match) === 1) {
                 array_push($separated, $match[1], $match[2]);
             } else {
                 $separated[] = $token;
