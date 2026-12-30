@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `enter --target <Class>` lists the files that only read a constant or an enum case of the class. Before, a file that used nothing but `Limits::MAX` was missing, because the project map did not record such reads. This needs the release of `voku/agent-map` after 0.26.21 and one `agent-loop map build`; with an older version or map the answer stays as it was.
+
 ## [0.24.14] - 2026-12-28
 
 ### Fixed

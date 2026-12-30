@@ -248,6 +248,20 @@ PHP;
         self::assertFalse($projector->stillCurrent($snapshot), 'A source edit leaves the stored fingerprint unchanged; the Map state must still count.');
     }
 
+    public function testAClassOrEnumTargetListsTheFilesThatReadItsConstantsAndCases(): void
+    {
+        $this->writeFixture();
+        $this->writeFile('src/Mode.php', "<?php\n\nnamespace Fixture;\n\nenum Mode\n{\n    case On;\n}\n");
+        $this->writeFile('src/Limits.php', "<?php\n\nnamespace Fixture;\n\nfinal class Limits\n{\n    public const int MAX = 5;\n}\n");
+        $this->writeFile('src/Reader.php', "<?php\n\nnamespace Fixture;\n\nfinal class Reader\n{\n    public function run(): string\n    {\n        return Mode::On->name . Limits::MAX;\n    }\n}\n");
+        $this->buildMap();
+
+        $targets = $this->enter('TARGET-CONSTANT', ['--target', 'Fixture\Mode', '--target', 'Fixture\Limits'])['payload']['references']['target_evidence']['targets'];
+
+        $reader = [['path' => 'src/Reader.php', 'relation_counts' => ['class_constant_access' => 1]]];
+        self::assertSame([$reader, $reader], array_column($targets, 'source_references'));
+    }
+
     public function testATraitTargetListsTheClassesThatUseIt(): void
     {
         $this->writeFixture();
