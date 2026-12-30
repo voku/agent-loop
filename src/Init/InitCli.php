@@ -45,6 +45,7 @@ final readonly class InitCli
             'description' => 'Install first-party workflow skills, subagents, project instructions, and optional host hooks and Git integration.',
             'notes' => [
                 'Writes managed assets unless --dry-run is used; --with-hooks explicitly enables executable host-hook registration.',
+                'Writes precise ignore rules for reproducible package skills and subagents in project-local target directories; never changes the Git index.',
                 'In AGENTS.md and the host import files only managed marker blocks are changed; project-owned text outside them is preserved.',
                 'Claude Code may load AGENTS.md through its built-in agents-md fallback, but the managed CLAUDE.md @AGENTS.md import remains the deterministic repository-level entrypoint.',
             ],

@@ -57,6 +57,11 @@ final class InitScaffoldOwnerBoundaryTest extends TestCase
         $first = $this->scaffoldDemo();
         self::assertSame(0, $first['exit'], $first['output']);
         self::assertStringContainsString('[CREATE] demo board card DEMO-1', $first['output']);
+        $ignore = $this->root . '/.agent-loop/.gitignore';
+        $policy = (string) file_get_contents($ignore);
+        self::assertStringContainsString("/init.local.json\n", $policy);
+        $customPolicy = $policy . "!/init.local.json\n";
+        file_put_contents($ignore, $customPolicy);
 
         $card = (new BoardContextResolver())->resolve($this->root . '/.agent-loop')->repository->load(CardId::fromString('DEMO-1'));
         self::assertSame('Add a small validated change', $card->title);
@@ -68,6 +73,7 @@ final class InitScaffoldOwnerBoundaryTest extends TestCase
         $second = $this->scaffoldDemo();
         self::assertSame(0, $second['exit'], $second['output']);
         self::assertStringContainsString('[SKIP] demo board card DEMO-1 already exists', $second['output']);
+        self::assertStringEqualsFile($ignore, $customPolicy);
     }
 
     /** An archived DEMO-1 is not an active card, but its identity is taken: the owner refuses, and setup fails closed. */

@@ -10,6 +10,8 @@ use RecursiveIteratorIterator;
 use voku\AgentLoop\Dogfood\ProcessRunner;
 use voku\AgentLoop\Init\FirstPartySkillRoots;
 use voku\AgentLoop\Init\InitInstallAssetsCommand;
+use voku\AgentLoop\Init\ManagedAssetGitignore;
+use voku\AgentLoop\Init\ManagedAssetSource;
 
 /** @internal */
 final class InitInstallAssetsCommandTest extends TestCase
@@ -47,6 +49,189 @@ final class InitInstallAssetsCommandTest extends TestCase
             $value === false ? putenv($name) : putenv($name . '=' . $value);
         }
         $this->removeDirectory($this->root);
+    }
+
+    public function testGeneratedAssetIgnoreRulesArePreciseIdempotentAndDoNotUntrackFiles(): void
+    {
+        $runner = new ProcessRunner($this->root);
+        if ($runner->run(['git', '--version'])['exit_code'] !== 0) {
+            self::markTestSkipped('git is not available.');
+        }
+        $runner->mustRun(['git', 'init', '--quiet']);
+        mkdir($this->root . '/.cursor/skills', 0o775, true);
+        $ignore = $this->root . '/.cursor/skills/.gitignore';
+        $userRules = "/user-ignored\n!/agent-loop-workflow/SKILL.md\n";
+        file_put_contents($ignore, $userRules);
+
+        $dryRun = $this->runCommand(['--agent=cursor', '--dry-run']);
+        self::assertSame(0, $dryRun['exit'], $dryRun['output']);
+        self::assertStringContainsString('[DRY-RUN] generated assets: update', $dryRun['output']);
+        self::assertStringEqualsFile($ignore, $userRules);
+        self::assertFileDoesNotExist($this->root . '/.cursor/skills/agent-loop-discipline/SKILL.md');
+        self::assertDirectoryDoesNotExist($this->root . '/.cursor/agents');
+
+        $installed = $this->runCommand(['--agent=cursor']);
+        self::assertSame(0, $installed['exit'], $installed['output']);
+        $skillPath = '.cursor/skills/agent-loop-discipline/SKILL.md';
+        $agentPath = '.cursor/agents/agent-loop-investigator.md';
+        foreach ([$skillPath, $agentPath, '.cursor/skills/.agent-loop-manifest.json', '.cursor/agents/.agent-loop-manifest.json'] as $path) {
+            self::assertFileExists($this->root . '/' . $path);
+            self::assertSame(0, $runner->run(['git', 'check-ignore', '--quiet', '--no-index', '--', $path])['exit_code'], $path);
+        }
+        self::assertSame(1, $runner->run(['git', 'check-ignore', '--quiet', '--no-index', '--', '.cursor/skills/agent-loop-workflow/SKILL.md'])['exit_code']);
+        $before = (string) file_get_contents($ignore);
+        self::assertStringEndsWith($userRules, $before);
+
+        $runner->mustRun(['git', 'add', '-f', '--', $skillPath]);
+        $again = $this->runCommand(['--agent=cursor']);
+        self::assertSame(0, $again['exit'], $again['output']);
+        self::assertStringEqualsFile($ignore, $before);
+        self::assertSame(0, $runner->run(['git', 'ls-files', '--error-unmatch', '--', $skillPath])['exit_code']);
+
+        $customPath = '.cursor/skills/agent-loop-discipline/custom-notes.md';
+        file_put_contents($this->root . '/' . $customPath, "local\n");
+        self::assertSame(1, $runner->run(['git', 'check-ignore', '--quiet', '--no-index', '--', $customPath])['exit_code']);
+
+        // The installer already prunes stale projections on a deliberate selection change.
+        $disabled = $this->runCommand(['--agent=cursor', '--no-package-skills', '--no-package-subagents']);
+        self::assertSame(0, $disabled['exit'], $disabled['output']);
+        self::assertFileDoesNotExist($this->root . '/' . $skillPath);
+        self::assertSame(1, $runner->run(['git', 'check-ignore', '--quiet', '--no-index', '--', $skillPath])['exit_code']);
+        self::assertStringEndsWith($userRules, (string) file_get_contents($ignore));
+        self::assertSame(0, $runner->run(['git', 'ls-files', '--error-unmatch', '--', $skillPath])['exit_code']);
+    }
+
+    public function testMixedAndAdoptedAssetsKeepTheirOwnershipVisible(): void
+    {
+        $runner = new ProcessRunner($this->root);
+        if ($runner->run(['git', '--version'])['exit_code'] !== 0) {
+            self::markTestSkipped('git is not available.');
+        }
+        $runner->mustRun(['git', 'init', '--quiet']);
+        mkdir($this->root . '/.cursor/skills/agent-loop-discipline', 0o775, true);
+        mkdir($this->root . '/.cursor/agents', 0o775, true);
+        mkdir($this->root . '/custom-skills/my-local-skill', 0o775, true);
+        $localSkill = "---\nname: my-local-skill\ndescription: Local skill.\n---\n\nLocal content.\n";
+        file_put_contents($this->root . '/custom-skills/my-local-skill/SKILL.md', $localSkill);
+        $adoptedSkill = '.cursor/skills/agent-loop-discipline/SKILL.md';
+        $adoptedAgent = '.cursor/agents/agent-loop-investigator.md';
+        file_put_contents($this->root . '/' . $adoptedSkill, "My own skill.\n");
+        file_put_contents($this->root . '/' . $adoptedAgent, "My own reviewer.\n");
+
+        $result = $this->runCommand(['--agent=cursor', '--extra-skills-root=custom-skills', '--adopt-existing']);
+        self::assertSame(0, $result['exit'], $result['output']);
+        self::assertStringEqualsFile($this->root . '/' . $adoptedSkill, "My own skill.\n");
+        self::assertStringEqualsFile($this->root . '/' . $adoptedAgent, "My own reviewer.\n");
+        foreach ([$adoptedSkill, $adoptedAgent, '.cursor/skills/my-local-skill/SKILL.md', '.cursor/skills/.agent-loop-manifest.json', '.cursor/agents/.agent-loop-manifest.json'] as $path) {
+            self::assertFileExists($this->root . '/' . $path);
+            self::assertSame(1, $runner->run(['git', 'check-ignore', '--quiet', '--no-index', '--', $path])['exit_code'], $path);
+        }
+        self::assertSame(0, $runner->run(['git', 'check-ignore', '--quiet', '--no-index', '--', '.cursor/skills/agent-loop-investigate/SKILL.md'])['exit_code']);
+        self::assertSame(0, $runner->run(['git', 'check-ignore', '--quiet', '--no-index', '--', '.cursor/agents/agent-loop-code-reviewer.md'])['exit_code']);
+    }
+
+    public function testGeneratedIgnoreUpdatePreservesExistingUserFileMode(): void
+    {
+        if (\PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('POSIX mode bits are not portable to Windows.');
+        }
+        mkdir($this->root . '/.cursor/skills', 0o775, true);
+        $path = $this->root . '/.cursor/skills/.gitignore';
+        $userRules = "# private rules\n/custom\n";
+        $originalUmask = umask(0o022);
+        try {
+            foreach ([0o600, 0o700] as $mode) {
+                file_put_contents($path, $userRules);
+                self::assertTrue(chmod($path, $mode));
+                clearstatcache(true, $path);
+                $before = fileperms($path);
+                self::assertIsInt($before);
+                self::assertSame($mode, $before & 0o777);
+
+                $result = $this->runCommand(['--agent=cursor']);
+                self::assertSame(0, $result['exit'], $result['output']);
+                self::assertStringContainsString('# agent-loop:generated-assets:begin', (string) file_get_contents($path));
+                self::assertStringEndsWith($userRules, (string) file_get_contents($path));
+                clearstatcache(true, $path);
+                $after = fileperms($path);
+                self::assertIsInt($after);
+                self::assertSame($mode, $after & 0o777);
+            }
+        } finally {
+            umask($originalUmask);
+        }
+    }
+
+    public function testMalformedIgnoreBlockStopsBeforeWritingToThatTargetInDryRunAndInstall(): void
+    {
+        mkdir($this->root . '/.cursor/skills', 0o775, true);
+        $path = $this->root . '/.cursor/skills/.gitignore';
+        $content = "# agent-loop:generated-assets:begin\n/old\n";
+        file_put_contents($path, $content);
+        foreach ([['--agent=cursor', '--dry-run'], ['--agent=cursor']] as $tokens) {
+            $result = $this->runCommand($tokens);
+            self::assertSame(1, $result['exit'], $result['output']);
+            self::assertStringContainsString('Malformed generated asset ignore markers', $result['output']);
+            self::assertStringEqualsFile($path, $content);
+            self::assertFileDoesNotExist($this->root . '/.cursor/skills/agent-loop-discipline/SKILL.md');
+        }
+    }
+
+    public function testLinkedIgnoreFileStopsBeforeWritingToThatTarget(): void
+    {
+        if (\PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('Symlink creation needs platform-specific privileges.');
+        }
+        mkdir($this->root . '/.cursor/agents', 0o775, true);
+        $sentinel = $this->root . '/sentinel.txt';
+        file_put_contents($sentinel, "preserve\n");
+        self::assertTrue(symlink($sentinel, $this->root . '/.cursor/agents/.gitignore'));
+
+        $result = $this->runCommand(['--agent=cursor']);
+        self::assertSame(1, $result['exit'], $result['output']);
+        self::assertStringContainsString('Refusing non-regular generated asset ignore file', $result['output']);
+        self::assertStringEqualsFile($sentinel, "preserve\n");
+        self::assertFileDoesNotExist($this->root . '/.cursor/agents/agent-loop-investigator.md');
+        self::assertTrue(is_link($this->root . '/.cursor/agents/.gitignore'));
+    }
+
+    public function testLiteralRulesOnlyIgnoreExactPackageFilenamesWithGitPatternCharacters(): void
+    {
+        if (\PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('These filenames are not valid on Windows.');
+        }
+        $runner = new ProcessRunner($this->root);
+        if ($runner->run(['git', '--version'])['exit_code'] !== 0) {
+            self::markTestSkipped('git is not available.');
+        }
+        $runner->mustRun(['git', 'init', '--quiet']);
+        file_put_contents($this->root . '/composer.json', '{"name":"voku/agent-loop"}');
+        $source = $this->root . '/resources/skills/fixture';
+        $target = $this->root . '/.cursor/skills';
+        mkdir($source, 0o775, true);
+        mkdir($target . '/fixture', 0o775, true);
+        $names = ['wild[?]*!# .md', 'back\\slash.md', 'trailing ', "tab\t"];
+        foreach ($names as $name) {
+            file_put_contents($source . '/' . $name, "package file\n");
+            file_put_contents($target . '/fixture/' . $name, "package file\n");
+        }
+        $asset = ManagedAssetSource::fromFirstPartyExport('voku/agent-loop', $source, 'skill:fixture', $this->root);
+        ManagedAssetGitignore::plan($target, ['fixture' => $asset], [], true)->apply(false);
+        foreach ($names as $name) {
+            self::assertSame(0, $runner->run(['git', 'check-ignore', '--quiet', '--no-index', '--', '.cursor/skills/fixture/' . $name])['exit_code'], $name);
+        }
+        foreach (['wildXn.md', 'trailing', 'tab'] as $name) {
+            self::assertSame(1, $runner->run(['git', 'check-ignore', '--quiet', '--no-index', '--', '.cursor/skills/fixture/' . $name])['exit_code'], $name);
+        }
+        $before = (string) file_get_contents($target . '/.gitignore');
+        file_put_contents($source . "/line\nbreak.md", "unsupported path\n");
+        try {
+            ManagedAssetGitignore::plan($target, ['fixture' => $asset], [], true);
+            self::fail('A generated filename containing a line break is not representable in .gitignore.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertStringContainsString('line break', $exception->getMessage());
+        }
+        self::assertStringEqualsFile($target . '/.gitignore', $before);
     }
 
     public function testCodexDryRunUsesBundledAssetsWithoutWriting(): void
