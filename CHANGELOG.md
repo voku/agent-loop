@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.26.8] - 2026-12-30
+
+### Added
+
+- `agent-loop map symbols <name>` finds types, functions, methods, properties and constants by a part of their name (`UserServ`, `US`, `UserService::find`, `App\Service\User`), best match first and each with its current line, for a search that answers while somebody types. It reads the map that is there and never builds or refreshes it. It says `partial` with a reason when the project has no map, or one that lacks names. Requires `voku/agent-map` 0.26.28, and the standalone file carries that version.
+
 ## [0.26.7] - 2026-12-30
 
 ### Changed
