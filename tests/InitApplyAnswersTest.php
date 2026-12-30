@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use Symfony\Component\Process\Process;
+use voku\AgentLoop\Init\FirstPartyPackageCatalog;
 
 /** @internal */
 final class InitApplyAnswersTest extends TestCase
@@ -138,6 +139,7 @@ final class InitApplyAnswersTest extends TestCase
     {
         yield 'an invalid section needs every review answer' => ['{"review":{"reviewers":[]}}', ['review.attention_every_changes_required' => 5], 'Answer every review question'];
         yield 'an invalid section of git actions' => ['{"git_actions":"none"}', ['git_actions.push' => 'ask'], 'git_actions.push: Repair the invalid init.json'];
+        yield 'a prose profile that required reviewers rule out' => ['{"planning":{"prose_review_profile":"manual"}}', ['review.required_reviewers' => ['security']], 'planning.prose_review_profile manual conflicts'];
         yield 'a file that is not JSON' => ['{', [], 'malformed JSON'];
     }
 
@@ -145,6 +147,13 @@ final class InitApplyAnswersTest extends TestCase
     {
         file_put_contents($this->root . '/.agent-loop/init.json', '{"review":{"reviewers":[],"other":1}}');
         $this->answers(['review.attention_every_changes_required' => 5, 'review.reviewers' => 'preset', 'review.required_reviewers' => []]);
+        // The preview names every value that goes with the section, also the ones no answer is about.
+        self::assertSame([
+            ['review.attention_every_changes_required', null, 5],
+            ['review.reviewers', [], null],
+            ['review.required_reviewers', null, null],
+            ['review.other', 1, null],
+        ], array_map(static fn (array $change): array => [$change['id'], $change['before'], $change['after']], $this->json([])['changes']));
         $this->apply();
         self::assertSame(['review' => ['attention_every_changes_required' => 5]], json_decode($this->config(), true, 512, JSON_THROW_ON_ERROR));
 
@@ -152,6 +161,15 @@ final class InitApplyAnswersTest extends TestCase
         $this->answers(['review.reviewers' => 'preset']);
         $this->apply();
         self::assertSame("{\n\t\"paths\": {}\n}\n", $this->config());
+    }
+
+    public function testThePreviewNamesTheStoredSkillsThatAreNotAvailableAnyMore(): void
+    {
+        $available = FirstPartyPackageCatalog::optionalAgentSkills($this->root)[0];
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode(['agent_skills' => [$available, 'gone']], JSON_THROW_ON_ERROR));
+        $this->answers(['agent_skills.optional' => []]);
+
+        self::assertSame([$available, 'gone'], $this->json([])['changes'][0]['before']);
     }
 
     public function testAProjectWithoutWorkflowStateIsNotScaffoldedByTheWay(): void

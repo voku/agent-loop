@@ -47,25 +47,25 @@ final readonly class InitWizardCommand
 
     /** What answering a question touches; nothing runs without confirmation. */
     private const array CONSEQUENCES = [
-        'map.languages' => 'Proposes the map.languages fragment for .agent-loop/init.json (manual review) and the languages map build indexes.',
-        'map.paths' => 'Proposes the map.paths fragment for .agent-loop/init.json (manual review) and a map build command; it runs only after confirmation.',
+        'map.languages' => 'Sets map.languages: the languages map build indexes.',
+        'map.paths' => 'Sets map.paths: the directories map build indexes. The map is built only after confirmation.',
         'checks.composer_scripts' => 'Lists the scripts as Contract validation candidates; nothing is executed.',
         'checks.package_scripts' => 'Lists the scripts as Contract validation candidates; nothing is executed.',
         'prompting.language' => 'Changes prompting.language in .agent-loop/init.json through setup apply after confirmation; it applies to everyone working on this project.',
         'personal.language' => 'Changes only your own default language in your user state directory through workflow interaction --default-language after confirmation; never tracked project config.',
-        'agent_skills.optional' => 'Proposes the agent_skills fragment for .agent-loop/init.json (manual review); setup install-assets then projects the selected skills, after confirmation.',
+        'agent_skills.optional' => 'Sets agent_skills; setup install-assets then projects the selected skills, after confirmation.',
         'review.attention_every_changes_required' => self::REVIEW_CONSEQUENCE,
         'review.reviewers' => self::REVIEW_CONSEQUENCE,
         'review.required_reviewers' => self::REVIEW_CONSEQUENCE,
-        'planning.prose_review_profile' => 'Proposes a profile for confirmed pure-prose tasks; required reviewers and Contract approval remain authoritative.',
+        'planning.prose_review_profile' => 'Sets the profile the planner proposes for confirmed pure-prose tasks; required reviewers and Contract approval remain authoritative.',
         'planning.blindspot_policy' => 'Guides the planner about when to propose a blind-spot review; the selected plan and required reviewers remain authoritative.',
-        'interaction.human_explanations' => 'Proposes when agents generate decision explanations; approval authority is unchanged.',
-        'interaction.decision_presentation' => 'Proposes the preferred decision presentation (CLI or HTML); approval authority is unchanged.',
+        'interaction.human_explanations' => 'Sets when agents generate decision explanations; approval authority is unchanged.',
+        'interaction.decision_presentation' => 'Sets the preferred decision presentation (CLI or HTML); approval authority is unchanged.',
         'git_actions.commit' => self::GIT_COMMIT_CONSEQUENCE,
         'git_actions.push' => self::GIT_ACTION_CONSEQUENCE,
         'git_actions.pull_request' => self::GIT_ACTION_CONSEQUENCE,
         'git_actions.merge' => self::GIT_ACTION_CONSEQUENCE,
-        'prompting.blindspots.tone' => 'Proposes how bluntly blind-spot reviews present findings. Review the tone change in init.json manually.',
+        'prompting.blindspots.tone' => 'Sets how bluntly blind-spot reviews present findings.',
         'workflow.future_work.mode' => 'After completion, focus stops, discover reports opportunities and invest may prepare candidates. No mode authorizes execution.',
         'contract.interview' => 'Once committed at the Contract base, required means a human must answer or waive each interview question before approval. Invalid values require the interview.',
         'contract.workspace' => 'Shared uses your checkout. Isolated creates a separate Git worktree at the Contract base and needs preparation. Approval covers the committed policy and prepare commands.',
@@ -78,10 +78,10 @@ final readonly class InitWizardCommand
         'contract.approval' => 'Once committed at the Contract base and at HEAD, delegated lets the acting agent approve the first revision of a task under its own name. The record says delegated, never human. Later revisions, open questions, Attention, risk acceptance and Git permissions stay with you. To keep reviews mandatory, commit review.required_reviewers; to keep a human look at requirements, commit contract.interview: required. Invalid values read as human. A workflow preference, not a security boundary.',
     ];
 
-    private const string GIT_COMMIT_CONSEQUENCE = 'Proposes git_actions.commit for .agent-loop/init.json (manual review). Once committed, permitted is the project\'s standing permission for agents to commit finished work without asking, ask asks each time and denied forbids commits; pipeline commit_authority, approval and host rules still win.';
-    private const string GIT_ACTION_CONSEQUENCE = 'Proposes this git_actions key for .agent-loop/init.json (manual review); agents read it as guidance. It grants no permission: pipeline commit_authority, approval, CI and merge gates and host rules still win, and host_policy deny rules are unchanged.';
+    private const string GIT_COMMIT_CONSEQUENCE = 'Sets git_actions.commit. Once committed, permitted is the project\'s standing permission for agents to commit finished work without asking, ask asks each time and denied forbids commits; pipeline commit_authority, approval and host rules still win.';
+    private const string GIT_ACTION_CONSEQUENCE = 'Sets this git_actions key; agents read it as guidance. It grants no permission: pipeline commit_authority, approval, CI and merge gates and host rules still win, and host_policy deny rules are unchanged.';
 
-    private const string REVIEW_CONSEQUENCE = 'Proposes a replacement review section for .agent-loop/init.json (manual review). Plans read it only once it is committed at a Contract base commit; existing and recovered Runs keep their frozen plan.';
+    private const string REVIEW_CONSEQUENCE = 'Sets this part of the review section. Plans read it only once it is committed at a Contract base commit; existing and recovered Runs keep their frozen plan.';
 
     /**
      * The prompts that embed values, as sprintf templates. The interactive form matches a prompt against them to

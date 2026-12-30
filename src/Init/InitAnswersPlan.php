@@ -62,11 +62,41 @@ final readonly class InitAnswersPlan
         return [
             // Binds the reviewed result to the exact file it was computed from.
             'evidence_sha256' => hash('sha256', json_encode([$original, $updated], JSON_THROW_ON_ERROR)),
-            'changes' => array_map(static fn (array $change): array => array_diff_key($change, ['apply' => true, 'requires_confirmation' => true]), $changes),
+            'changes' => self::disclosed($writer->decode($original), $changes),
             'not_applied' => $notApplied,
             'original' => $original,
             'updated' => $updated,
         ];
+    }
+
+    /**
+     * The changes as a person reviews them. The wizard leaves out what it cannot use: the values of an invalid review
+     * section and skills that are not available. Writing removes them, so the preview has to name them.
+     *
+     * @param list<array<string, mixed>> $changes
+     * @return list<array<string, mixed>>
+     */
+    private static function disclosed(stdClass $root, array $changes): array
+    {
+        $shown = [];
+        $removed = [];
+        $review = ($root->review ?? null) instanceof stdClass ? (array) $root->review : [];
+        foreach ($changes as $change) {
+            if ($change['id'] === 'agent_skills.optional') {
+                $change['before'] = $root->agent_skills ?? null;
+            } elseif (($change['apply']['remove'] ?? []) === ['/review']) {
+                $removed = $review;
+                $change['before'] = $review[substr($change['pointer'], strlen('/review/'))] ?? null;
+            }
+            $shown[] = array_diff_key($change, ['apply' => true, 'requires_confirmation' => true]);
+        }
+        foreach ($removed as $key => $value) {
+            if (!in_array('/review/' . $key, array_column($shown, 'pointer'), true)) {
+                $shown[] = ['id' => 'review.' . $key, 'target' => ProjectLayout::CONFIG_RELATIVE, 'pointer' => '/review/' . $key, 'before' => $value, 'after' => null];
+            }
+        }
+
+        return $shown;
     }
 
     /** @param non-empty-list<array<string, mixed>> $changes */
@@ -91,6 +121,9 @@ final readonly class InitAnswersPlan
         $warnings = array_diff($loader->load($path, $updated)['warnings'], $loader->load($path, $original ?? '{}')['warnings']);
         if ($warnings !== []) {
             throw new RuntimeException('The answers would make the setup config invalid: ' . implode(' ', $warnings));
+        }
+        if (InitReviewPolicySettings::planningConflicts($updated) && !InitReviewPolicySettings::planningConflicts($original ?? '{}')) {
+            throw new RuntimeException('planning.prose_review_profile manual conflicts with review.required_reviewers; answer both so that they fit.');
         }
         if ($review) {
             InitReviewPolicySettings::workingTreePolicyFromContent($updated);

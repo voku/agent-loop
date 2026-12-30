@@ -2,8 +2,8 @@
 
 ### Added
 
-- `agent-loop setup apply --answers=<file.json>` writes the project changes of a setup wizard run into `.agent-loop/init.json`, so nobody has to merge fragments by hand. Without `--yes` it prints each change with its value before and after. `--yes` needs `--accept=answers` and the printed `--evidence-sha256`, and refuses when the file or the result changed since. It writes only what the wizard proposes and keeps every other setting. `setup wizard --answers` names the preview command in `apply_answers`.
-- Every question of `setup wizard --format=json` carries its `consequence`, which only `--next` printed before.
+- `agent-loop setup apply --answers=<file.json>` writes the project changes of a setup wizard run into `.agent-loop/init.json`, so nobody has to merge fragments by hand. Without `--yes` it prints each change with its value before and after. `--yes` needs `--accept=answers` and the printed `--evidence-sha256`, and refuses when the file or the result changed since. It writes only what the wizard proposes and keeps every other setting. `setup wizard --answers` names the preview command in `apply_answers`. The preview also names stored values the wizard cannot use and the write removes, and `planning.prose_review_profile` `manual` together with `review.required_reviewers` is refused.
+- Every question of `setup wizard --format=json` carries its `consequence`, which only `--next` printed before. The texts say what a setting does instead of proposing a fragment to merge by hand.
 
 ### Fixed
 
