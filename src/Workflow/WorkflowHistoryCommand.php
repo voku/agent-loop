@@ -61,9 +61,7 @@ final readonly class WorkflowHistoryCommand
             return 0;
         } catch (Throwable $error) {
             if (array_slice($args, 1) === ['--format', 'json']) {
-                echo json_encode(['schema_version' => '1.0', 'command' => 'workflow history', 'task' => $args[0], 'status' => 'error', 'error' => $error->getMessage()], self::JSON | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
-
-                return 1;
+                return WorkflowAnswer::failed('workflow history', $args[0], $error, true);
             }
             fwrite(STDERR, '[FAIL] history: ' . TerminalText::line($error->getMessage()) . "\n");
 

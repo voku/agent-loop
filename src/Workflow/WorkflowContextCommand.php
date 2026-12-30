@@ -109,6 +109,9 @@ final readonly class WorkflowContextCommand
     {
         try {
             $taskId = new WorkflowTaskId($args[0] ?? '');
+            if (($args[1] ?? null) === '--explain') {
+                return $this->explain($taskId->value, array_slice($args, 2));
+            }
             $options = $this->parse(array_slice($args, 1));
             $context = $this->build($taskId->value, $options['maxLines'], $options['maxBytes']);
             if ($options['format'] === 'json') {
@@ -130,6 +133,20 @@ final readonly class WorkflowContextCommand
 
             return 1;
         }
+    }
+
+    /** @param list<string> $format */
+    private function explain(string $taskId, array $format): int
+    {
+        if (!in_array($format, [[], ['--format', 'text'], ['--format', 'json']], true)) {
+            throw new InvalidArgumentException('Expected workflow context <task-id> --explain [--format text|json]');
+        }
+        $explanation = new WorkflowContextExplanation($this->rootPath);
+        echo $format === ['--format', 'json']
+            ? WorkflowAnswer::json('workflow context --explain', $taskId, $explanation->forTask($taskId))
+            : $explanation->text($taskId);
+
+        return 0;
     }
 
     /**

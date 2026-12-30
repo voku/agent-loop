@@ -1242,10 +1242,27 @@ These remain useful when additional inspection is needed:
 ```bash
 vendor/bin/agent-loop workflow status <task-id> --format=json [--details]
 vendor/bin/agent-loop workflow context <task-id> --format=json
+vendor/bin/agent-loop workflow context <task-id> --explain --format=json
+vendor/bin/agent-loop workflow scope <task-id> --format=json
 vendor/bin/agent-loop workflow report <task-id> --format json
 vendor/bin/agent-loop workflow report <task-id> --format card
 vendor/bin/agent-loop verify --task-id=<task-id>
 ```
+
+`workflow context --explain` says why the agent got its context: `guidance`,
+`constraints` and `facts` are what Recall decided about, each with `reason` or
+`why`, taken or not. `skipped` is what agent-loop could not read, `omitted` what
+had no room. Only `recall: available` makes an empty list an answer; `outdated`
+means that it was compiled for another revision of the Contract, `missing` that
+nothing was compiled yet, `invalid` that it cannot be used.
+
+`workflow scope` names in `outside` the files outside the Contract's scope that
+can notice a change inside it, and per scope path what it found. The project map
+is the source, so `map` says whether it is `current`, `stale`, `missing` or
+`unreadable`, and `mapped` how many files it covers: a file it does not cover is
+never named. `files: 0` means that the map does not know the path, for example
+because the task still has to create it. `truncated` means that there can be
+more. It is an observation, never a verdict on the Contract.
 
 `--format card` is the short form of the report, to pick a task up again after a
 break or in a new context: goal, Contract revision, last accepted state, latest

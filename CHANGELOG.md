@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Added
+
+- `agent-loop workflow propose` lets a person write the Contract of a task in a form of a user interface, or its next revision. It takes the revision that the form showed and refuses a newer one, takes every list as it is given and keeps the fields that a form does not have. `--draft` prints what the form starts with. The result waits for approval like every candidate. An agent still uses `workflow plan`.
+- `agent-loop workflow scope <task>` names the files outside the scope of the Contract that can notice a change inside it, as the project map knows them. A directory in the scope counts with all its files. It says how many files the map covers, and when the map is missing, damaged or older than the files.
+- `agent-loop workflow context <task> --explain` says why the agent got its context: which guidance, rules and earlier cases Recall took or left out and for which reason, and what could not be read or had no room. It says when Recall compiled that for another revision of the Contract.
+
 ## [0.26.1] - 2026-12-30
 
 ### Added
