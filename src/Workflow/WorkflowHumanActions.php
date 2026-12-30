@@ -23,11 +23,13 @@ final readonly class WorkflowHumanActions
     /** @return array{pause: array{card_id: string, lane: string, card_revision: string, board: string|null}|null, abandon: array{run_id: string}|null} */
     public function project(string $taskId): array
     {
-        $contract = (new TaskContractStore($this->rootPath))->find($taskId);
-        $runId = $contract?->status === TaskContract::APPROVED ? TaskValidity::openRunId($this->rootPath, $taskId) : null;
+        $runId = TaskValidity::openRunId($this->rootPath, $taskId);
+        // An open Run can be given up under any Contract revision, but the board pauses only an approved one
+        // ({@see TaskValidity::askedWithOpenRun()}).
+        $approved = (new TaskContractStore($this->rootPath))->find($taskId)?->status === TaskContract::APPROVED;
 
         return [
-            'pause' => $runId === null ? null : $this->pause($taskId),
+            'pause' => $runId === null || !$approved ? null : $this->pause($taskId),
             'abandon' => $runId === null ? null : ['run_id' => $runId],
         ];
     }

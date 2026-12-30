@@ -22,6 +22,7 @@ use voku\AgentKanban\Repository\BoardContext;
 use voku\AgentKanban\Repository\BoardContextResolver;
 use voku\AgentKanban\Transition\TransitionPolicy;
 use voku\AgentKanban\Verification\BoardVerifier;
+use voku\AgentKanban\Verification\Violation;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
@@ -587,8 +588,8 @@ final readonly class KanbanLaneSynchronizer
 
     /**
      * The lane a named human moves a card in work to so that the task pauses ({@see BoardRunSync::pausedBy()}): one
-     * the board lets it enter directly and leave again toward the active lane. Lanes where work waits come before
-     * BLOCKED. Null when there is none or when the card is not in a lane of work.
+     * the board lets it enter directly, with the fields it has, and leave again toward the active lane. Lanes where
+     * work waits come before BLOCKED. Null when there is none or when the card is not in a lane of work.
      */
     public static function pauseLane(BoardConfig $config, Card $card): ?Lane
     {
@@ -598,7 +599,12 @@ final readonly class KanbanLaneSynchronizer
         $policy = new TransitionPolicy($config);
         foreach (['READY', 'TODO', 'PLANNED', 'BACKLOG', 'BLOCKED'] as $candidate) {
             $lane = Lane::fromString($candidate);
-            if ($config->supportsLane($lane) && $policy->canTransition($card->lane, $lane) && self::resumeLane($config, $card->withLane($lane)) !== null) {
+            if (
+                $config->supportsLane($lane)
+                && $policy->canTransition($card->lane, $lane)
+                && self::laneRefusals($config, $card, $lane) === []
+                && self::resumeLane($config, $card->withLane($lane)) !== null
+            ) {
                 return $lane;
             }
         }
@@ -647,19 +653,32 @@ final readonly class KanbanLaneSynchronizer
             return sprintf('no permitted transition path from %s to %s', $card->lane, $target);
         }
 
-        $verifier = new BoardVerifier();
         foreach ($path as $stepLane) {
-            // As move() persists it: the new lane and a fresh Updated timestamp.
-            $step = $card->with(lane: $stepLane, updatedAt: new DateTimeImmutable());
-            $report = $verifier->verify(new Board($config, CardCollection::fromArray([$step]), $config->cardDirectory));
-            foreach ($report->errors() as $violation) {
-                if ($violation->cardId === $card->id->toString() && $violation->field !== 'taskBrief') {
+            foreach (self::laneRefusals($config, $card, $stepLane) as $violation) {
+                if ($violation->field !== 'taskBrief') {
                     return $violation->message;
                 }
             }
         }
 
         return null;
+    }
+
+    /**
+     * Why agent-kanban would refuse to persist the card in this lane, judged by its own verifier as a move writes it:
+     * the new lane and a fresh Updated timestamp.
+     *
+     * @return list<Violation>
+     */
+    private static function laneRefusals(BoardConfig $config, Card $card, Lane $lane): array
+    {
+        $moved = $card->with(lane: $lane, updatedAt: new DateTimeImmutable());
+        $report = (new BoardVerifier())->verify(new Board($config, CardCollection::fromArray([$moved]), $config->cardDirectory));
+
+        return array_values(array_filter(
+            $report->errors(),
+            static fn (Violation $violation): bool => $violation->cardId === $card->id->toString(),
+        ));
     }
 
     /**

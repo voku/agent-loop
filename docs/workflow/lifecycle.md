@@ -817,8 +817,9 @@ its card can wait in BACKLOG, READY, TODO or PLANNED:
   is complete, while someone else's live claim holds the card, or where the
   board permits no move toward the active lane.
 - A card a named human put in BLOCKED before its Run existed stays there, even
-  when `enter` prepares the Run. Loop moves a card in BLOCKED only when it got
-  there without a name.
+  when `enter` prepares the Run. If the card came from a lane of work, that
+  `enter` finds the task paused and asks. Loop moves a card in BLOCKED only when
+  it got there without a name.
 
 For a user interface, `workflow status <task-id> --format=json` reports what a
 human can do without being asked, as `human_actions`:
@@ -830,9 +831,13 @@ human can do without being asked, as `human_actions`:
 - `abandon`: `run_id` for `agent-loop workflow retire <task-id> --run <run_id>
   --status abandoned --reason <reason> --by <human>`.
 
-Each is null when it is not possible now: `pause` also while the task is paused.
-A paused task's decision holds the move that continues it in the same form, as
-`human_decision.subject.task_validity.resume`.
+Each is null when it is not possible now: `pause` also while the task is paused
+or its current Contract revision is not approved, or when no lane would accept
+the card as it is.
+A paused task's decision names the move that continues it in
+`human_decision.subject.task_validity`: `card_id` there, and `resume` with
+`lane`, `card_revision` and `board`. `resume` is null when the board permits no
+way back to the active lane.
 
 ## Validation Evidence
 

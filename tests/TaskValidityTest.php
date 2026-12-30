@@ -766,7 +766,7 @@ final class TaskValidityTest extends TestCase
     {
         $lanes = ['BACKLOG', 'READY', 'DOING', 'VERIFY', 'BLOCKED'];
         $lane = fn (array $transitions): ?string => KanbanLaneSynchronizer::pauseLane(
-            new BoardConfig('ABC', lanes: $lanes, transitions: $transitions),
+            new BoardConfig('KAN', lanes: $lanes, transitions: $transitions),
             $this->card()->withLane(Lane::fromString('DOING')),
         )?->toString();
 
@@ -774,7 +774,57 @@ final class TaskValidityTest extends TestCase
         self::assertSame('BLOCKED', $lane(['DOING' => ['BLOCKED', 'READY'], 'BLOCKED' => ['DOING']]));
         self::assertNull($lane(['DOING' => ['BLOCKED', 'READY']]));
         self::assertNull($lane(['DOING' => ['VERIFY'], 'VERIFY' => ['DOING']]));
-        self::assertNull(KanbanLaneSynchronizer::pauseLane(BoardConfig::default('ABC'), $this->card()->withLane(Lane::fromString('READY'))));
+        self::assertNull(KanbanLaneSynchronizer::pauseLane(BoardConfig::default('KAN'), $this->card()->withLane(Lane::fromString('READY'))));
+    }
+
+    /** agent-kanban refuses a card in a lane whose required fields it lacks, so such a lane never pauses the task. */
+    public function testThePauseLaneAcceptsTheCardAsItIs(): void
+    {
+        $board = new BoardConfig(
+            'KAN',
+            lanes: ['READY', 'DOING', 'BLOCKED'],
+            transitions: ['DOING' => ['READY', 'BLOCKED'], 'READY' => ['DOING'], 'BLOCKED' => ['DOING']],
+            requiredFieldsByLane: ['READY' => ['validation']],
+        );
+        $card = $this->card()->withLane(Lane::fromString('DOING'))->with(validation: '');
+
+        self::assertSame('BLOCKED', KanbanLaneSynchronizer::pauseLane($board, $card)?->toString());
+        self::assertSame('READY', KanbanLaneSynchronizer::pauseLane($board, $card->with(validation: 'composer test'))?->toString());
+    }
+
+    /**
+     * A named human took the card out of work before the Run existed: `enter` prepares the Run, leaves the card where
+     * it is and asks, instead of letting the agent work on a card a person blocked.
+     */
+    public function testACardBlockedOutOfWorkBeforeTheRunPausesTheTaskAtTheFirstEnter(): void
+    {
+        $this->board(['move', self::TASK, '--to=DOING', '--actor=lars']);
+        $this->board(['move', self::TASK, '--to=BLOCKED', '--actor=lars']);
+
+        [$exit, $payload] = $this->frontDoor('enter');
+
+        self::assertSame(2, $exit);
+        self::assertFalse($payload['mutation_ready']);
+        self::assertSame('BLOCKED', $this->cardLane());
+        self::assertSame('decision_required', $payload['next_action_kind']);
+        self::assertSame([TaskValidity::CARD_PAUSED], array_column($payload['blockers'], 'code'));
+        self::assertSame('DOING', $payload['human_decision']['subject']['task_validity']['resume']['lane'] ?? null);
+    }
+
+    /** The open Run can be given up while a later Contract revision waits for its approval; the pause needs an approved one. */
+    public function testAbandonStaysPossibleWhileALaterRevisionIsNotApproved(): void
+    {
+        foreach (['open older/candidate', 'open older/rejected'] as $cell) {
+            $fixture = LifecycleCellFixture::build($cell);
+            try {
+                [, $status] = $fixture->cli(['workflow', 'status', $fixture->contract()->taskId, '--details', '--format=json']);
+                $data = json_decode($status, true, 512, JSON_THROW_ON_ERROR);
+                self::assertSame(['run_id' => $fixture->run()?->runId], $data['human_actions']['abandon'], $cell);
+                self::assertNull($data['human_actions']['pause'], $cell);
+            } finally {
+                $fixture->remove();
+            }
+        }
     }
 
     /** A named move out of BLOCKED or out of a waiting lane takes work forward: it pauses nothing. */
