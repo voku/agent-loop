@@ -66,6 +66,27 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
         $approved = $this->json($this->agentLoop(['enter', 'GATE-1', '--format=json']));
         self::assertSame('host_work', $approved['next_action_kind']);
         $this->assertNamesPrecedent($approved, 'compiled_recall');
+
+        // `workflow context --explain` says why it is there.
+        $why = $this->json($this->agentLoop(['workflow', 'context', 'GATE-1', '--explain', '--format=json']));
+        self::assertSame(['1.0', 'workflow context --explain', 'GATE-1', 'available', null], [$why['schema_version'], $why['command'], $why['task'], $why['recall'], $why['problem']]);
+        $precedents = array_values(array_filter($why['facts'], static fn (array $fact): bool => $fact['kind'] === 'learning_precedent'));
+        self::assertCount(1, $precedents);
+        self::assertTrue($precedents[0]['selected']);
+        self::assertNotSame('', $precedents[0]['why']);
+        self::assertStringContainsString('[in]  ' . $precedents[0]['what'], $this->agentLoop(['workflow', 'context', 'GATE-1', '--explain']));
+
+        // What was compiled for revision 1 does not explain the context of revision 2.
+        $this->agentLoop(['workflow', 'propose', 'GATE-1', '--replaces', '1', '--by', 'tester', '--goal', 'Fix the close gate for good.', '--scope', 'src/CloseGate.php', '--validation', 'php -l src/CloseGate.php']);
+        $why = $this->json($this->agentLoop(['workflow', 'context', 'GATE-1', '--explain', '--format=json']));
+        self::assertSame(['outdated', null], [$why['recall'], $why['problem']]);
+        self::assertStringContainsString('another revision of the Contract', $this->agentLoop(['workflow', 'context', 'GATE-1', '--explain']));
+
+        // Damaged output is no answer: never "nothing was relevant".
+        file_put_contents($this->root . '/.agent-loop/recall/GATE-1/recall.bundle.json', '{}');
+        $why = $this->json($this->agentLoop(['workflow', 'context', 'GATE-1', '--explain', '--format=json']));
+        self::assertSame(['invalid', []], [$why['recall'], $why['facts']]);
+        self::assertNotNull($why['problem']);
     }
 
     public function testNoteScopeBeyondTheTaskIsShownAsHistoricalEvidence(): void

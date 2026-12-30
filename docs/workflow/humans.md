@@ -55,6 +55,15 @@ The round runs both ways. You can ask the agent too, whatever the policy, for ex
 
 Approval waits until the agent has responded to each of your open questions. A response is evidence, not authority: the record marks it `"authority": "none"`, and it decides nothing for you. Your questions do not replace the agent's own: while the policy is required, the agent still asks its questions.
 
+## Writing a Contract yourself
+
+An agent proposes a Contract with `workflow plan`. You can write it too, or change what the agent proposed, in a user interface that shows a form:
+
+- `workflow propose <task> --draft --format=json` prints what the form starts with: the current Contract, or the title of the card when there is none. `replaces` is the revision it shows. `rejected` is set when somebody rejected that revision, `ends_session` when an agent works on it. It writes nothing.
+- `workflow propose <task> --replaces <revision>|none --by <you> --goal <text> --scope <path> --validation <command>` writes it, with `--non-goal` and `--acceptance` as often as needed. A form shows whole lists, so a list that is left out is empty. Tags, surfaces, behavior anchors, operating prompts, the base commit and the pre-review checks stay as they were; `warnings` names what could not stay.
+
+It is refused when another revision was written since the form was opened, and after a rejection unless `--replan-rejected <revision>` states your decision to plan the task again. The new revision is a candidate: it ends the open Session of the old one and needs approval like any other.
+
 ## Delegated Contract approval
 
 By default a named human approves every Contract revision. A project can commit `"contract": {"approval": "delegated"}` in `.agent-loop/init.json`. Then the acting agent may approve a task's first Contract revision under its own name:
