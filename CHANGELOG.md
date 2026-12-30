@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-30
+
 ### Added
 
 - `agent-loop setup migrate` rewrites every file on disk that has the format of an earlier version: the board (cards, directories and `kanban.config.json`), the Learning outcome history and the manifests of the installed agent assets. The package that owns a file decides what changes. `--check` changes nothing, prints the list and exits with 1 when something is to be done; `--format=json` prints both as JSON. If one file needs a person, nothing is changed.
