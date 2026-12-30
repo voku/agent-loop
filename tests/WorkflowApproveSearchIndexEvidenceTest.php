@@ -215,6 +215,7 @@ final class WorkflowApproveSearchIndexEvidenceTest extends TestCase
         );
     }
 
+    /** @SuppressWarnings("PHPMD.StaticAccess") MapArtifactPaths::forProject is its only public factory. */
     private function indexSearch(): void
     {
         $artifacts = MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map');
