@@ -20,7 +20,7 @@
     "voku/agent-edit": "^0.9.0",
     "voku/agent-kanban": "^0.6.1",
     "voku/agent-learning": "^0.28.0",
-    "voku/agent-map": "^0.26.25",
+    "voku/agent-map": "^0.26.26",
     "voku/agent-recall-compiler": "^0.32.0",
     "voku/agent-session": "^0.7.8",
     "voku/agent-skills": "^0.3.8",

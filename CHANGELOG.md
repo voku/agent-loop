@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.26.6] - 2026-12-30
+
+### Added
+
+- `agent-loop map file-links <file>` says where the names in a PHP file lead: its declarations with the places that use them, and for every name on a line the file and line of what it means. It says `partial` with a reason when the project has no map, or one that does not fit the file. Requires `voku/agent-map` 0.26.26, and the standalone file carries that version.
+
 ## [0.26.5] - 2026-12-30
 
 ### Changed
