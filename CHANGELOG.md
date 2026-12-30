@@ -7,7 +7,7 @@
 
 ### Changed
 
-- **Breaking:** Requires `voku/agent-kanban` 0.6, `voku/agent-learning` 0.28, `voku/agent-recall-compiler` 0.32 and `voku/agent-session` 0.8. They no longer read the files of earlier versions. Run `agent-loop setup migrate` once after the update; see [UPGRADING.md](UPGRADING.md).
+- **Breaking:** Requires `voku/agent-kanban` 0.6, `voku/agent-learning` 0.28, `voku/agent-recall-compiler` 0.32 and `voku/agent-session` 0.7.8. The first three no longer read the files of earlier versions. Run `agent-loop setup migrate` once after the update; see [UPGRADING.md](UPGRADING.md).
 - `agent-loop session list --format=json` prints JSON, `agent-loop session <command> --help` prints the help instead of running the command, and an unknown option is refused.
 
 ### Fixed
