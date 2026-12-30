@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-30
+
 ### Added
 
 - `workflow history <task> --format json` has two new parts. `events` is what is recorded about the task in one list, the newest first: its card, every Contract revision and the decision about it, the Run of each revision with its stage results and the stops a human answered, and what was learned. An event whose owner recorded no time has `at: null` and stands at the end. `flow` is the plan of the current Run as a graph: its stages with their status, the routes the plan allows and the ones the Run took. `unreadable` names the parts that could not be read.
