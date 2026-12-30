@@ -15,6 +15,7 @@ enum RepositorySetupDiagnosticKind: string
     case PHP_RUNTIME = 'php_runtime';
     case COMPOSER = 'composer';
     case GIT = 'git';
+    case SAVED_FILES = 'saved_files';
     case GIT_INTEGRATION = 'git_integration';
     case MAKE = 'make';
     case SOURCE_ASSETS = 'source_assets';

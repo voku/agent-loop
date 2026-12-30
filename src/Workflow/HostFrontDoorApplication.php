@@ -10,9 +10,12 @@ use Throwable;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\Init\InitConfigLoader;
+use voku\AgentLoop\Init\ProjectMigration;
+use voku\AgentLoop\Init\ProjectMigrationPlan;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\RunCommandInvocation;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 
@@ -55,6 +58,13 @@ final readonly class HostFrontDoorApplication
     /** @param list<string> $args */
     public function run(string $command, array $args): int
     {
+        // Saved files of an earlier version are never half read: starting or finishing work stops until they are migrated.
+        $asksForHelp = $args === ['help'] || array_intersect(['--help', '-h'], $args) !== [];
+        $pending = $asksForHelp || !in_array($command, ['enter', 'finish', 'quick'], true) ? null : ProjectMigration::pending($this->rootPath);
+        if ($pending !== null) {
+            return $this->refuseUntilMigrated($command, $args, $pending);
+        }
+
         if ($command !== 'finish') {
             return $this->respond($command, $args);
         }
@@ -62,6 +72,34 @@ final readonly class HostFrontDoorApplication
         // #1487: finish --workspace binds the reviewed worktree; the presentation built below after finish
         // returns (review page, decision card) observes it as well.
         return ObservedWorkspace::retaining($this->rootPath, fn (): int => $this->respond($command, $args));
+    }
+
+    /** @param list<string> $args */
+    private function refuseUntilMigrated(string $command, array $args, ProjectMigrationPlan $pending): int
+    {
+        if (!OptionTokens::wantsJson($args)) {
+            fwrite(STDERR, '[FAIL] ' . $command . ': ' . InitConfigLoader::oneLine($pending->summary()) . "\n"
+                . 'Next: ' . ProjectMigration::COMMAND . " (--check lists every change)\n");
+
+            return 1;
+        }
+
+        $automatic = $pending->conflicts === [];
+        $error = ['code' => $command . '.migration_required', 'owner' => 'agent-loop', 'message' => $pending->summary()];
+        echo JsonAnswer::encode([
+            'schema_version' => '1.0',
+            'command' => $command,
+            'task_id' => $command === 'quick' ? null : $this->taskIdFromArgs($args),
+            'status' => 'error',
+            'mutation_status' => 'refused',
+            'error' => $error,
+            'blockers' => [$error],
+            'next_action' => $automatic ? ProjectMigration::COMMAND : $pending->summary(),
+            'next_action_kind' => $automatic ? RunPolicyEvaluation::KIND_COMMAND : RunPolicyEvaluation::KIND_HOST_WORK,
+            'next_action_invocation' => $automatic ? (new RunCommandInvocation('agent-loop', ['setup', 'migrate']))->toArray() : null,
+        ], $args);
+
+        return 1;
     }
 
     /** @param list<string> $args */

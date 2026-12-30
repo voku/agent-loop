@@ -47,6 +47,7 @@ final readonly class RepositorySetupDiagnosticsInspector
             $this->phpRuntime(),
             $this->composer(),
             $this->git(),
+            $this->savedFiles(),
             ...$this->gitIntegration(),
             ...$this->make(),
             ...$this->sourceRoots($paths),
@@ -83,6 +84,20 @@ final readonly class RepositorySetupDiagnosticsInspector
                 'human_explanations' => $interaction['human_explanations'],
                 'offline_html_assets' => $ready ? 'readable' : 'unavailable',
             ],
+        );
+    }
+
+    private function savedFiles(): RepositorySetupDiagnostic
+    {
+        $pending = ProjectMigration::pending($this->rootPath);
+
+        return new RepositorySetupDiagnostic(
+            RepositorySetupDiagnosticKind::SAVED_FILES,
+            $pending === null ? RepositorySetupDiagnosticLevel::OK : RepositorySetupDiagnosticLevel::WARN,
+            $pending === null
+                ? 'Saved files: no migration needed'
+                : 'Saved files: ' . InitConfigLoader::oneLine($pending->summary()) . '. Run ' . ProjectMigration::COMMAND . ' --check to see every change',
+            facts: ['state' => $pending === null ? 'current' : 'migration_needed'],
         );
     }
 

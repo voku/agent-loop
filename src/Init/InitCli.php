@@ -97,6 +97,16 @@ final readonly class InitCli
                 'One question at a time: --interactive asks in the terminal; --next [--answers=<partial.json>] returns the next question for a coding host.',
             ],
         ],
+        'migrate' => [
+            'usage' => 'agent-loop setup migrate [--check] [--format=text|json]',
+            'description' => 'Bring the saved files of this project to the format this version reads: board and cards, outcome history, and the manifests of installed assets.',
+            'notes' => [
+                'enter, finish and quick check this themselves and stop with this command while a file has an earlier format.',
+                '--check changes nothing and exits 1 when a migration is needed.',
+                'A conflict needs a human. While there is one, nothing is changed.',
+                'Run it on a clean working tree and commit the result on its own.',
+            ],
+        ],
         'scaffold' => [
             'usage' => 'agent-loop setup scaffold [--agent=<agent|all>] [--prefix=<PROJECT>|--demo] [--dry-run]',
             'description' => 'Create the minimum local workflow infrastructure for a real project or an opt-in tutorial board.',
@@ -132,6 +142,7 @@ final readonly class InitCli
             'sync-policy' => (new InitSyncPolicyCommand($this->rootPath))->run($rest),
             'sync-githooks' => (new InitSyncGitHooksCommand($this->rootPath))->run($rest),
             'sync-tools' => (new InitSyncToolsCommand($this->rootPath))->run($rest),
+            'migrate' => (new InitMigrateCommand($this->rootPath))->run($rest),
             'scaffold' => (new InitScaffoldCommand($this->rootPath))->run($rest),
             'recommend' => (new InitRecommendCommand($this->rootPath))->run($rest),
             'plan' => (new InitPlanCommand($this->rootPath))->run($rest),
@@ -164,6 +175,7 @@ final readonly class InitCli
                                        [--container-image=NAME] [--container-workdir=PATH] [--container-user=NAME]
                                        [--skip-git-config] [--dry-run] [--force] [--adopt-existing]
           agent-loop setup sync-tools [--tools-root=PATH] [--tools-dir=PATH] [--config=PATH] [--dry-run] [--force] [--adopt-existing]
+          agent-loop setup migrate [--check] [--format=text|json]
           agent-loop setup scaffold [--agent=<agent|all>] [--prefix=<PROJECT>|--demo] [--dry-run]
           agent-loop setup recommend [--format=json]
           agent-loop setup plan [--format=json] [--language=<BCP47>]
@@ -191,6 +203,7 @@ final readonly class InitCli
           plan              Produce typed, source-backed read-only setup candidates with zero file edits or executions.
           apply             Update an accepted language or typed planning setting after evidence validation.
           wizard            Emit the deterministic, versioned setup questions from current evidence; with --answers, report each change and the command that owns it. --next returns one question at a time for a coding host; --interactive asks them in the terminal. Read-only.
+          migrate           Bring saved files of an earlier version (board, cards, outcome history, asset manifests) to the current format. --check only says what would change and exits 1 when a migration is needed.
           scaffold          Create minimum local workflow infrastructure. Use --prefix for a real empty board or --demo for tutorial board/task state; neither is invented by default.
         TXT;
 

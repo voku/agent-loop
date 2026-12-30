@@ -45,7 +45,7 @@ final readonly class DecisionExplanationStore
                 $this->archive($taskId, $previous);
             }
         } catch (\Throwable) {
-            // A broken legacy current.json must still be replaceable.
+            // A broken current.json must still be replaceable.
         }
         $temporary = $path . '.tmp.' . bin2hex(random_bytes(6));
         if (file_put_contents($temporary, $json) === false || !rename($temporary, $path)) {

@@ -14,6 +14,7 @@ use voku\AgentLoop\Init\HostCapability;
 use voku\AgentLoop\Init\InitSyncManifest;
 use voku\AgentLoop\Init\ManagedAssetDriftInspector;
 use voku\AgentLoop\Init\ManagedAssetSource;
+use voku\AgentLoop\Init\ProjectMigration;
 
 /**
  * @internal
@@ -109,7 +110,7 @@ final class ManagedAssetPortableProvenanceTest extends TestCase
         self::assertSame([$target], $states['stale']);
     }
 
-    public function testVersionTwoPathProvenanceRemainsReadableAndResyncMigratesToVersionThree(): void
+    public function testVersionTwoIsRefusedUntilItIsMigratedAndThenKeepsItsRecord(): void
     {
         $sourcePath = dirname(__DIR__) . '/src/Init/ManagedAssetSource.php';
         $targetRoot = $this->root . '/.claude/skills';
@@ -141,8 +142,17 @@ final class ManagedAssetPortableProvenanceTest extends TestCase
             ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n",
         );
 
+        try {
+            InitSyncManifest::load($targetRoot, 'skills', 'claude');
+            self::fail('A manifest of an earlier version must not be read.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString('Run agent-loop setup migrate.', $exception->getMessage());
+        }
+
+        self::assertCount(1, (new ProjectMigration($this->root))->apply()->steps);
+        self::assertFalse((new ProjectMigration($this->root))->plan()->isNeeded());
         $manifest = InitSyncManifest::load($targetRoot, 'skills', 'claude');
-        self::assertTrue($manifest->hasDriftEvidence());
+        self::assertSame(['skill-projection'], $manifest->requiredCapabilities());
         self::assertNull($manifest->entry($target)['source_reference'] ?? null);
         self::assertSame([$target], ManagedAssetDriftInspector::inspect($manifest, $targetRoot, 'claude', [$target])['current']);
 

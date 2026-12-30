@@ -23,6 +23,38 @@ Do not hardcode `.agent-loop/` anywhere. It is the default, not the contract.
 
 ---
 
+## Files of earlier versions are migrated, no longer read
+
+Finish or close open tasks first, then update and start from a clean working tree:
+
+```bash
+vendor/bin/agent-loop setup migrate --check   # prints what would change, changes nothing
+vendor/bin/agent-loop setup migrate
+git diff
+```
+
+Review the result and commit it on its own. A second run finds nothing. You need not remember this: `enter`, `finish`
+and `quick` stop and name the command as long as a file has an old format.
+
+What it changes:
+
+| Files | Change |
+| --- | --- |
+| Board (`agent-kanban`) | Cards move from `todo/jira/` to the card directory of the board. Old card notation and removed settings in `kanban.config.json` are rewritten. |
+| Outcome history (`agent-learning`) | Records in the format of early versions move from `outcomes.jsonl` to `outcome-summaries.jsonl`, which nothing reads. The output names guidance that such a record called harmful; Recall no longer warns about it, so review it now. |
+| Installed assets | A manifest of version 2 becomes version 3. A manifest of version 1 is removed and the installed files stay. Then run the `setup install-assets` command that the output names. |
+
+The command changes nothing at all if one file needs your decision, for example two different cards with the same id,
+or a manifest in a directory that other projects use too. It names each such file and what to do.
+
+These are not migrated, because they can be built again: compiled Recall output (`enter` compiles it) and the map
+(`map refresh`). Output in a shared `recall/current/` directory is ignored, so you can delete that directory.
+
+If a script of yours calls `agent-loop recall log-outcome` with a draft that it wrote itself: the draft needs the
+`compilation_id` of the briefing.
+
+---
+
 ## Stricter checks for tests and for `.agent-loop/init.json`
 
 Finish open `quick` tasks before you update. If `.agent-loop/init.json` or `.agent-loop/githooks.json` had an

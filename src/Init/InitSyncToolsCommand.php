@@ -177,7 +177,7 @@ final readonly class InitSyncToolsCommand
         }
 
         if (!$dryRun) {
-            $manifest->write($entries);
+            $manifest->writePathList($entries);
         }
 
         $this->reportNextSteps($toolsDir, $entries);

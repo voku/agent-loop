@@ -222,7 +222,7 @@ final readonly class ManagedAssetPlanner
             return null;
         }
         $reason = ClaudeHookRegistrationProjector::oldInstallRefusal(
-            InitSyncManifest::load($target->targetRoot, $target->kind->value, $target->host),
+            InitSyncManifest::load($target->targetRoot, $target->kind->value, $target->host)->managedEntries(),
         );
 
         return $reason === null ? null : new ManagedAssetOperation(
