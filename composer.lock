@@ -1193,16 +1193,16 @@
         },
         {
             "name": "voku/agent-map",
-            "version": "0.26.22",
+            "version": "0.26.23",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-map.git",
-                "reference": "b40d780ba8f9c50017da03e5ca2647743b83c255"
+                "reference": "5b22616af693b52c2cd86eac0be450e2c18b9476"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-map/zipball/b40d780ba8f9c50017da03e5ca2647743b83c255",
-                "reference": "b40d780ba8f9c50017da03e5ca2647743b83c255",
+                "url": "https://api.github.com/repos/voku/agent-map/zipball/5b22616af693b52c2cd86eac0be450e2c18b9476",
+                "reference": "5b22616af693b52c2cd86eac0be450e2c18b9476",
                 "shasum": ""
             },
             "require": {
@@ -1266,8 +1266,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-30T09:33:00+00:00",
-            "published-time": "2026-12-30T09:42:03+00:00"
+            "time": "2026-12-30T15:02:54+00:00",
+            "published-time": "2026-12-30T15:14:03+00:00"
         },
         {
             "name": "voku/agent-recall-compiler",
