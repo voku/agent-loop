@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.26.0] - 2026-12-30
 
 ### Added
 
@@ -7,6 +7,7 @@
 ### Changed
 
 - **Breaking:** A card a named human moves from a lane of work to BLOCKED pauses its task, as a move back to READY does. The default board permits no move from DOING back to READY, so a running task could not be paused there, and the agent went on while the card was in BLOCKED. A task whose card is in BLOCKED that way asks for a decision at the next `enter` or `finish`.
+- Requires `voku/agent-kanban` 0.6.1. With it, `agent-loop board card update --clear=<field,...>` empties a card field, and a brief with a line that starts with `## ` is refused instead of being cut off there.
 
 ## [0.25.1] - 2026-12-30
 

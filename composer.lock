@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "5e2fb4f7222ea9600cc75ca3c9fd070a",
+    "content-hash": "8d5a5a73351179100925be4415d33fad",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1052,16 +1052,16 @@
         },
         {
             "name": "voku/agent-kanban",
-            "version": "0.6.0",
+            "version": "0.6.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-kanban.git",
-                "reference": "43f6420eed721a8bee1eaedd32abdee1db02edcd"
+                "reference": "1f8e18d27f8c43269820b82b99446bc92fcf954b"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/43f6420eed721a8bee1eaedd32abdee1db02edcd",
-                "reference": "43f6420eed721a8bee1eaedd32abdee1db02edcd",
+                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/1f8e18d27f8c43269820b82b99446bc92fcf954b",
+                "reference": "1f8e18d27f8c43269820b82b99446bc92fcf954b",
                 "shasum": ""
             },
             "require": {
@@ -1117,7 +1117,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-30T08:53:25+00:00"
+            "time": "2026-12-30T11:40:59+00:00"
         },
         {
             "name": "voku/agent-learning",
