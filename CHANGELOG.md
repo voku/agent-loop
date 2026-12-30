@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Added
+
+- `workflow status <task> --format=json` reports in `human_actions` what a human can do without being asked: the board move that pauses the task and the Run to give up. The decision of a paused task names the move that continues it as `task_validity.resume`. A user interface can offer both without reading a command text.
+
+### Changed
+
+- **Breaking:** A card a named human moves from a lane of work to BLOCKED pauses its task, as a move back to READY does. The default board permits no move from DOING back to READY, so a running task could not be paused there, and the agent went on while the card was in BLOCKED. A task whose card is in BLOCKED that way asks for a decision at the next `enter` or `finish`.
+
 ## [0.25.1] - 2026-12-30
 
 ### Changed

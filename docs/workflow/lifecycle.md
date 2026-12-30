@@ -795,8 +795,9 @@ who moved a card through agent-kanban: `agent-loop board card move <id>
 `agent-loop`. While the task has an open governed Run of an approved Contract,
 its card can wait in BACKLOG, READY, TODO or PLANNED:
 
-- A card a named human moved there out of work, from DOING, REVIEW or another
-  lane of work, pauses the task. No Loop command moves it back. `enter`,
+- A card a named human moved there or to BLOCKED out of work, from DOING, REVIEW
+  or another lane of work, pauses the task. The default board permits no move
+  from DOING back to READY; BLOCKED is the way to pause there. No Loop command moves it back. `enter`,
   `finish` and the writers stop at the human decision `board.task_card_paused`.
   `workflow status` shows the board as `paused`, with `paused_by` and
   `moved_from`. The card offers these choices:
@@ -815,8 +816,28 @@ its card can wait in BACKLOG, READY, TODO or PLANNED:
   `agent-loop enter <task-id>` as the repair. Loop moves nothing once the Run
   is complete, while someone else's live claim holds the card, or where the
   board permits no move toward the active lane.
-- A card a named human put in BLOCKED stays there, even when `enter` prepares
-  the Run. Loop moves a card in BLOCKED only when it got there without a name.
+- A card a named human put in BLOCKED before its Run existed stays there, even
+  when `enter` prepares the Run. If the card came from a lane of work, that
+  `enter` finds the task paused and asks. Loop moves a card in BLOCKED only when
+  it got there without a name.
+
+For a user interface, `workflow status <task-id> --format=json` reports what a
+human can do without being asked, as `human_actions`:
+
+- `pause`: `card_id`, `lane`, `card_revision` and `board` for the move that
+  pauses the task, `agent-loop board card move <card_id> --to=<lane>
+  --actor=<human> --expected-revision=<card_revision>` (with `--board=<board>`
+  unless `board` is null);
+- `abandon`: `run_id` for `agent-loop workflow retire <task-id> --run <run_id>
+  --status abandoned --reason <reason> --by <human>`.
+
+Each is null when it is not possible now: `pause` also while the task is paused
+or its current Contract revision is not approved, or when no lane would accept
+the card as it is.
+A paused task's decision names the move that continues it in
+`human_decision.subject.task_validity`: `card_id` there, and `resume` with
+`lane`, `card_revision` and `board`. `resume` is null when the board permits no
+way back to the active lane.
 
 ## Validation Evidence
 
