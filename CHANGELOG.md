@@ -1,12 +1,14 @@
 ## [Unreleased]
 
-### Fixed
-
-- `enter --target <Class>` lists the files that only read a constant or an enum case of the class. Before, a file that used nothing but `Limits::MAX` was missing, because the project map did not record such reads. Run `agent-loop map build` once: an older map gives the old answer until a source file changes.
+## [0.25.1] - 2026-12-30
 
 ### Changed
 
 - Requires `voku/agent-map` 0.26.22. With it, `agent-loop map impact`, `map context` and `map tests` of a constructor find the `new` that runs it, also in a parameter default, and `map tests` finds the tests that call a function.
+
+### Fixed
+
+- `enter --target <Class>` lists the files that only read a constant or an enum case of the class. Before, a file that used nothing but `Limits::MAX` was missing, because the project map did not record such reads. Run `agent-loop map build` once: an older map gives the old answer until a source file changes.
 
 ## [0.25.0] - 2026-12-30
 
