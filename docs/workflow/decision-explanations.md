@@ -243,10 +243,10 @@ On resuming an approved Contract from revision 2 onward, the continuation prompt
 
 For a user interface, the JSON has two more parts:
 
-- `events`: everything that happened to the task in one list, the newest first. Each event has `at`, `owner` (`agent-kanban`, `agent-loop` or `agent-learning`), `kind`, `title`, `by`, `detail` and the Contract `revision` it belongs to. The time is the one its owner recorded. `at` is null when none was recorded, as for the archiving of a card; such an event stands at the end, because its place in the order is not known.
+- `events`: what is recorded about the task in one list, the newest first. Each event has `at`, `owner` (`agent-kanban`, `agent-loop` or `agent-learning`), `kind`, `title`, `by`, `detail` and the Contract `revision` it belongs to. The time is the one its owner recorded. `at` is null when none was recorded, as for the archiving of a card; such an event stands at the end, because its place in the order is not known.
 - `flow`: the plan of the current Run as a graph, or null without one. `stages` have the status `done`, `current`, `waiting` or `pending`. `routes` are what the plan allows, a null `to` being its end, and `human_only` marks a route that only a human can take. `transitions` are the accepted results in order; `routes` in each names the routes the Run took because of it, as indexes into the list of routes.
 
-`unreadable` names the parts that could not be read, for example `run of revision 1`. An empty list means that nothing is missing. A task with a card and no Contract has an empty list of `revisions`.
+`unreadable` names the parts that could not be read, for example `run of revision 1`, and what could be read is still there. An empty list means that nothing failed to be read. A record that was deleted, such as the archive of an old Run, cannot be named. A task with a card and no Contract has an empty list of `revisions`.
 
 File and method searches identify related scopes, including proposals. Use an up-to-date agent-map index for methods. Commit lookup compares the Git tree with recorded candidate trees. Several commits can share a tree. None of these matches establishes the origin or purpose of a line of code.
 

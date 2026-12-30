@@ -80,8 +80,13 @@ final readonly class WorkflowHistoryCommand
     private function facts(string $task): array
     {
         $timeline = (new TaskTimeline($this->rootPath))->forTask($task);
-        $hasContract = (new TaskContractStore($this->rootPath))->find($task) !== null;
-        if (!$hasContract && $timeline['events'] === [] && $timeline['unreadable'] === []) {
+        $revisions = [];
+        try {
+            $revisions = (new TaskContractStore($this->rootPath))->find($task) === null ? [] : (new DecisionHistory($this->rootPath))->revisions($task);
+        } catch (Throwable) {
+            $timeline['unreadable'][] = 'revisions';
+        }
+        if ($revisions === [] && $timeline['events'] === [] && $timeline['unreadable'] === []) {
             throw new RuntimeException('No Contract, card or Learning record exists for task ' . $task . '.');
         }
         $flow = null;
@@ -96,7 +101,7 @@ final readonly class WorkflowHistoryCommand
             'command' => 'workflow history',
             'task' => $task,
             'authority' => 'none',
-            'revisions' => $hasContract ? (new DecisionHistory($this->rootPath))->revisions($task) : [],
+            'revisions' => $revisions,
             'events' => $timeline['events'],
             'flow' => $flow,
             'unreadable' => $timeline['unreadable'],

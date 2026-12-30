@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
+use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\TaskTimeline;
 use voku\AgentLoop\Workflow\WorkflowHistoryCommand;
@@ -95,6 +96,26 @@ final class TaskTimelineTest extends TestCase
         $timeline = (new TaskTimeline($this->root))->forTask(self::TASK);
         self::assertSame(['card'], $timeline['unreadable']);
         self::assertSame(['contract_planned'], array_column($timeline['events'], 'kind'));
+    }
+
+    public function testADamagedContractHidesNeitherTheOtherRevisionNorTheCard(): void
+    {
+        $this->card('cards', "- **Created:** 2026-01-02T10:00:00+00:00\n");
+        $this->plan();
+        $contracts = new TaskContractStore($this->root);
+        $contracts->reject(self::TASK, 'Ann', 1, 'Too large.');
+        self::assertSame(2, $contracts->revise(self::TASK, 'Change less of Foo.', ['src/Foo.php'], [], ['true'], 'planner', replanRejectedRevision: 1)->revision);
+        $archived = (new ProjectLayout($this->root))->contractHistoryFile(self::TASK, 'contract.001.json');
+
+        foreach ([[$archived, ['earlier contracts', 'revisions'], [2]], [$contracts->path(self::TASK), ['contract', 'revisions', 'execution_plan'], [1, 1]]] as [$path, $gaps, $left]) {
+            $contents = (string) file_get_contents($path);
+            file_put_contents($path, '{');
+            [$exit, $facts] = $this->history();
+            file_put_contents($path, $contents);
+            self::assertSame([0, $gaps, []], [$exit, $facts['unreadable'], $facts['revisions']]);
+            self::assertSame([...$left, null], array_column($facts['events'], 'revision'));
+        }
+        self::assertSame([], $this->history()[1]['unreadable']);
     }
 
     public function testATaskNobodyKnowsIsAnErrorInJson(): void

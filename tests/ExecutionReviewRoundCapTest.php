@@ -17,9 +17,11 @@ use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\CanonicalJson;
+use voku\AgentLoop\Run\RunVerificationReceipt;
 use voku\AgentLoop\Workflow\DecisionHistory;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\ProcessReviewCommand;
+use voku\AgentLoop\Workflow\ReviewAcknowledgement;
 use voku\AgentLoop\Workflow\TaskTimeline;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
@@ -660,6 +662,40 @@ final class ExecutionReviewRoundCapTest extends TestCase
         self::assertSame([['status' => 'unavailable'], ['status' => 'unavailable']], [$ofAnotherRun, $lost]);
         file_put_contents($statePath, $state);
         self::assertSame($rows, $history->revisions('SUB-1'));
+
+        // Work can go on after a verification or an acknowledgement. The earlier one stays an event of the Run.
+        $runId = $rows[0]['execution']['run'];
+        $digest = 'sha256:' . str_repeat('a', 64);
+        $verification = $archives[0] . '/verification.json';
+        file_put_contents($verification, CanonicalJson::pretty((new RunVerificationReceipt(
+            $runId,
+            'SUB-1',
+            1,
+            $digest,
+            'satisfied',
+            [['command' => 'true', 'status' => 'passed', 'exit_code' => 0, 'executed_at' => null, 'recorded_by' => null, 'duration_ms' => null]],
+            'session',
+            '2100-01-03T00:00:00+00:00',
+            $verification,
+            $digest,
+            [['implementation_snapshot' => null, 'verdict' => 'unsatisfied', 'source_session_id' => 'session', 'verified_at' => '2100-01-01T00:00:00+00:00']],
+        ))->toArray()));
+        mkdir($archives[0] . '/review-acknowledgements/archive', 0o775, true);
+        foreach ([['ann', 2, 'review-acknowledgements/archive/' . str_repeat('b', 64) . '.json'], ['bob', 4, 'review-acknowledgement.json']] as [$by, $day, $file]) {
+            $path = $archives[0] . '/' . $file;
+            file_put_contents($path, CanonicalJson::pretty((new ReviewAcknowledgement($runId, 'SUB-1', 1, $digest, $digest, $by, '2100-01-0' . $day . 'T00:00:00+00:00', $path))->toArray()));
+        }
+        $timeline = (new TaskTimeline($this->root))->forTask('SUB-1');
+        self::assertSame([], $timeline['unreadable']);
+        self::assertSame([
+            ['review_acknowledged', 'bob', null],
+            ['verification_satisfied', null, 'true'],
+            ['review_acknowledged', 'ann', null],
+            ['verification_unsatisfied', null, 'Of an earlier implementation.'],
+        ], array_map(static fn (array $event): array => [$event['kind'], $event['by'], $event['detail']], array_slice($timeline['events'], 0, 4)));
+        $this->whileDamaged($archives[0] . '/review-acknowledgements/archive/' . str_repeat('b', 64) . '.json', function (): void {
+            self::assertSame(['run of revision 1'], (new TaskTimeline($this->root))->forTask('SUB-1')['unreadable']);
+        });
 
         // An archive that must not be read is not the same as a revision that never had a Run.
         $archive = dirname($archives[0]);

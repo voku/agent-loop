@@ -23,7 +23,7 @@ use voku\AgentLoop\Run\RunVerificationReceiptStore;
 
 /**
  * What happened to a task, in one list: its card, every Contract revision, the Run of each of them, and what was
- * learned. Each event has the time its owner recorded and is derived from nothing else. An event whose owner recorded
+ * learned. Only what is still recorded: a deleted archive leaves no trace here. Each event has the time its owner recorded and is derived from nothing else. An event whose owner recorded
  * no time has none here and stands at the end; no place in the order is guessed for it.
  *
  * For display. It records nothing and grants nothing.
@@ -59,10 +59,17 @@ final readonly class TaskTimeline
         };
         $read('card', fn (): array => $this->card($taskId));
         $revisions = [];
-        $read('contracts', function () use ($taskId, &$revisions): array {
-            $store = new TaskContractStore($this->rootPath);
-            $current = $store->find($taskId);
-            $revisions = $current === null ? [] : [...$store->supersededRevisions($taskId), $current];
+        $contracts = new TaskContractStore($this->rootPath);
+        $read('earlier contracts', static function () use ($contracts, $taskId, &$revisions): array {
+            $revisions = $contracts->supersededRevisions($taskId);
+
+            return [];
+        });
+        $read('contract', static function () use ($contracts, $taskId, &$revisions): array {
+            $current = $contracts->find($taskId);
+            if ($current !== null) {
+                $revisions[] = $current;
+            }
 
             return [];
         });
@@ -172,11 +179,18 @@ final readonly class TaskTimeline
 
         $receipt = (new RunVerificationReceiptStore($this->rootPath))->findAt($store->recordPath($run, 'verification.json'), $run->taskId);
         if ($receipt?->runId === $run->runId) {
+            foreach ($receipt->supersedes as $earlier) {
+                // Of these the owner kept the verdict and the time, not the commands.
+                $events[] = self::event($earlier['verified_at'], self::LOOP, 'verification_' . $earlier['verdict'], 'Verification ' . $earlier['verdict'], detail: 'Of an earlier implementation.', revision: $revision);
+            }
             $events[] = self::event($receipt->verifiedAt, self::LOOP, 'verification_' . $receipt->verdict, 'Verification ' . $receipt->verdict, detail: implode("\n", array_column($receipt->obligations, 'command')), revision: $revision);
         }
-        $review = (new ReviewAcknowledgementStore($this->rootPath))->findAt($store->recordPath($run, 'review-acknowledgement.json'), $run->taskId);
-        if ($review?->runId === $run->runId) {
-            $events[] = self::event($review->acknowledgedAt, self::LOOP, 'review_acknowledged', 'Review acknowledged', $review->acknowledgedBy, revision: $revision);
+        $acknowledgements = new ReviewAcknowledgementStore($this->rootPath);
+        $path = $store->recordPath($run, 'review-acknowledgement.json');
+        foreach ([...$acknowledgements->supersededAt($path, $run->taskId), $acknowledgements->findAt($path, $run->taskId)] as $review) {
+            if ($review?->runId === $run->runId) {
+                $events[] = self::event($review->acknowledgedAt, self::LOOP, 'review_acknowledged', 'Review acknowledged', $review->acknowledgedBy, $review->acknowledgedBy === ReviewAcknowledgement::FAST_PATH_ACTOR ? 'Written by finish for a quick task. Nobody reviewed it.' : null, $revision);
+            }
         }
         $learning = (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId);
         if ($learning !== null) {
