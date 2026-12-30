@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Requires `voku/agent-map` 0.26.24. Versions before 0.26.23 could call a rename `safe` that breaks code, for example if a value is `A|B`, `A` has the method and `B` answers it with `__call()`. Run `agent-loop map build` once after the update: a map that an older version built still gives the old answer, and `map stale` does not report it. `composer update voku/agent-loop --with-dependencies` also updates agent-map.
+
 ## [0.26.3] - 2026-12-30
 
 ### Fixed
