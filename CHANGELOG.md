@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.26.7] - 2026-12-30
+
+### Changed
+
+- Requires `voku/agent-map` 0.26.27. Before, `map search-index refresh` renewed only files whose own source had changed, so the search index could keep a signature whose type comes from another file, and Search ranked on it. Every existing search index is stale once after the update: run `agent-loop map search-index refresh`. Until then `enter` warns and goes on without ranked evidence. With semantic search that run also embeds every chunk again. `composer update voku/agent-loop --with-dependencies` also updates agent-map.
+
 ## [0.26.6] - 2026-12-30
 
 ### Added
