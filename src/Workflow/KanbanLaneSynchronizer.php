@@ -586,6 +586,27 @@ final readonly class KanbanLaneSynchronizer
     }
 
     /**
+     * The lane a named human moves a card in work to so that the task pauses ({@see BoardRunSync::pausedBy()}): one
+     * the board lets it enter directly and leave again toward the active lane. Lanes where work waits come before
+     * BLOCKED. Null when there is none or when the card is not in a lane of work.
+     */
+    public static function pauseLane(BoardConfig $config, Card $card): ?Lane
+    {
+        if (BoardRunSync::holdsNoWork($card->lane)) {
+            return null;
+        }
+        $policy = new TransitionPolicy($config);
+        foreach (['READY', 'TODO', 'PLANNED', 'BACKLOG', 'BLOCKED'] as $candidate) {
+            $lane = Lane::fromString($candidate);
+            if ($config->supportsLane($lane) && $policy->canTransition($card->lane, $lane) && self::resumeLane($config, $card->withLane($lane)) !== null) {
+                return $lane;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Who restored the card from the archive, and when, if a named human did so after the closed Run's close
      * (`$closedAt`, its receipt's `verified_at`) (#1406, decision (A)): agent-kanban's `Restored by` and
      * `Restored at`. An unnamed restore, one by agent-loop's own or a reserved `standing:` actor (as

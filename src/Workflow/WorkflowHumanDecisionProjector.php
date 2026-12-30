@@ -488,7 +488,7 @@ final readonly class WorkflowHumanDecisionProjector
      * governed_run, contract_revision and contract_status select the give-up commands the card offers.
      *
      * @param list<array{code: string, owner: string, message: string}> $blockers
-     * @return array{code: string, card_id: string, reason: string, archive_disposition: string|null, board_selector: string, governed_run: bool, governed_run_id: string|null, contract_revision: int|null, contract_status: string|null, resume_command: string|null}|null
+     * @return array{code: string, card_id: string, reason: string, archive_disposition: string|null, board_selector: string, governed_run: bool, governed_run_id: string|null, contract_revision: int|null, contract_status: string|null, resume_command: string|null, resume: array{lane: string, card_revision: string, board: string|null}|null}|null
      */
     private function taskValidity(string $taskId, array $blockers): ?array
     {
@@ -522,11 +522,29 @@ final readonly class WorkflowHumanDecisionProjector
                     'contract_status' => $contract?->status,
                     // #1406: the move that continues a card a named human paused, in a named human's name.
                     'resume_command' => $reason === 'card_paused' ? $this->resumeCommand($taskId) : null,
+                    'resume' => $reason === 'card_paused' ? $this->resume($taskId) : null,
                 ];
             }
         }
 
         return null;
+    }
+
+    /**
+     * The same move as facts, for a user interface that binds it to the card it showed.
+     *
+     * @return array{lane: string, card_revision: string, board: string|null}|null
+     */
+    private function resume(string $taskId): ?array
+    {
+        $listed = BoardRunSync::listedCard($this->rootPath, $taskId, $this->board);
+        $lane = $listed === null ? null : KanbanLaneSynchronizer::resumeLane($listed['context']->config, $listed['card']);
+
+        return $listed === null || $lane === null ? null : [
+            'lane' => $lane->toString(),
+            'card_revision' => $listed['card']->revision->toString(),
+            'board' => TaskValidity::boardKey($this->rootPath, $taskId, $this->board),
+        ];
     }
 
     private function resumeCommand(string $taskId): ?string

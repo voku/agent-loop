@@ -10,9 +10,11 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
+use voku\AgentKanban\Config\BoardConfig;
 use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardMove;
+use voku\AgentKanban\Domain\Lane;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLearning\FindingCreator;
 use voku\AgentLearning\RunLearningDecisionStore;
@@ -134,6 +136,7 @@ final class TaskValidityTest extends TestCase
             'contract_revision' => 1,
             'contract_status' => 'approved',
             'resume_command' => null,
+            'resume' => null,
         ], $decision['subject']['task_validity']);
         self::assertSame(['restore_card', 'supersede', 'stop'], array_column($decision['card']['choices'], 'id'));
         $giveUp = TaskValidity::giveUpCommands(self::TASK, null, 1, 'approved');
@@ -721,6 +724,57 @@ final class TaskValidityTest extends TestCase
         self::assertSame('lars', CardMove::movedBy($this->card()));
         self::assertNotContains(TaskValidity::CARD_PAUSED, array_column($payload['blockers'] ?? [], 'code'));
         self::assertSame($runId, (new GovernedRunStore($this->root))->find(self::TASK)?->runId, 'the task continues its Run');
+    }
+
+    /**
+     * The default board lets DOING go to BLOCKED but not back to READY, so BLOCKED is where a human pauses a task
+     * there. `workflow status` names the lane, the card revision and the Run a user interface binds its controls to.
+     */
+    public function testAHumanPausesAndResumesATaskOnTheDefaultBoardFromTheFactsStatusReports(): void
+    {
+        self::assertSame(['pause' => null, 'abandon' => null], $this->humanActions(), 'a task without a Run');
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $runId = (new GovernedRunStore($this->root))->find(self::TASK)?->runId;
+        $actions = $this->humanActions();
+        self::assertSame([
+            'pause' => ['card_id' => self::TASK, 'lane' => 'BLOCKED', 'card_revision' => $this->card()->revision->toString(), 'board' => null],
+            'abandon' => ['run_id' => $runId],
+        ], $actions);
+
+        $this->board(['move', self::TASK, '--to=BLOCKED', '--actor=lars', '--expected-revision=' . $actions['pause']['card_revision']]);
+        foreach (['finish', 'enter'] as $command) {
+            [$exit, $payload] = $this->frontDoor($command);
+            self::assertSame(2, $exit, $command);
+            self::assertSame('BLOCKED', $this->cardLane(), $command);
+            self::assertSame([TaskValidity::CARD_PAUSED], array_column($payload['blockers'], 'code'), $command);
+        }
+        self::assertSame(['pause' => null, 'abandon' => ['run_id' => $runId]], $this->humanActions(), 'a paused task');
+        $resume = $payload['human_decision']['subject']['task_validity']['resume'];
+        self::assertSame(['lane' => 'DOING', 'card_revision' => $this->card()->revision->toString(), 'board' => null], $resume);
+
+        $this->board(['move', self::TASK, '--to=' . $resume['lane'], '--actor=lars', '--expected-revision=' . $resume['card_revision']]);
+        [, $payload] = $this->frontDoor('finish');
+        self::assertNotContains(TaskValidity::CARD_PAUSED, array_column($payload['blockers'] ?? [], 'code'));
+        self::assertSame($runId, (new GovernedRunStore($this->root))->find(self::TASK)?->runId, 'the task continues its Run');
+
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'retire', self::TASK, '--run', (string) $runId, '--status', 'abandoned', '--reason', 'not needed', '--by', 'lars']));
+        self::assertSame(['pause' => null, 'abandon' => null], $this->humanActions(), 'an abandoned task');
+    }
+
+    /** Where the board lets work go back to a waiting lane, that lane pauses the task; one with no way back never does. */
+    public function testThePauseLaneIsOneTheBoardLetsTheCardLeaveAgain(): void
+    {
+        $lanes = ['BACKLOG', 'READY', 'DOING', 'VERIFY', 'BLOCKED'];
+        $lane = fn (array $transitions): ?string => KanbanLaneSynchronizer::pauseLane(
+            new BoardConfig('ABC', lanes: $lanes, transitions: $transitions),
+            $this->card()->withLane(Lane::fromString('DOING')),
+        )?->toString();
+
+        self::assertSame('READY', $lane(['DOING' => ['BLOCKED', 'READY'], 'READY' => ['DOING'], 'BLOCKED' => ['DOING']]));
+        self::assertSame('BLOCKED', $lane(['DOING' => ['BLOCKED', 'READY'], 'BLOCKED' => ['DOING']]));
+        self::assertNull($lane(['DOING' => ['BLOCKED', 'READY']]));
+        self::assertNull($lane(['DOING' => ['VERIFY'], 'VERIFY' => ['DOING']]));
+        self::assertNull(KanbanLaneSynchronizer::pauseLane(BoardConfig::default('ABC'), $this->card()->withLane(Lane::fromString('READY'))));
     }
 
     /** A named move out of BLOCKED or out of a waiting lane takes work forward: it pauses nothing. */
@@ -2110,6 +2164,19 @@ final class TaskValidityTest extends TestCase
         self::assertNotNull($listed, 'the card is on its board');
 
         return $listed['card'];
+    }
+
+    /** @return array<string, mixed> `human_actions` of `workflow status`, with and without --details */
+    private function humanActions(): array
+    {
+        [, $short] = LifecycleCellFixture::cliIn($this->root, ['workflow', 'status', self::TASK, '--format=json']);
+        [, $full] = LifecycleCellFixture::cliIn($this->root, ['workflow', 'status', self::TASK, '--details', '--format=json']);
+        $actions = json_decode($full, true, 512, JSON_THROW_ON_ERROR)['human_actions'];
+        self::assertSame($actions, json_decode($short, true, 512, JSON_THROW_ON_ERROR)['human_actions']);
+        self::assertIsArray($actions);
+        ksort($actions);
+
+        return ['pause' => is_array($actions['pause']) ? array_replace(array_flip(['card_id', 'lane', 'card_revision', 'board']), $actions['pause']) : null, 'abandon' => $actions['abandon']];
     }
 
     private function cardLane(): string
