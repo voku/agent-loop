@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.26.2] - 2026-12-30
+
 ### Added
 
 - `agent-loop workflow propose` lets a person write the Contract of a task in a form of a user interface, or its next revision. It takes the revision that the form showed and refuses a newer one, takes every list as it is given and keeps the fields that a form does not have. `--draft` prints what the form starts with. The result waits for approval like every candidate. An agent still uses `workflow plan`.
