@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
-use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -20,8 +19,12 @@ use voku\AgentLoop\Workflow\WorkflowDecisionTerminalRenderer;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\AnalysisFingerprint;
+use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
-use voku\AgentMap\Search\ChunkPolicy;
+use voku\AgentMap\MapArtifactPaths;
+use voku\AgentMap\Search\SearchIndexStore;
+use voku\AgentMap\Search\SearchMaintenanceRequest;
+use voku\AgentMap\Search\SearchMaintenanceService;
 use voku\AgentRecallCompiler\CompileRequest;
 use voku\AgentRecallCompiler\CompileResult;
 use voku\AgentSession\SessionStore;
@@ -504,17 +507,11 @@ CARD,
             $root . '/.agent-loop/map/php-symbols.json',
         );
 
-        $pdo = new PDO(
-            'sqlite:' . $root . '/.agent-loop/map/search.sqlite',
-            null,
-            null,
-            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
+        $artifacts = MapArtifactPaths::forProject($root, $root . '/.agent-loop/map');
+        new SearchIndexStore($artifacts->searchDatabase());
+        (new SearchMaintenanceService())->refreshIfPresent(
+            new SearchMaintenanceRequest((new IndexReader())->read($artifacts->indexJson()), $artifacts),
         );
-        $pdo->exec('CREATE TABLE search_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
-        $statement = $pdo->prepare('INSERT INTO search_meta (key, value) VALUES (:key, :value)');
-        $statement->execute(['key' => 'map_snapshot', 'value' => $snapshot]);
-        $statement->execute(['key' => 'chunk_policy_version', 'value' => (string) ChunkPolicy::VERSION]);
-        $pdo->exec('CREATE TABLE code_chunks (chunk_id TEXT PRIMARY KEY)');
     }
 
     public function testPlanFailsClosedIfCandidateRevisionChangesBeforePresentation(): void
