@@ -30,4 +30,46 @@ final readonly class ExecutionFlow
         public bool $complete,
     ) {
     }
+
+    /**
+     * @return array{
+     *     run_id: string,
+     *     profile: string,
+     *     stages: list<array{id: string, kind: string, role: string|null, review_round: bool, status: string, attempt: int|null}>,
+     *     routes: list<array{from: string, to: string|null, outcome: string, human_only: bool}>,
+     *     transitions: list<array{stage: string, attempt: int, outcome: string, at: string, routes: list<int>}>,
+     *     attention: string|null,
+     *     complete: bool
+     * }
+     */
+    public function toArray(): array
+    {
+        return [
+            'run_id' => $this->runId,
+            'profile' => $this->profile->value,
+            'stages' => array_map(static fn (ExecutionFlowStage $stage): array => [
+                'id' => $stage->id,
+                'kind' => $stage->kind->value,
+                'role' => $stage->roleId,
+                'review_round' => $stage->reviewRound,
+                'status' => $stage->status->value,
+                'attempt' => $stage->attempt,
+            ], $this->stages),
+            'routes' => array_map(static fn (ExecutionFlowRoute $route): array => [
+                'from' => $route->from,
+                'to' => $route->to,
+                'outcome' => $route->outcome->value,
+                'human_only' => $route->humanOnly,
+            ], $this->routes),
+            'transitions' => array_map(static fn (ExecutionFlowTransition $transition): array => [
+                'stage' => $transition->stageId,
+                'attempt' => $transition->attempt,
+                'outcome' => $transition->outcome->value,
+                'at' => $transition->acceptedAt,
+                'routes' => $transition->routes,
+            ], $this->transitions),
+            'attention' => $this->attention?->value,
+            'complete' => $this->complete,
+        ];
+    }
 }

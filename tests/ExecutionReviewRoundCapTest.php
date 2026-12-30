@@ -11,6 +11,7 @@ use stdClass;
 use voku\AgentLoop\Execution\AttentionKind;
 use voku\AgentLoop\Execution\AttentionResolution;
 use voku\AgentLoop\Execution\AttentionResolutionStore;
+use voku\AgentLoop\Execution\ExecutionFlowProjector;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionStateStore;
@@ -19,6 +20,7 @@ use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Workflow\DecisionHistory;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\ProcessReviewCommand;
+use voku\AgentLoop\Workflow\TaskTimeline;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
 use voku\AgentLoop\Workflow\WorkflowHistoryCommand;
@@ -607,6 +609,28 @@ final class ExecutionReviewRoundCapTest extends TestCase
         self::assertStringNotContainsString('lars', $bundle);
         self::assertStringNotContainsString('attention_resolutions', $bundle);
 
+        $facts = (new TaskTimeline($this->root))->forTask('SUB-1');
+        self::assertSame([], $facts['unreadable']);
+        self::assertSame([
+            '2 run_started', '2 contract_approved approver', '2 contract_planned planner',
+            '1 attention_resolved lars',
+            '1 stage_changes_required', '1 stage_completed', '1 stage_changes_required', '1 stage_completed',
+            '1 stage_changes_required', '1 stage_completed', '1 stage_completed',
+            '1 run_started', '1 contract_approved approver', '1 contract_planned planner',
+        ], array_values(array_filter(
+            array_map(static fn (array $event): string => trim($event['revision'] . ' ' . $event['kind'] . ' ' . $event['by']), $facts['events']),
+            // The checks before a review are stages too; how many there are is not the subject here.
+            static fn (string $event): bool => $event !== '1 stage_pass',
+        )));
+        self::assertSame('Split the change.', array_column($facts['events'], 'detail', 'kind')['attention_resolved']);
+        $flow = (new ExecutionFlowProjector())->forTask($this->root, 'SUB-1');
+        self::assertNotNull($flow);
+        self::assertSame('current', $flow->toArray()['stages'][0]['status'], 'The flow is that of the current Run.');
+        self::assertSame(
+            ['schema_version' => '1.0', 'command' => 'workflow history', 'task' => 'SUB-1', 'authority' => 'none', 'revisions' => $rows, 'events' => $facts['events'], 'flow' => $flow->toArray(), 'unreadable' => []],
+            json_decode($this->history('json'), true, 512, JSON_THROW_ON_ERROR),
+        );
+
         $record = $archives[0] . '/attention-resolutions/' . hash('sha256', $attention->id) . '.json';
         $this->whileDamaged($record, function () use ($history, $asCurrent): void {
             $unavailable = ['status' => 'unavailable'];
@@ -614,7 +638,13 @@ final class ExecutionReviewRoundCapTest extends TestCase
             self::assertStringContainsString('"attention_resolutions": { "status": "unavailable" }', $this->history());
         });
         foreach (['run.json', 'execution-state.json'] as $name) {
-            $this->whileDamaged($archives[0] . '/' . $name, function () use ($history, $rows): void {
+            $this->whileDamaged($archives[0] . '/' . $name, function () use ($history, $rows, $facts): void {
+                $gap = (new TaskTimeline($this->root))->forTask('SUB-1');
+                self::assertSame(['run of revision 1'], $gap['unreadable']);
+                self::assertSame(
+                    array_values(array_filter($facts['events'], static fn (array $event): bool => $event['revision'] === 2 || str_starts_with($event['kind'], 'contract_'))),
+                    $gap['events'],
+                );
                 $damaged = $history->revisions('SUB-1');
                 self::assertSame(['status' => 'unavailable'], $damaged[0]['execution']);
                 self::assertSame($rows[1], $damaged[1], 'A damaged archive must not hide another revision.');
