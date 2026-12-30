@@ -165,11 +165,13 @@ final readonly class InitWizardCommand
             $usage = 'Usage: agent-loop setup wizard [--answers=<file.json>] [--next] [--format=json], or agent-loop setup wizard --interactive';
             $answers = null;
             $answersVersion = null;
+            $answersFile = null;
             $next = false;
             $interactive = false;
             foreach ($tokens as $token) {
                 if (str_starts_with($token, '--answers=') && $answers === null) {
-                    [$answersVersion, $answers] = $this->readAnswers(substr($token, strlen('--answers=')));
+                    $answersFile = substr($token, strlen('--answers='));
+                    [$answersVersion, $answers] = $this->readAnswers($answersFile);
                     continue;
                 }
                 $next = $next || $token === '--next';
@@ -192,6 +194,9 @@ final readonly class InitWizardCommand
             // A skipped answer sets nothing, so it does not need the changed meaning confirmed.
             if ($answersVersion === 1 && array_key_exists('personal.language', $answers) && $answers['personal.language'] !== self::SKIP) {
                 $result['warnings'][] = '[WARN] setup wizard: this version 1 answers file sets personal.language, which now means your default language for every host session (version 1: this host session only). Write version 2 to confirm.';
+            }
+            if ($answersFile !== null && in_array(ProjectLayout::CONFIG_RELATIVE, array_column($result['changes'] ?? [], 'target'), true)) {
+                $result['apply_answers'] = ['preview' => 'vendor/bin/agent-loop setup apply --answers=' . escapeshellarg($answersFile) . ' --dry-run'];
             }
             echo self::encode($result) . "\n";
 
@@ -224,8 +229,6 @@ final readonly class InitWizardCommand
         $asked = $result['questions'];
         foreach ($asked as $position => $question) {
             if (!array_key_exists($question['id'], $answers)) {
-                $consequence = self::CONSEQUENCES[$question['id']];
-
                 return [
                     'schema' => self::SCHEMA,
                     'version' => self::VERSION,
@@ -237,10 +240,9 @@ final readonly class InitWizardCommand
                         'actions' => WizardActions::describe(
                             $question,
                             $this->recommendedProposes($answers, $question),
-                            $consequence,
+                            $question['consequence'],
                             self::REVIEW_QUESTIONS[$question['id']] ?? null,
                         ),
-                        'consequence' => $consequence,
                     ],
                     'execution' => 'not_authorized',
                     'warnings' => $result['warnings'],
@@ -334,7 +336,7 @@ final readonly class InitWizardCommand
             }
             // Raw repair values belong only in the proposed change, never in the prompt.
             unset($question['invalid_value']);
-            $question = ['order' => $order + 1, ...$question];
+            $question = ['order' => $order + 1, ...$question, 'consequence' => self::CONSEQUENCES[$question['id']]];
             if (isset($question['skipped_because'])) {
                 $skipped[] = ['id' => $question['id'], 'order' => $question['order'], 'reason' => $question['skipped_because']];
                 continue;
@@ -824,6 +826,10 @@ final readonly class InitWizardCommand
         foreach (self::REVIEW_QUESTIONS as $id => $key) {
             $section[$key] = array_key_exists($id, $answered) ? self::reviewValue($id, $answered[$id], $workingTree[$key], $invalid || isset($explicit[$id])) : $workingTree[$key];
         }
+        if (!$invalid) {
+            // No review question asks for it, so a fragment that replaces the section has to carry it along.
+            $section['documentation_paths'] = self::configRoot($this->rootPath)->review->documentation_paths ?? null;
+        }
         try {
             $proposed = InitReviewPolicySettings::proposal($section);
         } catch (RuntimeException $exception) {
@@ -1120,7 +1126,7 @@ final readonly class InitWizardCommand
                 'before' => $byId['map.languages']['current'] ?? $storedLanguages['value'] ?? null,
                 'before_source' => $byId['map.languages']['current_source'],
                 'after' => $answers['map.languages'],
-                // There is deliberately no generic init.json writer; the host edits this after review.
+                // The host edits this after review, or `setup apply --answers` writes exactly these proposals.
                 'apply' => ['status' => 'manual_review', 'fragment' => ['map' => ['languages' => $answers['map.languages']]]],
             ];
         }
@@ -1133,7 +1139,6 @@ final readonly class InitWizardCommand
                     'before' => $byId['map.paths']['current'],
                     'before_source' => $byId['map.paths']['current_source'],
                     'after' => $answers['map.paths'],
-                    // Project map scope remains an explicit proposal; setup never writes init.json.
                     'apply' => ['status' => 'manual_review', 'fragment' => ['map' => ['paths' => $answers['map.paths']]]],
                 ];
             }
@@ -1199,7 +1204,6 @@ final readonly class InitWizardCommand
                 'before' => $byId['agent_skills.optional']['current'],
                 'before_source' => $byId['agent_skills.optional']['current_source'],
                 'after' => $answers['agent_skills.optional'],
-                // Like map.paths: setup never writes init.json; the host edits it after review.
                 'apply' => ['status' => 'manual_review', 'fragment' => ['agent_skills' => $answers['agent_skills.optional']]],
             ];
             $nextActions[] = [
@@ -1716,7 +1720,7 @@ final readonly class InitWizardCommand
     }
 
     /** @return array{0: int, 1: array<string, mixed>} the file's version and its answers */
-    private function readAnswers(string $path): array
+    public function readAnswers(string $path): array
     {
         if ($path === '' || !is_file($path) || !is_readable($path)) {
             throw new InvalidArgumentException('Answers file is not a readable file: ' . $path);

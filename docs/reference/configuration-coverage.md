@@ -4,7 +4,7 @@ This page lists every setting a reader accepts in `.agent-loop/init.json`, and w
 
 The classes:
 
-- `wizard`: a wizard question proposes it. The wizard writes nothing; `setup apply` applies a reviewed fragment after confirmation.
+- `wizard`: a wizard question proposes it. The wizard writes nothing; `setup apply --answers` applies the reviewed changes after confirmation.
 
 Every setting is in this class. The optional `project.advanced` question groups the settings that need migration, add trusted inputs or relax projected restrictions, so a run that skips it is not asked about each one. Its fragments are always `manual_review`: merge them into `init.json` by hand. The Reason column says what to check before accepting such a fragment.
 
