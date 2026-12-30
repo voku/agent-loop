@@ -12,6 +12,7 @@ collects the command overview that used to live in the top-level
 vendor/bin/agent-loop help
 vendor/bin/agent-loop --version
 vendor/bin/agent-loop setup doctor
+vendor/bin/agent-loop setup migrate --check
 vendor/bin/agent-loop setup host-status --format=json
 vendor/bin/agent-loop workflow status ABC-123 --format=json
 vendor/bin/agent-loop map query SomeClass

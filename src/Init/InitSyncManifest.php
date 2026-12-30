@@ -11,13 +11,22 @@ use RecursiveIteratorIterator;
 use SplFileInfo;
 use voku\AgentLoop\PathResolver;
 
-/** @SuppressWarnings("PHPMD.StaticAccess") */
+/**
+ * Which files below one target agent-loop manages. For assets projected into a coding host the manifest records where
+ * each file came from and the digest it was written with; for files that belong to the repository itself (the evidence
+ * tools and the Git hooks) it is a plain list of paths. A host manifest of an earlier version is refused:
+ * {@see SyncManifestMigration} is the only place that reads one.
+ *
+ * @SuppressWarnings("PHPMD.StaticAccess")
+ */
 final class InitSyncManifest
 {
     private const string FILE_NAME = '.agent-loop-manifest.json';
-    private const int LEGACY_VERSION = 1;
-    private const int DRIFT_VERSION = 2;
-    private const int PORTABLE_PROVENANCE_VERSION = 3;
+    private const int PATH_LIST_VERSION = 1;
+    public const int PROJECTION_VERSION = 3;
+
+    /** @var list<string> */
+    private const array PATH_LIST_KINDS = ['tools', 'githooks'];
 
     /**
      * @param array<string, array{source_id:string|null,semantic_owner:string|null,source_path:string|null,source_reference:string|null,source_sha256:string|null,representation_sha256:string|null,adopted:bool}> $entries
@@ -29,7 +38,6 @@ final class InitSyncManifest
         private readonly string $agent,
         private array $entries,
         private array $requiredCapabilities,
-        private int $version,
         private ?string $loadedSha256 = null,
     ) {
     }
@@ -43,7 +51,7 @@ final class InitSyncManifest
     {
         $path = rtrim($targetRoot, '/') . '/' . self::FILE_NAME;
         if (!is_file($path)) {
-            return new self($path, $kind, $agent, [], [], self::PORTABLE_PROVENANCE_VERSION);
+            return new self($path, $kind, $agent, [], []);
         }
 
         $raw = file_get_contents($path);
@@ -60,8 +68,23 @@ final class InitSyncManifest
         if (!is_array($decoded)) {
             throw new InvalidArgumentException('Invalid sync manifest shape: ' . $path);
         }
+
+        return self::fromPayload($path, $decoded, $kind, $agent, hash('sha256', $raw));
+    }
+
+    /**
+     * @param array<array-key, mixed> $decoded
+     *
+     * @throws InvalidArgumentException when the payload is not a current manifest of this kind and host
+     */
+    public static function fromPayload(string $path, array $decoded, string $kind, string $agent, ?string $loadedSha256 = null): self
+    {
         $version = $decoded['version'] ?? null;
-        if (!in_array($version, [self::LEGACY_VERSION, self::DRIFT_VERSION, self::PORTABLE_PROVENANCE_VERSION], true)) {
+        $isPathList = in_array($kind, self::PATH_LIST_KINDS, true);
+        if (!$isPathList && in_array($version, SyncManifestMigration::OLD_VERSIONS, true)) {
+            throw new InvalidArgumentException('Sync manifest of an earlier version: ' . $path . '. Run ' . ProjectMigration::COMMAND . '.');
+        }
+        if ($version !== ($isPathList ? self::PATH_LIST_VERSION : self::PROJECTION_VERSION)) {
             throw new InvalidArgumentException('Unsupported sync manifest version: ' . $path);
         }
         if (($decoded['kind'] ?? null) !== $kind || ($decoded['agent'] ?? null) !== $agent) {
@@ -73,29 +96,25 @@ final class InitSyncManifest
             throw new InvalidArgumentException('Sync manifest entries must be a list: ' . $path);
         }
 
-        $entries = match ($version) {
-            self::LEGACY_VERSION => self::parseLegacyEntries($rawEntries, $path),
-            self::DRIFT_VERSION => self::parseDriftEntries($rawEntries, $path, false),
-            self::PORTABLE_PROVENANCE_VERSION => self::parseDriftEntries($rawEntries, $path, true),
-        };
-
-        $requiredCapabilities = [];
-        if ($version !== self::LEGACY_VERSION) {
-            $rawCapabilities = $decoded['required_capabilities'] ?? [];
-            if (!is_array($rawCapabilities) || !array_is_list($rawCapabilities)) {
-                throw new InvalidArgumentException('Sync manifest required_capabilities must be a list: ' . $path);
-            }
-            foreach ($rawCapabilities as $capability) {
-                if (!is_string($capability) || trim($capability) === '') {
-                    throw new InvalidArgumentException('Sync manifest capability must be a non-empty string: ' . $path);
-                }
-                $requiredCapabilities[] = $capability;
-            }
-            $requiredCapabilities = array_values(array_unique($requiredCapabilities));
-            sort($requiredCapabilities, SORT_STRING);
+        if ($isPathList) {
+            return new self($path, $kind, $agent, self::parsePathList($rawEntries, $path), [], $loadedSha256);
         }
 
-        return new self($path, $kind, $agent, $entries, $requiredCapabilities, $version, hash('sha256', $raw));
+        $requiredCapabilities = [];
+        $rawCapabilities = $decoded['required_capabilities'] ?? [];
+        if (!is_array($rawCapabilities) || !array_is_list($rawCapabilities)) {
+            throw new InvalidArgumentException('Sync manifest required_capabilities must be a list: ' . $path);
+        }
+        foreach ($rawCapabilities as $capability) {
+            if (!is_string($capability) || trim($capability) === '') {
+                throw new InvalidArgumentException('Sync manifest capability must be a non-empty string: ' . $path);
+            }
+            $requiredCapabilities[] = $capability;
+        }
+        $requiredCapabilities = array_values(array_unique($requiredCapabilities));
+        sort($requiredCapabilities, SORT_STRING);
+
+        return new self($path, $kind, $agent, self::parseProjections($rawEntries, $path), $requiredCapabilities, $loadedSha256);
     }
 
     public function isManaged(string $entry): bool
@@ -128,11 +147,6 @@ final class InitSyncManifest
         sort($stale, SORT_STRING);
 
         return $stale;
-    }
-
-    public function hasDriftEvidence(): bool
-    {
-        return $this->version !== self::LEGACY_VERSION;
     }
 
     /** @return list<string> */
@@ -188,25 +202,23 @@ final class InitSyncManifest
     }
 
     /**
-     * Legacy writer retained for repository-local manifests that are not host projections.
+     * Records the files of the repository itself (the evidence tools and the Git hooks) as a list of paths.
      *
      * @param list<string> $entries
      */
-    public function write(array $entries): void
+    public function writePathList(array $entries): void
     {
         $entries = array_values(array_unique($entries));
         sort($entries, SORT_STRING);
 
         $this->writePayload([
-            'version' => self::LEGACY_VERSION,
+            'version' => self::PATH_LIST_VERSION,
             'kind' => $this->kind,
             'agent' => $this->agent,
             'entries' => $entries,
         ]);
 
-        $this->entries = self::parseLegacyEntries($entries, $this->path);
-        $this->requiredCapabilities = [];
-        $this->version = self::LEGACY_VERSION;
+        $this->entries = self::parsePathList($entries, $this->path);
     }
 
     /**
@@ -302,26 +314,24 @@ final class InitSyncManifest
             $entries[$target] = $entry;
         }
 
-        if ($this->hasDriftEvidence()) {
-            foreach ($retainedEntries as $target) {
-                $existing = $this->entries[$target] ?? null;
-                if ($existing !== null && !isset($entries[$target])) {
-                    $entries[$target] = $existing;
-                }
+        foreach ($retainedEntries as $target) {
+            $existing = $this->entries[$target] ?? null;
+            if ($existing !== null && !isset($entries[$target])) {
+                $entries[$target] = $existing;
             }
         }
 
         ksort($entries, SORT_STRING);
         $records = [];
         foreach ($entries as $target => $entry) {
-            $records[] = self::projectionRecord($target, $entry, self::PORTABLE_PROVENANCE_VERSION);
+            $records[] = self::projectionRecord($target, $entry);
         }
 
         $capabilityValues = array_values(array_unique($capabilityValues));
         sort($capabilityValues, SORT_STRING);
 
         $this->writePayload([
-            'version' => self::PORTABLE_PROVENANCE_VERSION,
+            'version' => self::PROJECTION_VERSION,
             'kind' => $this->kind,
             'agent' => $this->agent,
             'required_capabilities' => $capabilityValues,
@@ -330,7 +340,6 @@ final class InitSyncManifest
 
         $this->entries = $entries;
         $this->requiredCapabilities = $capabilityValues;
-        $this->version = self::PORTABLE_PROVENANCE_VERSION;
     }
 
     /**
@@ -359,7 +368,7 @@ final class InitSyncManifest
     }
 
     /**
-     * Drops entries from a drift-evidence manifest, keeping every other record
+     * Drops entries from a host manifest, keeping every other record
      * exactly as it was.
      *
      * Uninstall needs this because a partial removal must leave the retained
@@ -372,12 +381,6 @@ final class InitSyncManifest
      */
     public function removeEntries(array $entriesToRemove): void
     {
-        if (!$this->hasDriftEvidence()) {
-            throw new InvalidArgumentException(
-                'Refusing to rewrite a manifest without drift evidence: ' . $this->path,
-            );
-        }
-
         $removal = array_fill_keys($entriesToRemove, true);
         $retained = [];
         foreach ($this->entries as $target => $entry) {
@@ -401,11 +404,11 @@ final class InitSyncManifest
         ksort($retained, SORT_STRING);
         $records = [];
         foreach ($retained as $target => $entry) {
-            $records[] = self::projectionRecord($target, $entry, $this->version);
+            $records[] = self::projectionRecord($target, $entry);
         }
 
         $this->writePayload([
-            'version' => $this->version,
+            'version' => self::PROJECTION_VERSION,
             'kind' => $this->kind,
             'agent' => $this->agent,
             'required_capabilities' => $this->requiredCapabilities,
@@ -519,7 +522,7 @@ final class InitSyncManifest
      * @param list<mixed> $rawEntries
      * @return array<string, array{source_id:null,semantic_owner:null,source_path:null,source_reference:null,source_sha256:null,representation_sha256:null,adopted:false}>
      */
-    private static function parseLegacyEntries(array $rawEntries, string $path): array
+    private static function parsePathList(array $rawEntries, string $path): array
     {
         $entries = [];
         foreach ($rawEntries as $entry) {
@@ -545,7 +548,7 @@ final class InitSyncManifest
      * @param list<mixed> $rawEntries
      * @return array<string, array{source_id:string,semantic_owner:string,source_path:string|null,source_reference:string|null,source_sha256:string,representation_sha256:string,adopted:bool}>
      */
-    private static function parseDriftEntries(array $rawEntries, string $path, bool $portableProvenance): array
+    private static function parseProjections(array $rawEntries, string $path): array
     {
         $entries = [];
         foreach ($rawEntries as $record) {
@@ -556,7 +559,7 @@ final class InitSyncManifest
             $sourceId = $record['source_id'] ?? null;
             $owner = $record['semantic_owner'] ?? null;
             $sourcePath = $record['source_path'] ?? null;
-            $sourceReference = $portableProvenance ? ($record['source_reference'] ?? null) : null;
+            $sourceReference = $record['source_reference'] ?? null;
             $sourceSha = $record['source_sha256'] ?? null;
             $representationSha = $record['representation_sha256'] ?? null;
             $adopted = $record['adopted'] ?? false;
@@ -565,18 +568,14 @@ final class InitSyncManifest
                     throw new InvalidArgumentException('Sync manifest projection metadata must use non-empty strings: ' . $path);
                 }
             }
-            if ($portableProvenance) {
-                if ($sourcePath !== null && (!is_string($sourcePath) || trim($sourcePath) === '')) {
-                    throw new InvalidArgumentException('Sync manifest source_path must be null or a non-empty string: ' . $path);
-                }
-                if ($sourceReference !== null && (!is_string($sourceReference) || trim($sourceReference) === '')) {
-                    throw new InvalidArgumentException('Sync manifest source_reference must be null or a non-empty string: ' . $path);
-                }
-                if (($sourcePath === null) === ($sourceReference === null)) {
-                    throw new InvalidArgumentException('Sync manifest projection must contain exactly one source locator: ' . $path);
-                }
-            } elseif (!is_string($sourcePath) || trim($sourcePath) === '') {
-                throw new InvalidArgumentException('Sync manifest projection metadata must use non-empty strings: ' . $path);
+            if ($sourcePath !== null && (!is_string($sourcePath) || trim($sourcePath) === '')) {
+                throw new InvalidArgumentException('Sync manifest source_path must be null or a non-empty string: ' . $path);
+            }
+            if ($sourceReference !== null && (!is_string($sourceReference) || trim($sourceReference) === '')) {
+                throw new InvalidArgumentException('Sync manifest source_reference must be null or a non-empty string: ' . $path);
+            }
+            if (($sourcePath === null) === ($sourceReference === null)) {
+                throw new InvalidArgumentException('Sync manifest projection must contain exactly one source locator: ' . $path);
             }
             if (!is_bool($adopted)) {
                 throw new InvalidArgumentException('Sync manifest adopted flag must be boolean: ' . $path);
@@ -608,22 +607,18 @@ final class InitSyncManifest
      * @param array{source_id:string|null,semantic_owner:string|null,source_path:string|null,source_reference:string|null,source_sha256:string|null,representation_sha256:string|null,adopted:bool} $entry
      * @return array<string, string|bool|null>
      */
-    private static function projectionRecord(string $target, array $entry, int $version): array
+    private static function projectionRecord(string $target, array $entry): array
     {
-        $record = [
+        return [
             'target' => $target,
             'source_id' => $entry['source_id'],
             'semantic_owner' => $entry['semantic_owner'],
             'source_path' => $entry['source_path'],
+            'source_reference' => $entry['source_reference'],
+            'source_sha256' => $entry['source_sha256'],
+            'representation_sha256' => $entry['representation_sha256'],
+            'adopted' => $entry['adopted'],
         ];
-        if ($version === self::PORTABLE_PROVENANCE_VERSION) {
-            $record['source_reference'] = $entry['source_reference'];
-        }
-        $record['source_sha256'] = $entry['source_sha256'];
-        $record['representation_sha256'] = $entry['representation_sha256'];
-        $record['adopted'] = $entry['adopted'];
-
-        return $record;
     }
 
     /** @param array<string, mixed> $payload */

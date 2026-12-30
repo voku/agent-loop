@@ -47,6 +47,7 @@ final readonly class RepositorySetupDiagnosticsInspector
             $this->phpRuntime(),
             $this->composer(),
             $this->git(),
+            $this->savedFiles(),
             ...$this->gitIntegration(),
             ...$this->make(),
             ...$this->sourceRoots($paths),
@@ -86,9 +87,32 @@ final readonly class RepositorySetupDiagnosticsInspector
         );
     }
 
+    private function savedFiles(): RepositorySetupDiagnostic
+    {
+        $pending = ProjectMigration::pending($this->rootPath);
+
+        return new RepositorySetupDiagnostic(
+            RepositorySetupDiagnosticKind::SAVED_FILES,
+            $pending === null ? RepositorySetupDiagnosticLevel::OK : RepositorySetupDiagnosticLevel::WARN,
+            $pending === null
+                ? 'Saved files: no migration needed'
+                : 'Saved files: ' . InitConfigLoader::oneLine($pending->summary()) . '. Run ' . ProjectMigration::COMMAND . ' --check to see every change',
+            facts: ['state' => $pending === null ? 'current' : 'migration_needed'],
+        );
+    }
+
     private function phpRuntime(): RepositorySetupDiagnostic
     {
         $current = \PHP_VERSION;
+        if (!extension_loaded('pdo_sqlite')) {
+            // Composer checks this too, but another PHP may have installed the project than the one that runs it.
+            return new RepositorySetupDiagnostic(
+                RepositorySetupDiagnosticKind::PHP_RUNTIME,
+                RepositorySetupDiagnosticLevel::WARN,
+                'PHP: ' . $current . ' without the extension pdo_sqlite; the project map cannot be built. Install it for this PHP (Debian and Ubuntu: php-sqlite3)',
+                facts: ['version' => $current, 'minimum' => '8.3.0', 'missing_extension' => 'pdo_sqlite'],
+            );
+        }
         if (version_compare($current, '8.3.0', '>=')) {
             return new RepositorySetupDiagnostic(
                 RepositorySetupDiagnosticKind::PHP_RUNTIME,

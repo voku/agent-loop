@@ -110,6 +110,7 @@ final readonly class WorkflowStatusCommand
             'manifest' => $manifest->toArray(),
             'storage' => $details ? $storage : array_intersect_key($storage, ['state' => true, 'reason' => true]),
             ...$decision,
+            'human_actions' => (new WorkflowHumanActions($this->rootPath))->project($manifest->taskId),
         ];
     }
 

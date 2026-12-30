@@ -94,19 +94,6 @@ final class InstallAssetsDryRunPreviewTest extends TestCase
         self::assertStringContainsString('replace demo-role.md -> ' . $this->subagentTarget() . ' (adopted project-owned content; its local content would be lost)', $this->subagents(['--dry-run']));
     }
 
-    public function testEntryOfALegacyManifestIsNamedAsNotComparable(): void
-    {
-        mkdir($this->skillTarget(), 0o775, true);
-        file_put_contents($this->skillTarget() . '/SKILL.md', "# Old\n");
-        file_put_contents(dirname($this->skillTarget()) . '/.agent-loop-manifest.json', '{"version":1,"kind":"skills","agent":"codex","entries":["demo-skill"]}');
-        mkdir(dirname($this->subagentTarget()), 0o775, true);
-        file_put_contents($this->subagentTarget(), "old\n");
-        file_put_contents(dirname($this->subagentTarget()) . '/.agent-loop-manifest.json', '{"version":1,"kind":"subagents","agent":"claude","entries":["demo-role.md"]}');
-
-        self::assertStringContainsString('replace demo-skill -> ' . $this->skillTarget() . ' (local edits cannot be compared; its local content would be lost)', $this->skills(['--dry-run']));
-        self::assertStringContainsString('replace demo-role.md -> ' . $this->subagentTarget() . ' (local edits cannot be compared; its local content would be lost)', $this->subagents(['--dry-run']));
-    }
-
     public function testForcedUnmanagedEntryIsNamedAsLost(): void
     {
         mkdir($this->skillTarget(), 0o775, true);

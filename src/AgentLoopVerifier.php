@@ -356,10 +356,6 @@ final class AgentLoopVerifier
             return true;
         }
 
-        if ($this->describesTask($reader, rtrim($recallRoot, '/') . '/current', $taskId)) {
-            return true;
-        }
-
         $identity = $reader->identityPath($taskDirectory);
         echo "[FAIL] recall: active session {$sessionId} (task {$taskId}) has no compiled briefing at {$identity}\n";
 
@@ -376,16 +372,6 @@ final class AgentLoopVerifier
             return $reader->read($directory) !== null;
         } catch (RuntimeException) {
             return true;
-        }
-    }
-
-    private function describesTask(CompiledRecallOutputReader $reader, string $directory, string $taskId): bool
-    {
-        try {
-            return $reader->read($directory)?->describesTask($taskId) === true;
-        } catch (RuntimeException) {
-            // Unreadable metadata cannot prove coverage for this task.
-            return false;
         }
     }
 
@@ -445,10 +431,6 @@ final class AgentLoopVerifier
         $reader = new CompiledRecallOutputReader();
         if ($taskId !== null) {
             $taskDirs = array_filter([rtrim($recallRoot, '/') . '/' . $taskId], 'is_dir');
-            $currentDir = rtrim($recallRoot, '/') . '/current';
-            if ($taskDirs === [] && $this->describesTask($reader, $currentDir, $taskId)) {
-                $taskDirs = [$currentDir];
-            }
         } else {
             $taskDirs = glob($recallRoot . '/*', GLOB_ONLYDIR) ?: [];
         }
@@ -468,7 +450,7 @@ final class AgentLoopVerifier
 
             $directoryTaskId = basename($taskDir);
             $normalizedDirectoryTaskId = (string) preg_replace('/\.superseded-[a-f0-9]+$/', '', $directoryTaskId);
-            if ($normalizedDirectoryTaskId !== 'current' && !$output->describesTask($normalizedDirectoryTaskId)) {
+            if (!$output->describesTask($normalizedDirectoryTaskId)) {
                 echo '[INFO] recall: ' . $output->identityPath() . " does not describe directory name '{$directoryTaskId}'\n";
             }
 

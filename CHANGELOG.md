@@ -4,6 +4,67 @@
 
 - CLI `setup install-assets` writes precise Git ignore rules for reproducible package-owned skill and subagent files in project-local target directories instead of leaving them in the consumer's untracked changes. Custom and adopted assets, mixed ownership manifests, user ignore rules, and already tracked files stay visible under their existing Git policy. Dry-run writes nothing; a new scaffold also ignores the local init override. Existing scaffold policy and typed setup install/uninstall plans are unchanged.
 
+## [0.26.2] - 2026-12-30
+
+### Added
+
+- `agent-loop workflow propose` lets a person write the Contract of a task in a form of a user interface, or its next revision. It takes the revision that the form showed and refuses a newer one, takes every list as it is given and keeps the fields that a form does not have. `--draft` prints what the form starts with. The result waits for approval like every candidate. An agent still uses `workflow plan`.
+- `agent-loop workflow scope <task>` names the files outside the scope of the Contract that can notice a change inside it, as the project map knows them. A directory in the scope counts with all its files. It says how many files the map covers, and when the map is missing, damaged or older than the files.
+- `agent-loop workflow context <task> --explain` says why the agent got its context: which guidance, rules and earlier cases Recall took or left out and for which reason, and what could not be read or had no room. It says when Recall compiled that for another revision of the Contract.
+
+## [0.26.1] - 2026-12-30
+
+### Added
+
+- `workflow history <task> --format json` has two new parts. `events` is what is recorded about the task in one list, the newest first: its card, every Contract revision and the decision about it, the Run of each revision with its stage results and the stops a human answered, and what was learned. An event whose owner recorded no time has `at: null` and stands at the end. `flow` is the plan of the current Run as a graph: its stages with their status, the routes the plan allows and the ones the Run took. `unreadable` names the parts that could not be read.
+- The same command answers for a task that has a card but no Contract yet, and reports an error as JSON. Its document has `schema_version` 1.0 now.
+
+## [0.26.0] - 2026-12-30
+
+### Added
+
+- `workflow status <task> --format=json` reports in `human_actions` what a human can do without being asked: the board move that pauses the task and the Run to give up. The decision of a paused task names the move that continues it as `task_validity.resume`. A user interface can offer both without reading a command text.
+
+### Changed
+
+- **Breaking:** A card a named human moves from a lane of work to BLOCKED pauses its task, as a move back to READY does. The default board permits no move from DOING back to READY, so a running task could not be paused there, and the agent went on while the card was in BLOCKED. A task whose card is in BLOCKED that way asks for a decision at the next `enter` or `finish`.
+- Requires `voku/agent-kanban` 0.6.1. With it, `agent-loop board card update --clear=<field,...>` empties a card field, and a brief with a line that starts with `## ` is refused instead of being cut off there.
+
+## [0.25.1] - 2026-12-30
+
+### Changed
+
+- Requires `voku/agent-map` 0.26.22. With it, `agent-loop map impact`, `map context` and `map tests` of a constructor find the `new` that runs it, also in a parameter default, and `map tests` finds the tests that call a function.
+
+### Fixed
+
+- `enter --target <Class>` lists the files that only read a constant or an enum case of the class. Before, a file that used nothing but `Limits::MAX` was missing, because the project map did not record such reads. Run `agent-loop map build` once: an older map gives the old answer until a source file changes.
+
+## [0.25.0] - 2026-12-30
+
+### Added
+
+- `agent-loop setup migrate` rewrites every file on disk that has the format of an earlier version: the board (cards, directories and `kanban.config.json`), the Learning outcome history and the manifests of the installed agent assets. The package that owns a file decides what changes. `--check` changes nothing, prints the list and exits with 1 when something is to be done; `--format=json` prints both as JSON. If one file needs a person, nothing is changed.
+- The check runs by itself. `enter`, `finish` and `quick` stop with `<command>.migration_required` and name `agent-loop setup migrate` as the next action. `setup status`, `setup doctor` and `setup host-status` name it too.
+
+### Changed
+
+- **Breaking:** Requires `voku/agent-kanban` 0.6, `voku/agent-learning` 0.28, `voku/agent-recall-compiler` 0.32 and `voku/agent-session` 0.7.8. The first three no longer read the files of earlier versions. Run `agent-loop setup migrate` once after the update; see [UPGRADING.md](UPGRADING.md).
+- `agent-loop session list --format=json` prints JSON, `agent-loop session <command> --help` prints the help instead of running the command, and an unknown option is refused.
+
+### Fixed
+
+- Every `agent-loop workflow` command reads `--by=me` as well as `--by me`, and `--format=json` as well as `--format json`. Most of them refused the first form as an unknown option, `workflow report` and `workflow history` even for `--format`, although `quick`, `enter`, `session` and `setup` accept it.
+- `setup doctor` names the PHP extension `pdo_sqlite` when it is missing. Without it `map build` fails with `could not find driver`.
+- A manifest of installed assets that is damaged or cannot be read stops `enter`, `finish` and `quick`, and `setup migrate` and `setup host-status` name the file. `host-status` ended with exit code 1 and without JSON. The typed install plan is blocked too, because nothing says which files were changed locally.
+- A command that refuses the files of the project, for example `board summary` on a board with a symbolic link, prints the reason. It printed a PHP stack trace.
+
+### Removed
+
+- **Breaking:** A manifest of installed assets with version 1 or 2 is refused. `setup migrate` rewrites version 2. Version 1 never recorded where a file came from, so the command removes that manifest, keeps the installed files and names the `install-assets` command that takes them over.
+- **Breaking:** Compiled Recall output in a shared `current` directory is no longer read. Each task has its own directory, `<recall root>/<task-id>/`. Delete an old `current`: `verify` without a task id still checks it.
+- `kanban.config.json` no longer knows `legacyCardDirectory`.
+
 ## [0.24.14] - 2026-12-28
 
 ### Fixed

@@ -865,6 +865,17 @@ final class GovernedRunStore
         return $current?->contractRevision === $revision ? $current : null;
     }
 
+    /** A record beside the Run's run.json, which is in the archive once a newer revision has been entered. */
+    public function recordPath(GovernedRun $run, string $name): string
+    {
+        $path = dirname($run->path) . '/' . $name;
+        if (file_exists($path) && !(new ProjectLayout($this->rootPath))->isRunPathWithinRunsRoot($path)) {
+            throw new RuntimeException('Run record is outside the runs directory: ' . $path);
+        }
+
+        return $path;
+    }
+
     /** The Contract revision an archived Run was replaced at, as its supersession record names it. */
     private function supersededRevision(string $path): ?int
     {

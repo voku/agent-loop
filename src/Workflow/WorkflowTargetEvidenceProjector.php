@@ -36,6 +36,7 @@ final readonly class WorkflowTargetEvidenceProjector
     private const array REFERENCE_KINDS = [
         'calls',
         'property_access',
+        'class_constant_access',
         'instantiates',
         'references_type',
         'extends',
@@ -345,8 +346,10 @@ final readonly class WorkflowTargetEvidenceProjector
         foreach ($symbol->methods as $method) {
             $ids[] = $symbol->methodId($method);
         }
-        foreach ($map->outgoing($typeId, 'declares_property') as $relation) {
-            array_push($ids, ...$relation->targetIds);
+        foreach (['declares_property', 'declares_class_constant'] as $kind) {
+            foreach ($map->outgoing($typeId, $kind) as $relation) {
+                array_push($ids, ...$relation->targetIds);
+            }
         }
 
         return array_values(array_unique($ids));

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "aa440d8b9a00af7d82a8bb07f1d2df52",
+    "content-hash": "8d5a5a73351179100925be4415d33fad",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1052,16 +1052,16 @@
         },
         {
             "name": "voku/agent-kanban",
-            "version": "0.5.9",
+            "version": "0.6.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-kanban.git",
-                "reference": "5535db57e3211bc407c38974f2a24b6ee3d21754"
+                "reference": "81902f1c77299e34838e73e4664a2e3961cf6b21"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/5535db57e3211bc407c38974f2a24b6ee3d21754",
-                "reference": "5535db57e3211bc407c38974f2a24b6ee3d21754",
+                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/81902f1c77299e34838e73e4664a2e3961cf6b21",
+                "reference": "81902f1c77299e34838e73e4664a2e3961cf6b21",
                 "shasum": ""
             },
             "require": {
@@ -1117,20 +1117,21 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-18T11:10:36+00:00"
+            "time": "2026-12-30T13:22:37+00:00",
+            "published-time": "2026-12-30T13:23:58+00:00"
         },
         {
             "name": "voku/agent-learning",
-            "version": "0.27.5",
+            "version": "0.28.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-learning.git",
-                "reference": "c0af5efb5e9cb0c96b3b734e1c98a8d1026aed63"
+                "reference": "dff7b17414a8b50fee0bc60085f5d85eac55ddfb"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-learning/zipball/c0af5efb5e9cb0c96b3b734e1c98a8d1026aed63",
-                "reference": "c0af5efb5e9cb0c96b3b734e1c98a8d1026aed63",
+                "url": "https://api.github.com/repos/voku/agent-learning/zipball/dff7b17414a8b50fee0bc60085f5d85eac55ddfb",
+                "reference": "dff7b17414a8b50fee0bc60085f5d85eac55ddfb",
                 "shasum": ""
             },
             "require": {
@@ -1188,21 +1189,20 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-28T18:27:22+00:00",
-            "published-time": "2026-12-28T18:29:37+00:00"
+            "time": "2026-12-30T08:53:25+00:00"
         },
         {
             "name": "voku/agent-map",
-            "version": "0.26.21",
+            "version": "0.26.22",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-map.git",
-                "reference": "e31e28a7fd64f2617079925e46d58f196a65537d"
+                "reference": "b40d780ba8f9c50017da03e5ca2647743b83c255"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-map/zipball/e31e28a7fd64f2617079925e46d58f196a65537d",
-                "reference": "e31e28a7fd64f2617079925e46d58f196a65537d",
+                "url": "https://api.github.com/repos/voku/agent-map/zipball/b40d780ba8f9c50017da03e5ca2647743b83c255",
+                "reference": "b40d780ba8f9c50017da03e5ca2647743b83c255",
                 "shasum": ""
             },
             "require": {
@@ -1266,21 +1266,21 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-25T20:59:26+00:00",
-            "published-time": "2026-12-25T21:10:16+00:00"
+            "time": "2026-12-30T09:33:00+00:00",
+            "published-time": "2026-12-30T09:42:03+00:00"
         },
         {
             "name": "voku/agent-recall-compiler",
-            "version": "0.31.7",
+            "version": "0.32.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-recall-compiler.git",
-                "reference": "8b598e1b50989175999eab382238afe8026fa5d6"
+                "reference": "7268720b176975d4d6f3007d64cdb93af17a34b3"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-recall-compiler/zipball/8b598e1b50989175999eab382238afe8026fa5d6",
-                "reference": "8b598e1b50989175999eab382238afe8026fa5d6",
+                "url": "https://api.github.com/repos/voku/agent-recall-compiler/zipball/7268720b176975d4d6f3007d64cdb93af17a34b3",
+                "reference": "7268720b176975d4d6f3007d64cdb93af17a34b3",
                 "shasum": ""
             },
             "require": {
@@ -1290,10 +1290,10 @@
             "require-dev": {
                 "phpstan/phpstan": "^2.1",
                 "phpunit/phpunit": "^11.5 || ^12.0",
-                "voku/agent-learning": "^0.27.0"
+                "voku/agent-learning": "^0.28.0"
             },
             "suggest": {
-                "voku/agent-learning": "Adds LearningNotes as task precedents, validated Findings from 0.27.3 on, and one history record per compilation (^0.27)"
+                "voku/agent-learning": "Adds LearningNotes as task precedents, validated Findings, and one history record per compilation (^0.28)"
             },
             "bin": [
                 "bin/agent-recall-compiler"
@@ -1340,21 +1340,20 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-27T10:13:50+00:00",
-            "published-time": "2026-12-27T10:15:26+00:00"
+            "time": "2026-12-30T09:05:51+00:00"
         },
         {
             "name": "voku/agent-session",
-            "version": "0.7.7",
+            "version": "0.7.8",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-session.git",
-                "reference": "30ddbd77b59c63e74969cf596d8bbd5523fd87e8"
+                "reference": "352e95ac3e1ce68285094c335c72b994a79e9f3e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-session/zipball/30ddbd77b59c63e74969cf596d8bbd5523fd87e8",
-                "reference": "30ddbd77b59c63e74969cf596d8bbd5523fd87e8",
+                "url": "https://api.github.com/repos/voku/agent-session/zipball/352e95ac3e1ce68285094c335c72b994a79e9f3e",
+                "reference": "352e95ac3e1ce68285094c335c72b994a79e9f3e",
                 "shasum": ""
             },
             "require": {
@@ -1413,7 +1412,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-23T21:29:54+00:00"
+            "time": "2026-12-30T08:53:25+00:00"
         },
         {
             "name": "voku/agent-skills",
@@ -2845,16 +2844,16 @@
         },
         {
             "name": "phpunit/php-code-coverage",
-            "version": "12.5.11",
+            "version": "12.5.12",
             "source": {
                 "type": "git",
                 "url": "https://github.com/sebastianbergmann/php-code-coverage.git",
-                "reference": "b83888e09c19a07c454d8f704e065b5e86c36d4c"
+                "reference": "ec02922e836bf1a7245455bd9aa3b65e80f1ede9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sebastianbergmann/php-code-coverage/zipball/b83888e09c19a07c454d8f704e065b5e86c36d4c",
-                "reference": "b83888e09c19a07c454d8f704e065b5e86c36d4c",
+                "url": "https://api.github.com/repos/sebastianbergmann/php-code-coverage/zipball/ec02922e836bf1a7245455bd9aa3b65e80f1ede9",
+                "reference": "ec02922e836bf1a7245455bd9aa3b65e80f1ede9",
                 "shasum": ""
             },
             "require": {
@@ -2871,7 +2870,7 @@
                 "theseer/tokenizer": "^2.0.1"
             },
             "require-dev": {
-                "phpunit/phpunit": "^12.5.50"
+                "phpunit/phpunit": "^12.5.51"
             },
             "suggest": {
                 "ext-pcov": "PHP extension that provides line coverage",
@@ -2909,7 +2908,7 @@
             "support": {
                 "issues": "https://github.com/sebastianbergmann/php-code-coverage/issues",
                 "security": "https://github.com/sebastianbergmann/php-code-coverage/security/policy",
-                "source": "https://github.com/sebastianbergmann/php-code-coverage/tree/12.5.11"
+                "source": "https://github.com/sebastianbergmann/php-code-coverage/tree/12.5.12"
             },
             "funding": [
                 {
@@ -2925,8 +2924,8 @@
                     "type": "thanks_dev"
                 }
             ],
-            "time": "2026-12-25T08:18:06+00:00",
-            "published-time": "2026-12-25T08:19:48+00:00"
+            "time": "2026-12-29T05:15:00+00:00",
+            "published-time": "2026-12-29T05:20:35+00:00"
         },
         {
             "name": "phpunit/php-file-iterator",
@@ -3203,16 +3202,16 @@
         },
         {
             "name": "phpunit/phpunit",
-            "version": "12.5.51",
+            "version": "12.5.52",
             "source": {
                 "type": "git",
                 "url": "https://github.com/sebastianbergmann/phpunit.git",
-                "reference": "3f21adba3b275ccacd54111ec1e6137d73b7761d"
+                "reference": "01efeed9d1975fdc87d3c66ed67b59342c3c1609"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sebastianbergmann/phpunit/zipball/3f21adba3b275ccacd54111ec1e6137d73b7761d",
-                "reference": "3f21adba3b275ccacd54111ec1e6137d73b7761d",
+                "url": "https://api.github.com/repos/sebastianbergmann/phpunit/zipball/01efeed9d1975fdc87d3c66ed67b59342c3c1609",
+                "reference": "01efeed9d1975fdc87d3c66ed67b59342c3c1609",
                 "shasum": ""
             },
             "require": {
@@ -3225,7 +3224,7 @@
                 "phar-io/manifest": "^2.0.4",
                 "phar-io/version": "^3.2.1",
                 "php": ">=8.3",
-                "phpunit/php-code-coverage": "^12.5.11",
+                "phpunit/php-code-coverage": "^12.5.12",
                 "phpunit/php-file-iterator": "^6.0.2",
                 "phpunit/php-invoker": "^6.0.0",
                 "phpunit/php-text-template": "^5.0.1",
@@ -3240,7 +3239,7 @@
                 "sebastian/recursion-context": "^7.0.1",
                 "sebastian/type": "^6.0.4",
                 "sebastian/version": "^6.0.2",
-                "staabm/side-effects-detector": "^1.0.5"
+                "staabm/side-effects-detector": "^1.0.6"
             },
             "bin": [
                 "phpunit"
@@ -3280,7 +3279,7 @@
             "support": {
                 "issues": "https://github.com/sebastianbergmann/phpunit/issues",
                 "security": "https://github.com/sebastianbergmann/phpunit/security/policy",
-                "source": "https://github.com/sebastianbergmann/phpunit/tree/12.5.51"
+                "source": "https://github.com/sebastianbergmann/phpunit/tree/12.5.52"
             },
             "funding": [
                 {
@@ -3288,8 +3287,8 @@
                     "type": "other"
                 }
             ],
-            "time": "2026-12-25T13:18:43+00:00",
-            "published-time": "2026-12-25T13:20:56+00:00"
+            "time": "2026-12-29T06:16:55+00:00",
+            "published-time": "2026-12-29T06:19:36+00:00"
         },
         {
             "name": "psr/container",
@@ -4914,16 +4913,16 @@
         },
         {
             "name": "staabm/side-effects-detector",
-            "version": "1.0.5",
+            "version": "1.0.6",
             "source": {
                 "type": "git",
                 "url": "https://github.com/staabm/side-effects-detector.git",
-                "reference": "d8334211a140ce329c13726d4a715adbddd0a163"
+                "reference": "8436dff88fffa0ad10c9cb00adc79d2ce258032f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/staabm/side-effects-detector/zipball/d8334211a140ce329c13726d4a715adbddd0a163",
-                "reference": "d8334211a140ce329c13726d4a715adbddd0a163",
+                "url": "https://api.github.com/repos/staabm/side-effects-detector/zipball/8436dff88fffa0ad10c9cb00adc79d2ce258032f",
+                "reference": "8436dff88fffa0ad10c9cb00adc79d2ce258032f",
                 "shasum": ""
             },
             "require": {
@@ -4932,11 +4931,10 @@
             },
             "require-dev": {
                 "phpstan/extension-installer": "^1.4.3",
-                "phpstan/phpstan": "^1.12.6",
+                "phpstan/phpstan": "^2",
                 "phpunit/phpunit": "^9.6.21",
-                "symfony/var-dumper": "^5.4.43",
-                "tomasvotruba/type-coverage": "1.0.0",
-                "tomasvotruba/unused-public": "1.0.0"
+                "symfony/var-dumper": "^5.4.43|| ^6.0 || ^7.0 || ^8.0",
+                "tomasvotruba/unused-public": "^2"
             },
             "type": "library",
             "autoload": {
@@ -4954,7 +4952,7 @@
             ],
             "support": {
                 "issues": "https://github.com/staabm/side-effects-detector/issues",
-                "source": "https://github.com/staabm/side-effects-detector/tree/1.0.5"
+                "source": "https://github.com/staabm/side-effects-detector/tree/1.0.6"
             },
             "funding": [
                 {
@@ -4962,8 +4960,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2024-10-20T05:08:20+00:00",
-            "published-time": "2024-10-20T05:09:39+00:00"
+            "time": "2026-12-21T06:49:43+00:00",
+            "published-time": "2026-12-21T06:50:45+00:00"
         },
         {
             "name": "symfony/console",
@@ -5132,7 +5130,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-06-05T06:23:12+00:00"
+            "time": "2026-06-05T06:23:12+00:00",
+            "published-time": "2026-06-27T21:46:34+00:00"
         },
         {
             "name": "symfony/event-dispatcher",
@@ -6147,16 +6146,16 @@
         },
         {
             "name": "symfony/yaml",
-            "version": "v7.4.27",
+            "version": "v7.4.28",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/yaml.git",
-                "reference": "bba25f9fe739f3e6977d7a26f222a8afd7b8af4b"
+                "reference": "fa430197397517102e6b2d70bcddf4286767b71e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/yaml/zipball/bba25f9fe739f3e6977d7a26f222a8afd7b8af4b",
-                "reference": "bba25f9fe739f3e6977d7a26f222a8afd7b8af4b",
+                "url": "https://api.github.com/repos/symfony/yaml/zipball/fa430197397517102e6b2d70bcddf4286767b71e",
+                "reference": "fa430197397517102e6b2d70bcddf4286767b71e",
                 "shasum": ""
             },
             "require": {
@@ -6199,7 +6198,7 @@
             "description": "Loads and dumps YAML files",
             "homepage": "https://symfony.com",
             "support": {
-                "source": "https://github.com/symfony/yaml/tree/v7.4.27"
+                "source": "https://github.com/symfony/yaml/tree/v7.4.28"
             },
             "funding": [
                 {
@@ -6219,7 +6218,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-12-16T07:48:08+00:00"
+            "time": "2026-12-29T08:10:43+00:00",
+            "published-time": "2026-12-30T10:57:40+00:00"
         },
         {
             "name": "theseer/tokenizer",

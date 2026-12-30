@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Workflow;
 use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Domain\CardMove;
+use voku\AgentKanban\Domain\Lane;
 use voku\AgentKanban\Repository\BoardContext;
 use voku\AgentKanban\Repository\BoardContextResolver;
 use voku\AgentLoop\Run\RunManifestProjector;
@@ -18,8 +19,8 @@ use voku\AgentLoop\Run\RunManifestProjector;
  *
  * - a card a named human archived ends the Run ({@see BoardArchiveSettlement}; the pipeline's writing subcommands
  *   settle it too);
- * - a card a named human moved out of work (not out of BLOCKED) back to a lane where work waits (READY, BACKLOG)
- *   pauses the task: Loop moves nothing and TaskValidity routes it to a human decision ({@see TaskValidity::CARD_PAUSED});
+ * - a card a named human moved out of work (not out of BLOCKED) back to a lane where work waits (READY, BACKLOG), or
+ *   to BLOCKED, pauses the task: Loop moves nothing and TaskValidity routes it to a human decision ({@see TaskValidity::CARD_PAUSED});
  * - any other card that waits in such a lane while the Run is open is moved to the active lane, as `enter` does
  *   when it prepares a Run ({@see KanbanLaneSynchronizer::synchronizeWorkStart()}). workflow status and pipeline
  *   status stay read-only and report the drift with `enter` as its repair.
@@ -96,8 +97,9 @@ final readonly class BoardRunSync
 
     /**
      * Who paused the card: the name of a named move (not agent-loop's own, not a reserved `standing:` actor) that took
-     * it from a lane of work back to a lane where work waits. Null when the card was not paused that way. A move out of
-     * a waiting lane or out of BLOCKED takes work forward, so it pauses nothing.
+     * it from a lane of work back to a lane where work waits, or to BLOCKED: the way out of DOING a board has when it
+     * permits none back to READY. Null when the card was not paused that way. A move out of a waiting lane or out of
+     * BLOCKED leaves no lane of work, so it pauses nothing.
      */
     public static function pausedBy(Card $card): ?string
     {
@@ -106,8 +108,8 @@ final readonly class BoardRunSync
         if (
             $movedBy === null
             || $movedFrom === null
-            || !self::waits($card)
-            || in_array(strtoupper($movedFrom->toString()), [...self::WAITING_LANES, 'BLOCKED'], true)
+            || !self::holdsNoWork($card->lane)
+            || self::holdsNoWork($movedFrom)
         ) {
             return null;
         }
@@ -123,6 +125,12 @@ final readonly class BoardRunSync
         return $movedBy === null || $movedBy === KanbanLaneSynchronizer::ACTOR || str_starts_with($movedBy, 'standing:')
             ? null
             : $movedBy;
+    }
+
+    /** Whether no work goes on in this lane: work waits there, or it is BLOCKED. */
+    public static function holdsNoWork(Lane $lane): bool
+    {
+        return in_array(strtoupper($lane->toString()), [...self::WAITING_LANES, 'BLOCKED'], true);
     }
 
     public static function waits(Card $card): bool

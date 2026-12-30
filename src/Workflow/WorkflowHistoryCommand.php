@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\Execution\ExecutionFlowProjector;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Presentation\TerminalText;
 
@@ -34,6 +35,11 @@ final readonly class WorkflowHistoryCommand
             if (count($args) !== 1 && (count($args) !== 3 || $args[1] !== '--format' || !in_array($format, ['json', 'text', 'html', 'bundle'], true))) {
                 throw new RuntimeException('Expected workflow history <task-id> [--format text|json|html|bundle]');
             }
+            if ($format === 'json') {
+                echo json_encode($this->facts($task), self::JSON) . "\n";
+
+                return 0;
+            }
             $rows = (new DecisionHistory($this->rootPath))->revisions($task);
             if ($format === 'bundle') {
                 $items = [];
@@ -49,20 +55,55 @@ final readonly class WorkflowHistoryCommand
 
                 return 0;
             }
-            if ($format === 'json') {
-                echo json_encode(['task' => $task, 'authority' => 'none', 'revisions' => $rows], self::JSON) . "\n";
-
-                return 0;
-            }
 
             echo $this->render($task, $rows, $format === 'html');
 
             return 0;
         } catch (Throwable $error) {
+            if (array_slice($args, 1) === ['--format', 'json']) {
+                return WorkflowAnswer::failed('workflow history', $args[0], $error, true);
+            }
             fwrite(STDERR, '[FAIL] history: ' . TerminalText::line($error->getMessage()) . "\n");
 
             return 1;
         }
+    }
+
+    /**
+     * The decisions per Contract revision, everything that happened to the task in one list, and the way of its Run
+     * through the plan. A task without a Contract has no revision; its card can still have a history.
+     *
+     * @return array<string, mixed>
+     */
+    private function facts(string $task): array
+    {
+        $timeline = (new TaskTimeline($this->rootPath))->forTask($task);
+        $revisions = [];
+        try {
+            $revisions = (new TaskContractStore($this->rootPath))->find($task) === null ? [] : (new DecisionHistory($this->rootPath))->revisions($task);
+        } catch (Throwable) {
+            $timeline['unreadable'][] = 'revisions';
+        }
+        if ($revisions === [] && $timeline['events'] === [] && $timeline['unreadable'] === []) {
+            throw new RuntimeException('No Contract, card or Learning record exists for task ' . $task . '.');
+        }
+        $flow = null;
+        try {
+            $flow = (new ExecutionFlowProjector())->forTask($this->rootPath, $task)?->toArray();
+        } catch (Throwable) {
+            $timeline['unreadable'][] = 'execution_plan';
+        }
+
+        return [
+            'schema_version' => '1.0',
+            'command' => 'workflow history',
+            'task' => $task,
+            'authority' => 'none',
+            'revisions' => $revisions,
+            'events' => $timeline['events'],
+            'flow' => $flow,
+            'unreadable' => $timeline['unreadable'],
+        ];
     }
 
     private function verify(string $path): int

@@ -273,7 +273,7 @@ final readonly class TaskValidity
     }
 
     /**
-     * The decision for a card a named human paused (#1406): moved out of work back to a lane where work waits while
+     * The decision for a card a named human paused (#1406): moved out of work back to a lane where work waits, or to BLOCKED, while
      * the Run is open. Continuing moves the card on in the human's name; agent-loop then takes it to the active lane.
      *
      * @return array{code: string, owner: string, message: string}
@@ -522,14 +522,24 @@ final readonly class TaskValidity
     }
 
     /**
-     * ` --board=<key>` when the task's card belongs to a board other than the one agent-kanban resolves by default,
-     * else '' (also when the task id is no card id or no board resolves).
+     * ` --board=<key>` for {@see self::boardKey()}, else ''.
      */
     public static function boardSelector(string $rootPath, string $taskId, ?BoardRootSnapshot $board = null): string
     {
+        $key = self::boardKey($rootPath, $taskId, $board);
+
+        return $key === null ? '' : ' --board=' . escapeshellarg($key);
+    }
+
+    /**
+     * The key of the task's board when it is not the one agent-kanban resolves by default, else null (also when the
+     * task id is no card id or no board resolves).
+     */
+    public static function boardKey(string $rootPath, string $taskId, ?BoardRootSnapshot $board = null): ?string
+    {
         $cardId = CardId::tryFromString($taskId);
         if ($cardId === null) {
-            return '';
+            return null;
         }
 
         try {
@@ -537,18 +547,18 @@ final readonly class TaskValidity
             $resolver = new BoardContextResolver();
             $default = $resolver->resolveOptional($boardRoot);
             if ($default === null || $default->config->projectPrefix === $cardId->prefix) {
-                return '';
+                return null;
             }
             foreach ($resolver->resolveAll($boardRoot) as $key => $context) {
                 if ($context->config->projectPrefix === $cardId->prefix) {
-                    return ' --board=' . escapeshellarg((string) $key);
+                    return (string) $key;
                 }
             }
         } catch (Throwable) {
             // The manifest reports an unreadable board; the command then names no board.
         }
 
-        return '';
+        return null;
     }
 
     private static function cardBoard(string $boardRoot, CardId $cardId): ?BoardContext

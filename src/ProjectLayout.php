@@ -114,14 +114,6 @@ final readonly class ProjectLayout
         return $directory;
     }
 
-    public function recallCurrentDirectory(): string
-    {
-        $directory = $this->ownedChildDirectory($this->recallRoot(), 'current', 'recall');
-        $this->assertNoSymlinksBelow($directory, 'Recall current output');
-
-        return $directory;
-    }
-
     public function learningSubdirectory(string $relativePath): string
     {
         return $this->ownedChildDirectory($this->learningRootPath(), $relativePath, 'learning');

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
+use ReflectionClassConstant;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
@@ -61,6 +62,49 @@ final class WorkflowCliTest extends TestCase
         self::assertSame(1, $result['exit']);
         self::assertStringContainsString('Usage:', $result['output']);
         self::assertStringNotContainsString('agent-loop workflow start', $result['output']);
+    }
+
+    public function testAnOptionValueMayFollowAnEqualsSign(): void
+    {
+        $root = sys_get_temp_dir() . '/agent-loop-workflow-cli-' . bin2hex(random_bytes(6));
+        $this->temporaryRoots[] = $root;
+        mkdir($root . '/src', 0o775, true);
+        file_put_contents($root . '/src/A.php', "<?php\n");
+
+        ob_start();
+        $exit = (new WorkflowCli($root))->run(['plan', 'KAN-1', '--by=me', '--goal=Set a=b with --c=d', '--file=src/A.php', '--validation=true --x=1', '--format=json']);
+        $answer = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(0, $exit);
+        self::assertIsArray($answer);
+        self::assertSame(['Set a=b with --c=d', ['src/A.php'], ['true --x=1']], [$answer['goal'], $answer['scope'], $answer['validation']]);
+
+        ob_start();
+        $rejected = (new WorkflowCli($root))->run(['reject', 'KAN-1', '--revision=1', '--by=me', '--reason=No.']);
+        ob_end_clean();
+        self::assertSame(0, $rejected);
+
+        foreach (['report', 'history'] as $command) {
+            ob_start();
+            $exit = (new WorkflowCli($root))->run([$command, 'KAN-1', '--format=json']);
+            self::assertJson((string) ob_get_clean());
+            self::assertSame(0, $exit);
+        }
+
+        ob_start();
+        $refused = (new WorkflowCli($root))->run(['interview', 'KAN-1', '--unknown', '--format=json']);
+        self::assertJson((string) ob_get_clean());
+        self::assertSame(1, $refused);
+    }
+
+    public function testEveryOptionThatTheHelpGivesATextIsKnownToTakeOne(): void
+    {
+        $known = (new ReflectionClassConstant(WorkflowCli::class, 'TAKES_FREE_TEXT'))->getValue();
+        self::assertIsArray($known);
+        preg_match_all('/(--[a-z-]+) <(?:text|reason|answer|question|response|why|command|ref)>/', $this->runCli(['help'])['output'], $matches);
+
+        self::assertNotSame([], $matches[1]);
+        self::assertSame([], array_values(array_diff(array_unique($matches[1]), $known)));
     }
 
     public function testUnknownCommandExitsOne(): void

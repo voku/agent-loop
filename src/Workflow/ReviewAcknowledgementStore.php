@@ -15,6 +15,8 @@ use voku\AgentLoop\Run\PersistedJson;
 
 final readonly class ReviewAcknowledgementStore
 {
+    private const string ARCHIVE = 'review-acknowledgements/archive';
+
     public function __construct(private string $rootPath)
     {
     }
@@ -110,6 +112,34 @@ final readonly class ReviewAcknowledgementStore
         return $acknowledgement;
     }
 
+    /**
+     * The acknowledgements a later one of the same Run replaced, from the archive beside the one at $path, with the
+     * same checks. The earliest first.
+     *
+     * @return list<ReviewAcknowledgement>
+     */
+    public function supersededAt(string $path, string $taskId): array
+    {
+        $directory = dirname($path) . '/' . self::ARCHIVE;
+        $entries = is_dir($directory) ? scandir($directory) : [];
+        if ($entries === false) {
+            throw new RuntimeException('Unable to list review acknowledgements: ' . $directory);
+        }
+        $acknowledgements = [];
+        foreach (preg_grep('/^[a-f0-9]{64}\.json$/D', $entries) ?: [] as $entry) {
+            if (!(new ProjectLayout($this->rootPath))->isRunPathWithinRunsRoot($directory . '/' . $entry)) {
+                throw new RuntimeException('Review acknowledgement is outside the runs directory: ' . $directory . '/' . $entry);
+            }
+            $acknowledgement = $this->findAt($directory . '/' . $entry, $taskId);
+            if ($acknowledgement !== null) {
+                $acknowledgements[] = $acknowledgement;
+            }
+        }
+        usort($acknowledgements, static fn (ReviewAcknowledgement $left, ReviewAcknowledgement $right): int => strcmp($left->acknowledgedAt, $right->acknowledgedAt));
+
+        return $acknowledgements;
+    }
+
     private function load(string $path, string $taskId): ?ReviewAcknowledgement
     {
         if (!is_file($path)) {
@@ -141,13 +171,13 @@ final readonly class ReviewAcknowledgementStore
     {
         $json = CanonicalJson::pretty($acknowledgement->toArray());
         $layout = new ProjectLayout($this->rootPath);
-        $directory = $layout->runDirectory($acknowledgement->taskId, 'review-acknowledgements/archive');
+        $directory = $layout->runDirectory($acknowledgement->taskId, self::ARCHIVE);
         if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
             throw new RuntimeException('Unable to create review acknowledgement archive directory: ' . $directory);
         }
         $path = $layout->runChildFile(
             $acknowledgement->taskId,
-            'review-acknowledgements/archive/' . hash('sha256', $json) . '.json',
+            self::ARCHIVE . '/' . hash('sha256', $json) . '.json',
         );
         if (!is_file($path)) {
             $this->atomicWrite($path, $json);

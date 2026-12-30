@@ -8,6 +8,19 @@ use voku\AgentLoop\Workflow\Explanation\WorkflowExplainCommand;
 
 final readonly class WorkflowCli
 {
+    /** These read `--name=value` themselves; `interaction` reads nothing else. */
+    private const array READS_BOTH_FORMS = ['quick', 'repair', 'pipeline', 'interaction'];
+
+    /**
+     * Their value is a sentence, a command or a reference that somebody wrote. After one of them, a token such as
+     * `--format=json was wrong` is that text and stays whole.
+     */
+    private const array TAKES_FREE_TEXT = [
+        '--accept-risk', '--acceptance', '--affected-constraint', '--ask-agent', '--behavior-anchor', '--context',
+        '--evidence', '--follow-up', '--goal', '--minimum-change', '--non-goal', '--pre-review-validation', '--reason',
+        '--response', '--text', '--validation', '--why',
+    ];
+
     public function __construct(private string $rootPath)
     {
     }
@@ -23,12 +36,18 @@ final readonly class WorkflowCli
             return $this->printHelp($command);
         }
 
+        if (!in_array($command, self::READS_BOTH_FORMS, true)) {
+            $rest = self::separateValues($rest);
+        }
+
         return match ($command) {
             'help', '--help', '-h', '' => $this->printHelp(),
-            'quick' => (new HostFrontDoorCommand($this->rootPath))->run('quick', $rest),
+            'quick' => (new HostFrontDoorApplication($this->rootPath))->run('quick', $rest),
             'repair' => (new WorkflowRepairCommand($this->rootPath))->run($rest),
             'pipeline' => (new WorkflowPipelineCommand($this->rootPath))->run($rest),
             'plan' => self::isHelpRequest($rest) ? $this->printHelp('plan') : (new WorkflowPlanCommand($this->rootPath))->run($rest),
+            'propose' => (new WorkflowProposeCommand($this->rootPath))->run($rest),
+            'scope' => (new WorkflowScopeCommand($this->rootPath))->run($rest),
             'approve' => (new WorkflowApproveCommand($this->rootPath))->run($rest),
             'interview' => (new WorkflowInterviewCommand($this->rootPath))->run($rest),
             'interaction' => (new WorkflowInteractionCommand())->run($rest),
@@ -54,6 +73,30 @@ final readonly class WorkflowCli
         };
     }
 
+    /**
+     * Turns `--by=me` into `--by me`, the only form that every workflow command reads.
+     *
+     * @param list<string> $tokens
+     *
+     * @return list<string>
+     */
+    private static function separateValues(array $tokens): array
+    {
+        $separated = [];
+        $option = null;
+        foreach ($tokens as $token) {
+            $isText = in_array($option, self::TAKES_FREE_TEXT, true);
+            $option = $isText ? null : $token;
+            if (!$isText && preg_match('/^(--[a-z][a-z0-9-]*)=(.*)$/sD', $token, $match) === 1) {
+                array_push($separated, $match[1], $match[2]);
+            } else {
+                $separated[] = $token;
+            }
+        }
+
+        return $separated;
+    }
+
     /** The help of one command, or the whole help without a command that it knows. */
     private function printHelp(string $command = ''): int
     {
@@ -62,6 +105,9 @@ Usage:
   agent-loop workflow help
   agent-loop workflow plan <task-id> --by <actor> --file <path> [--file <path> ...] --goal <text> [--scope <path> ...] [--non-goal <text> ...] [--acceptance <text> ...] [--acceptance-observation <json> ...] --validation <command> [--validation <command> ...] [--tag <label> ...] [--surface <kind> ... | --clear-surfaces] [--behavior-anchor <text> ...] [--operating-prompt-manifest <path> --operating-prompt <json> ...] [--base-commit <sha>] [--supersede] [--replan-rejected <rejected-revision>] [--details] [--format text|json]
   agent-loop workflow plan <task-id> --by <actor> --supersede --add-scope <path> [--add-scope <path> ...] [--add-scope-covers <test-path>=<criterion number|sha256:digest> ...] [--replan-rejected <rejected-revision>] [--details] [--format=json]
+  agent-loop workflow propose <task-id> --replaces <shown-revision>|none --by <named-actor> --goal <text> --scope <path> [--scope <path> ...] --validation <command> [--validation <command> ...] [--non-goal <text> ...] [--acceptance <text> ...] [--replan-rejected <rejected-revision>] [--format text|json]
+  agent-loop workflow propose <task-id> --draft [--format text|json]
+  agent-loop workflow scope <task-id> [--format text|json]
   agent-loop workflow approve <task-id> --revision <current-revision> --by <actor> [--contract-sha256 <reviewed-content-digest>] [--head <reviewed-commit>] [--recorded-by <actor>] [--continue-autonomously <host-session-id>]
   agent-loop workflow approve <task-id> --revision <current-revision> --delegated --by <agent> [--contract-sha256 <reviewed-content-digest>] [--head <reviewed-commit>] [--continue-autonomously <host-session-id>]
   agent-loop workflow interview <task-id> [--format text|json]
@@ -82,6 +128,7 @@ Usage:
   agent-loop workflow status --all [--format text|json]
   agent-loop workflow manifest <task-id> [--write] [--format text|json]
   agent-loop workflow context <task-id> [--max-lines N] [--max-bytes N] [--format text|json]
+  agent-loop workflow context <task-id> --explain [--format text|json]
   agent-loop workflow report <task-id> [--format text|json|html|card] [--changed-file <path> ...]
   agent-loop workflow review <task-id>
   agent-loop workflow history <task-id> [--format text|json|html|bundle]
@@ -100,6 +147,8 @@ Usage:
 
 Commands:
   plan               Create or revise a durable candidate Contract, including explicit required acceptance outcomes when supplied. PLAN creates no Session and no Run. After a rejection (not a change request) a revision needs --replan-rejected with that exact revision: a human's decision to re-plan. The text output shows the pending decision as its brief and each choice's command; --details adds the full decision card. JSON is the same with and without it.
+  propose            A person writes the Contract in a form: the first one (--replaces none) or the next revision. Every list is given whole, so one that is left out is empty; all other fields are kept. Refused when --replaces is not the current revision. --draft prints what the form starts with and writes nothing. An agent uses plan.
+  scope              Show which files outside the scope of the current Contract can notice a change inside it, as the project map knows them. An observation, not a verdict.
   approve            Approve the exact Contract revision only; deterministic Run/Session/Recall preparation belongs to `agent-loop enter`. --delegated records the acting agent's approval of a task's first revision under its own name, only where contract.approval is "delegated" as committed at the Contract base and at HEAD; the record says approval_policy: delegated, never a human approval.
   interview          The developer interview round of a candidate Contract (opt-in: contract.interview = required). Shows the evidence pack (Contract gaps, rule-document passages, Map/Search leads); --questions-file records the agent's evidence-grounded questions; --answer/--waive record a named human's answer or waiver. While required, approve waits until every question is answered or waived. Both ways: --ask-agent records a developer's question to the agent, --respond the agent's evidence-backed response; approve waits for every response.
   interaction        Record a host session's collaborative/autonomous preference and presentation language. The preference grants no authority.
@@ -108,7 +157,7 @@ Commands:
   contract           Persist the project-specific L1 execution contract, or an explicit BLOCKED/REJECTED result.
   status             Show the read-only cross-package Run projection and one next action; --expect makes an exact state CI-assertable.
   manifest           Inspect or atomically persist the cross-package Run projection.
-  context            Render bounded read-only context from the durable Contract and current owner artifacts.
+  context            Render bounded read-only context from the durable Contract and current owner artifacts. --explain says instead why the agent got it: which guidance Recall took or left out and for which reason, and what could not be read or had no room.
   report             Show an auditable task/Run completion report; --format card is its short form to pick a task up again: goal, current state, latest check and review results, open findings.
   review             Write a self-contained human review workbench from the existing audit projection. The HTML is non-authoritative and cannot acknowledge a review.
   history            Show the durable task history, verify a history bundle, or look up file, symbol, or commit history.
