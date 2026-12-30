@@ -82,6 +82,18 @@ final class WorkflowCliTest extends TestCase
         $rejected = (new WorkflowCli($root))->run(['reject', 'KAN-1', '--revision=1', '--by=me', '--reason=No.']);
         ob_end_clean();
         self::assertSame(0, $rejected);
+
+        foreach (['report', 'history'] as $command) {
+            ob_start();
+            $exit = (new WorkflowCli($root))->run([$command, 'KAN-1', '--format=json']);
+            self::assertJson((string) ob_get_clean());
+            self::assertSame(0, $exit);
+        }
+
+        ob_start();
+        $refused = (new WorkflowCli($root))->run(['interview', 'KAN-1', '--unknown', '--format=json']);
+        self::assertJson((string) ob_get_clean());
+        self::assertSame(1, $refused);
     }
 
     public function testUnknownCommandExitsOne(): void

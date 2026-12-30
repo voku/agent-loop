@@ -62,8 +62,7 @@ final readonly class WorkflowCli
     }
 
     /**
-     * Turns `--by=me` into `--by me`, the only form that most workflow commands read. `--format=` stays: every one of
-     * them reads that, but not every one the other form.
+     * Turns `--by=me` into `--by me`, the only form that every workflow command reads.
      *
      * @param list<string> $tokens
      *
@@ -73,7 +72,7 @@ final readonly class WorkflowCli
     {
         $separated = [];
         foreach ($tokens as $token) {
-            if (preg_match('/^(--(?!format=)[a-z][a-z0-9-]*)=(.*)$/sD', $token, $match) === 1) {
+            if (preg_match('/^(--[a-z][a-z0-9-]*)=(.*)$/sD', $token, $match) === 1) {
                 array_push($separated, $match[1], $match[2]);
             } else {
                 $separated[] = $token;

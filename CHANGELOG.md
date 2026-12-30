@@ -12,7 +12,7 @@
 
 ### Fixed
 
-- Every `agent-loop workflow` command reads `--by=me` as well as `--by me`. Most of them refused the first form as an unknown option, although `quick`, `enter`, `session` and `setup` accept it.
+- Every `agent-loop workflow` command reads `--by=me` as well as `--by me`, and `--format=json` as well as `--format json`. Most of them refused the first form as an unknown option, `workflow report` and `workflow history` even for `--format`, although `quick`, `enter`, `session` and `setup` accept it.
 - `setup doctor` names the PHP extension `pdo_sqlite` when it is missing. Without it `map build` fails with `could not find driver`.
 - A command that refuses the files of the project, for example `board summary` on a board with a symbolic link, prints the reason. It printed a PHP stack trace.
 
