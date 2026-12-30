@@ -14,6 +14,7 @@
 
 - Every `agent-loop workflow` command reads `--by=me` as well as `--by me`, and `--format=json` as well as `--format json`. Most of them refused the first form as an unknown option, `workflow report` and `workflow history` even for `--format`, although `quick`, `enter`, `session` and `setup` accept it.
 - `setup doctor` names the PHP extension `pdo_sqlite` when it is missing. Without it `map build` fails with `could not find driver`.
+- A manifest of installed assets that is damaged or cannot be read stops `enter`, `finish` and `quick`, and `setup migrate` and `setup host-status` name the file. `host-status` ended with exit code 1 and without JSON. The typed install plan is blocked too, because nothing says which files were changed locally.
 - A command that refuses the files of the project, for example `board summary` on a board with a symbolic link, prints the reason. It printed a PHP stack trace.
 
 ### Removed
