@@ -32,7 +32,7 @@ final readonly class WorkflowCli
 
         return match ($command) {
             'help', '--help', '-h', '' => $this->printHelp(),
-            'quick' => (new HostFrontDoorCommand($this->rootPath))->run('quick', $rest),
+            'quick' => (new HostFrontDoorApplication($this->rootPath))->run('quick', $rest),
             'repair' => (new WorkflowRepairCommand($this->rootPath))->run($rest),
             'pipeline' => (new WorkflowPipelineCommand($this->rootPath))->run($rest),
             'plan' => self::isHelpRequest($rest) ? $this->printHelp('plan') : (new WorkflowPlanCommand($this->rootPath))->run($rest),

@@ -48,7 +48,8 @@ The command changes nothing at all if one file needs your decision, for example 
 or a manifest in a directory that other projects use too. It names each such file and what to do.
 
 These are not migrated, because they can be built again: compiled Recall output (`enter` compiles it) and the map
-(`map refresh`). Output in a shared `recall/current/` directory is ignored, so you can delete that directory.
+(`map refresh`). No task reads the shared `recall/current/` directory any more. Delete it: `agent-loop verify` without a
+task id still checks every directory there and fails on a damaged one.
 
 If a script of yours calls `agent-loop recall log-outcome` with a draft that it wrote itself: the draft needs the
 `compilation_id` of the briefing.

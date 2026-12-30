@@ -19,7 +19,7 @@
 ### Removed
 
 - **Breaking:** A manifest of installed assets with version 1 or 2 is refused. `setup migrate` rewrites version 2. Version 1 never recorded where a file came from, so the command removes that manifest, keeps the installed files and names the `install-assets` command that takes them over.
-- **Breaking:** Compiled Recall output in a shared `current` directory is no longer read. Each task has its own directory, `<recall root>/<task-id>/`.
+- **Breaking:** Compiled Recall output in a shared `current` directory is no longer read. Each task has its own directory, `<recall root>/<task-id>/`. Delete an old `current`: `verify` without a task id still checks it.
 - `kanban.config.json` no longer knows `legacyCardDirectory`.
 
 ## [0.24.14] - 2026-12-28

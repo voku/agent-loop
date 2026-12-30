@@ -58,14 +58,28 @@ final readonly class SyncManifestMigration
                 continue;
             }
             $path = $manifest[0];
-            $temporary = $path . '.migrate';
-            $done = $result['content'] === null
-                ? unlink($path)
-                : file_put_contents($temporary, $result['content']) === strlen($result['content']) && rename($temporary, $path);
-            if (!$done) {
+            if (!($result['content'] === null ? unlink($path) : $this->replace($path, $result['content']))) {
                 throw new RuntimeException('Unable to migrate the sync manifest: ' . $path);
             }
         }
+    }
+
+    /** Writes a new file that nobody else can have prepared, for example as a link to somewhere else, and renames it. */
+    private function replace(string $path, string $content): bool
+    {
+        $temporary = $path . '.migrate.' . bin2hex(random_bytes(6));
+        $mode = fileperms($path);
+        $handle = fopen($temporary, 'xb');
+        if ($handle === false) {
+            return false;
+        }
+        $written = fwrite($handle, $content) === strlen($content);
+        if (fclose($handle) && $written && ($mode === false || chmod($temporary, $mode & 0o777)) && rename($temporary, $path)) {
+            return true;
+        }
+        unlink($temporary);
+
+        return false;
     }
 
     /** @return list<array{string, string, string, string}> path, kind, host and target root of every host manifest that exists */
@@ -94,16 +108,27 @@ final readonly class SyncManifestMigration
 
     /**
      * The step one manifest needs and its new content (null to remove it), the conflict as text, or null when the
-     * manifest is a current one or none this class can judge; whoever loads that one says what is wrong with it.
+     * manifest is a current one or belongs to something else.
      *
      * @return array{step: Step, content: string|null}|string|null
      */
     private function examine(string $path, string $kind, string $agent, string $targetRoot): array|string|null
     {
-        $raw = file_get_contents($path);
-        $decoded = is_string($raw) ? json_decode($raw, true) : null;
-        if (!is_array($decoded) || ($decoded['kind'] ?? null) !== $kind || ($decoded['agent'] ?? null) !== $agent || !is_array($decoded['entries'] ?? null)) {
+        $display = (new ProjectLayout($this->rootPath))->display($path);
+        $raw = is_readable($path) ? file_get_contents($path) : false;
+        if ($raw === false) {
+            return $display . ' cannot be read, so nothing says whether it is of an earlier version. Make it readable.';
+        }
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) {
+            return $display . ' is not valid JSON. Repair or delete this file.';
+        }
+        if (($decoded['kind'] ?? null) !== $kind || ($decoded['agent'] ?? null) !== $agent) {
             return null;
+        }
+        $old = in_array($decoded['version'] ?? null, self::OLD_VERSIONS, true);
+        if (!is_array($decoded['entries'] ?? null)) {
+            return $old ? $display . ' has no list of entries. Repair or delete this file.' : null;
         }
 
         $names = [];
@@ -118,18 +143,21 @@ final readonly class SyncManifestMigration
             return $oldHooks;
         }
 
-        $display = (new ProjectLayout($this->rootPath))->display($path);
-        if (is_link($path) && in_array($decoded['version'] ?? null, self::OLD_VERSIONS, true)) {
+        if (is_link($path) && $old) {
             return $display . ' is of an earlier version and a symbolic link. Replace it with a regular file first.';
         }
         if (($decoded['version'] ?? null) === self::NAMES_ONLY) {
+            if (array_filter($decoded['entries'], static fn (mixed $entry): bool => !is_string($entry) || $entry === '') !== []) {
+                return $display . ' lists an entry that is not a name. Repair or delete this file.';
+            }
+            $install = 'agent-loop setup install-assets --agent=' . $agent . ($kind === 'hooks' ? ' --with-hooks' : '');
             if (!ManagedTargetOwnership::of($this->rootPath, $targetRoot)->projectLocal) {
                 return $display . ' was written before agent-loop 0.16.4 and lies outside this project, where other projects may use it. '
-                    . 'Delete it when none does, then run agent-loop setup install-assets --agent=' . $agent . ' again.';
+                    . 'Delete it when none does, then run ' . $install . ' again.';
             }
 
             return ['step' => $this->step('remove-manifest', $display, 'it was written before 0.16.4 and records no digests. The '
-                . count($names) . ' installed files stay; afterwards agent-loop setup install-assets --agent=' . $agent
+                . count($names) . ' installed files stay; afterwards ' . $install
                 . ' --force replaces them, or --adopt-existing keeps them as your own'), 'content' => null];
         }
         if (($decoded['version'] ?? null) !== self::ABSOLUTE_SOURCES) {

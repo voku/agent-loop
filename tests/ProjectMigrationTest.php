@@ -80,7 +80,8 @@ final class ProjectMigrationTest extends TestCase
 
         self::assertSame(1, $result['exit'], $result['stderr']);
         $payload = json_decode($result['stdout'], true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame($command[0] . '.migration_required', $payload['error']['code']);
+        $name = $command[0] === 'workflow' ? 'quick' : $command[0];
+        self::assertSame($name . '.migration_required', $payload['error']['code']);
         self::assertSame(['command', 'agent-loop setup migrate'], [$payload['next_action_kind'], $payload['next_action']]);
         self::assertSame(['setup', 'migrate'], $payload['next_action_invocation']['arguments']);
         self::assertSame($before, $this->files());
@@ -88,7 +89,7 @@ final class ProjectMigrationTest extends TestCase
         $text = $this->loop($command);
         self::assertSame(1, $text['exit']);
         self::assertStringContainsString('Next: agent-loop setup migrate', $text['stderr']);
-        self::assertSame(0, $this->loop([$command[0], '--help'])['exit'], 'help needs no migration');
+        self::assertSame(0, $this->loop([...array_slice($command, 0, $command[0] === 'workflow' ? 2 : 1), '--help'])['exit'], 'help needs no migration');
     }
 
     /** @return iterable<string, array{list<string>}> */
@@ -97,6 +98,7 @@ final class ProjectMigrationTest extends TestCase
         yield 'enter' => [['enter', 'ABC-1']];
         yield 'finish' => [['finish', 'ABC-1']];
         yield 'quick' => [['quick', 'Fix it', '--file=src/Foo.php']];
+        yield 'workflow quick' => [['workflow', 'quick', 'Fix it', '--file=src/Foo.php']];
     }
 
     public function testSetupNamesTheMigration(): void
@@ -133,10 +135,79 @@ final class ProjectMigrationTest extends TestCase
         self::assertSame(['enter.migration_required', 'host_work'], [$payload['error']['code'], $payload['next_action_kind']]);
         self::assertStringContainsString('The saved files could not be checked: ', $payload['next_action']);
         self::assertStringContainsString('must not contain symbolic links', $payload['next_action']);
-        self::assertSame(1, $this->loop(['setup', 'migrate', '--check'])['exit']);
+        $text = $this->loop(['setup', 'migrate', '--check']);
+        self::assertSame([1, ''], [$text['exit'], $text['stdout']]);
+        $json = $this->loop(['setup', 'migrate', '--check', '--format=json']);
+        $plan = json_decode($json['stdout'], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame([1, '', true, false], [$json['exit'], $json['stderr'], $plan['needed'], $plan['applied']]);
+        self::assertStringContainsString('must not contain symbolic links', $plan['conflicts'][0]['reason']);
 
         $board = $this->loop(['board', 'summary']);
         self::assertSame([1, '', "[FAIL] Board tree must not contain symbolic links.\n"], [$board['exit'], $board['stdout'], $board['stderr']]);
+    }
+
+    #[DataProvider('damagedManifests')]
+    public function testADamagedManifestIsAConflictAndNothingIsChanged(string $content, string $reason): void
+    {
+        $this->oldProject();
+        mkdir($this->root . '/.claude/agents');
+        file_put_contents($this->root . '/.claude/agents/.agent-loop-manifest.json', $content);
+        $before = $this->files();
+
+        $result = $this->loop(['setup', 'migrate']);
+
+        self::assertSame(1, $result['exit']);
+        self::assertStringContainsString('.claude/agents/.agent-loop-manifest.json ' . $reason, $result['stdout']);
+        self::assertSame($before, $this->files());
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function damagedManifests(): iterable
+    {
+        yield 'no JSON' => ['{"version":1,', 'is not valid JSON'];
+        yield 'no entries' => ['{"version":1,"kind":"subagents","agent":"claude"}', 'has no list of entries'];
+        yield 'an entry that is no name' => ['{"version":1,"kind":"subagents","agent":"claude","entries":[42]}', 'lists an entry that is not a name'];
+    }
+
+    public function testTheNewManifestIsNotWrittenThroughAPreparedLink(): void
+    {
+        $manifest = json_decode(ProjectAssets::manifest('skills', 'claude', ['demo']), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($manifest['entries']);
+        foreach ($manifest['entries'] as &$entry) {
+            unset($entry['source_reference']);
+            $entry['source_path'] = '/old/demo';
+        }
+        unset($entry);
+        file_put_contents($this->root . self::MANIFEST, json_encode([...$manifest, 'version' => 2], JSON_THROW_ON_ERROR));
+        chmod($this->root . self::MANIFEST, 0o640);
+        file_put_contents($this->root . '/outside', 'keep');
+        symlink($this->root . '/outside', $this->root . self::MANIFEST . '.migrate');
+
+        (new ProjectMigration($this->root))->apply();
+
+        self::assertSame('keep', file_get_contents($this->root . '/outside'));
+        self::assertFalse(is_link($this->root . self::MANIFEST));
+        self::assertSame(0o640, fileperms($this->root . self::MANIFEST) & 0o777);
+        self::assertSame(['demo'], InitSyncManifest::load($this->root . '/.claude/skills', 'skills', 'claude')->managedEntries());
+    }
+
+    public function testAnOldHookManifestNamesTheCommandThatInstallsHooks(): void
+    {
+        mkdir($this->root . '/.codex');
+        file_put_contents($this->root . '/.codex/.agent-loop-manifest.json', '{"version":1,"kind":"hooks","agent":"codex","entries":["hooks.json"]}');
+
+        self::assertStringContainsString('--agent=codex --with-hooks --force', $this->loop(['setup', 'migrate', '--check'])['stdout']);
+    }
+
+    public function testAnOldManifestBlocksTheTypedInstallPlan(): void
+    {
+        $this->oldProject();
+
+        $plan = (new RepositorySetupService($this->root))->planInstall('claude');
+
+        $skills = array_filter($plan->operations, static fn ($operation): bool => str_contains($operation->targetPath, '.claude/skills'));
+        self::assertSame([], $skills);
+        self::assertStringContainsString('Sync manifest of an earlier version', implode("\n", array_map(static fn ($operation): string => (string) $operation->reason, $plan->blocked)));
     }
 
     public function testACurrentOrForeignManifestNeedsNothing(): void

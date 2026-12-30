@@ -19,6 +19,7 @@ final readonly class InitMigrateCommand
     {
         $json = false;
         $check = false;
+        $applied = false;
         try {
             foreach ($tokens as $token) {
                 match ($token) {
@@ -28,17 +29,26 @@ final readonly class InitMigrateCommand
                     default => throw new InvalidArgumentException('supported options are --check and --format=text|json, got ' . $token . '.'),
                 };
             }
-
-            $migration = new ProjectMigration($this->rootPath);
-            $plan = $migration->plan();
-            $applied = !$check && $plan->steps !== [] && $plan->conflicts === [];
-            if ($applied) {
-                $plan = $migration->apply();
-            }
-        } catch (Throwable $exception) {
+        } catch (InvalidArgumentException $exception) {
             fwrite(\STDERR, '[FAIL] setup migrate: ' . $exception->getMessage() . "\n");
 
             return 1;
+        }
+
+        try {
+            $migration = new ProjectMigration($this->rootPath);
+            $plan = $migration->plan();
+            if (!$check && $plan->steps !== [] && $plan->conflicts === []) {
+                $plan = $migration->apply();
+                $applied = true;
+            }
+        } catch (Throwable $exception) {
+            if (!$json) {
+                fwrite(\STDERR, '[FAIL] setup migrate: ' . $exception->getMessage() . "\n");
+
+                return 1;
+            }
+            $plan = new ProjectMigrationPlan([], [['owner' => 'agent-loop', 'reason' => $exception->getMessage()]]);
         }
 
         if ($json) {
