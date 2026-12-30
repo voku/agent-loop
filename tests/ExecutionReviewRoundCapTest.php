@@ -11,14 +11,18 @@ use stdClass;
 use voku\AgentLoop\Execution\AttentionKind;
 use voku\AgentLoop\Execution\AttentionResolution;
 use voku\AgentLoop\Execution\AttentionResolutionStore;
+use voku\AgentLoop\Execution\ExecutionFlowProjector;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\CanonicalJson;
+use voku\AgentLoop\Run\RunVerificationReceipt;
 use voku\AgentLoop\Workflow\DecisionHistory;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\ProcessReviewCommand;
+use voku\AgentLoop\Workflow\ReviewAcknowledgement;
+use voku\AgentLoop\Workflow\TaskTimeline;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
 use voku\AgentLoop\Workflow\WorkflowHistoryCommand;
@@ -607,6 +611,28 @@ final class ExecutionReviewRoundCapTest extends TestCase
         self::assertStringNotContainsString('lars', $bundle);
         self::assertStringNotContainsString('attention_resolutions', $bundle);
 
+        $facts = (new TaskTimeline($this->root))->forTask('SUB-1');
+        self::assertSame([], $facts['unreadable']);
+        self::assertSame([
+            '2 run_started', '2 contract_approved approver', '2 contract_planned planner',
+            '1 attention_resolved lars',
+            '1 stage_changes_required', '1 stage_completed', '1 stage_changes_required', '1 stage_completed',
+            '1 stage_changes_required', '1 stage_completed', '1 stage_completed',
+            '1 run_started', '1 contract_approved approver', '1 contract_planned planner',
+        ], array_values(array_filter(
+            array_map(static fn (array $event): string => trim($event['revision'] . ' ' . $event['kind'] . ' ' . $event['by']), $facts['events']),
+            // The checks before a review are stages too; how many there are is not the subject here.
+            static fn (string $event): bool => $event !== '1 stage_pass',
+        )));
+        self::assertSame('Split the change.', array_column($facts['events'], 'detail', 'kind')['attention_resolved']);
+        $flow = (new ExecutionFlowProjector())->forTask($this->root, 'SUB-1');
+        self::assertNotNull($flow);
+        self::assertSame('current', $flow->toArray()['stages'][0]['status'], 'The flow is that of the current Run.');
+        self::assertSame(
+            ['schema_version' => '1.0', 'command' => 'workflow history', 'task' => 'SUB-1', 'authority' => 'none', 'revisions' => $rows, 'events' => $facts['events'], 'flow' => $flow->toArray(), 'unreadable' => []],
+            json_decode($this->history('json'), true, 512, JSON_THROW_ON_ERROR),
+        );
+
         $record = $archives[0] . '/attention-resolutions/' . hash('sha256', $attention->id) . '.json';
         $this->whileDamaged($record, function () use ($history, $asCurrent): void {
             $unavailable = ['status' => 'unavailable'];
@@ -614,7 +640,13 @@ final class ExecutionReviewRoundCapTest extends TestCase
             self::assertStringContainsString('"attention_resolutions": { "status": "unavailable" }', $this->history());
         });
         foreach (['run.json', 'execution-state.json'] as $name) {
-            $this->whileDamaged($archives[0] . '/' . $name, function () use ($history, $rows): void {
+            $this->whileDamaged($archives[0] . '/' . $name, function () use ($history, $rows, $facts): void {
+                $gap = (new TaskTimeline($this->root))->forTask('SUB-1');
+                self::assertSame(['run of revision 1'], $gap['unreadable']);
+                self::assertSame(
+                    array_values(array_filter($facts['events'], static fn (array $event): bool => $event['revision'] === 2 || str_starts_with($event['kind'], 'contract_'))),
+                    $gap['events'],
+                );
                 $damaged = $history->revisions('SUB-1');
                 self::assertSame(['status' => 'unavailable'], $damaged[0]['execution']);
                 self::assertSame($rows[1], $damaged[1], 'A damaged archive must not hide another revision.');
@@ -630,6 +662,40 @@ final class ExecutionReviewRoundCapTest extends TestCase
         self::assertSame([['status' => 'unavailable'], ['status' => 'unavailable']], [$ofAnotherRun, $lost]);
         file_put_contents($statePath, $state);
         self::assertSame($rows, $history->revisions('SUB-1'));
+
+        // Work can go on after a verification or an acknowledgement. The earlier one stays an event of the Run.
+        $runId = $rows[0]['execution']['run'];
+        $digest = 'sha256:' . str_repeat('a', 64);
+        $verification = $archives[0] . '/verification.json';
+        file_put_contents($verification, CanonicalJson::pretty((new RunVerificationReceipt(
+            $runId,
+            'SUB-1',
+            1,
+            $digest,
+            'satisfied',
+            [['command' => 'true', 'status' => 'passed', 'exit_code' => 0, 'executed_at' => null, 'recorded_by' => null, 'duration_ms' => null]],
+            'session',
+            '2100-01-03T00:00:00+00:00',
+            $verification,
+            $digest,
+            [['implementation_snapshot' => null, 'verdict' => 'unsatisfied', 'source_session_id' => 'session', 'verified_at' => '2100-01-01T00:00:00+00:00']],
+        ))->toArray()));
+        mkdir($archives[0] . '/review-acknowledgements/archive', 0o775, true);
+        foreach ([['ann', 2, 'review-acknowledgements/archive/' . str_repeat('b', 64) . '.json'], ['bob', 4, 'review-acknowledgement.json']] as [$by, $day, $file]) {
+            $path = $archives[0] . '/' . $file;
+            file_put_contents($path, CanonicalJson::pretty((new ReviewAcknowledgement($runId, 'SUB-1', 1, $digest, $digest, $by, '2100-01-0' . $day . 'T00:00:00+00:00', $path))->toArray()));
+        }
+        $timeline = (new TaskTimeline($this->root))->forTask('SUB-1');
+        self::assertSame([], $timeline['unreadable']);
+        self::assertSame([
+            ['review_acknowledged', 'bob', null],
+            ['verification_satisfied', null, 'true'],
+            ['review_acknowledged', 'ann', null],
+            ['verification_unsatisfied', null, 'Of an earlier implementation.'],
+        ], array_map(static fn (array $event): array => [$event['kind'], $event['by'], $event['detail']], array_slice($timeline['events'], 0, 4)));
+        $this->whileDamaged($archives[0] . '/review-acknowledgements/archive/' . str_repeat('b', 64) . '.json', function (): void {
+            self::assertSame(['run of revision 1'], (new TaskTimeline($this->root))->forTask('SUB-1')['unreadable']);
+        });
 
         // An archive that must not be read is not the same as a revision that never had a Run.
         $archive = dirname($archives[0]);
