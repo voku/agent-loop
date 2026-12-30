@@ -49,7 +49,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C build/released-agent-map rev-parse 'HEAD^{commit}')" = "a50995acb561bd9ab0754bc5a76d93f5e70d4c9d"
+          test "$(git -C build/released-agent-map rev-parse 'HEAD^{commit}')" = "66b788de232d083f91da86c039590f9254bb3101"
 
       - name: Run released method-removal plan through governed installed consumer
         shell: bash
