@@ -115,10 +115,9 @@ final readonly class ManagedAssetGitignore
                 unlink($temporary);
                 throw new InvalidArgumentException('Ignore file changed while projecting assets: ' . $this->path . '. Its earlier content is in ' . $previous);
             }
-            foreach ([$temporary, $previous] as $leftover) {
-                if (is_file($leftover) && !unlink($leftover)) {
-                    throw new InvalidArgumentException('Unable to remove temporary generated asset ignore rules: ' . $leftover);
-                }
+            $leftover = array_filter([$temporary, $previous], static fn (string $file): bool => is_file($file) && !unlink($file));
+            if ($leftover !== []) {
+                throw new InvalidArgumentException('Unable to remove temporary generated asset ignore rules: ' . implode(', ', $leftover));
             }
         }
         echo '[OK] generated assets: updated ' . $this->path . "\n";

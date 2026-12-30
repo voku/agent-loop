@@ -238,6 +238,27 @@ final class InitInstallAssetsCommandTest extends TestCase
         }
     }
 
+    /** PHP looks for unlink() in the namespace of the caller first. */
+    #[RunInSeparateProcess]
+    public function testAFailedCleanupStillRemovesTheOtherFileAndNamesWhatIsLeft(): void
+    {
+        eval('namespace voku\AgentLoop\Init;
+            function unlink(string $path): bool { return str_ends_with($path, ".previous") && \unlink($path); }');
+        $target = $this->root . '/skills';
+        self::assertTrue(mkdir($target));
+        file_put_contents($target . '/.gitignore', "/mine\n");
+
+        try {
+            ManagedAssetGitignore::plan($target, [], [], true)->apply(false);
+            self::fail('A file that is left over is not named.');
+        } catch (\InvalidArgumentException $exception) {
+            $left = array_values(array_diff((array) scandir($target), ['.', '..', '.gitignore']));
+            self::assertCount(1, $left);
+            self::assertStringEndsWith('/' . $left[0], $exception->getMessage());
+            self::assertStringEndsNotWith('.previous', $exception->getMessage());
+        }
+    }
+
     /** @return iterable<string, array{?string, string, bool}> */
     public static function editsDuringTheIgnoreUpdate(): iterable
     {
