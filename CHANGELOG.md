@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.26.5] - 2026-12-30
+
+### Changed
+
+- Requires `voku/agent-map` 0.26.25. A map that another version of the mapping code built now counts as stale: `map stale` lists its files with the reason `builder`, and plans on it are `blocked`. Before, a plan on such a map could be `safe` although a call was missing. Run `agent-loop map refresh` once after the update; the `map build` that 0.26.4 asked for is no longer needed. `composer update voku/agent-loop --with-dependencies` also updates agent-map.
+
 ## [0.26.4] - 2026-12-30
 
 ### Changed
