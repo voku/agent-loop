@@ -212,17 +212,12 @@ final class InitStatusCommandTest extends TestCase
     public function testStatusReportsManifestFoundWhenManifestExists(): void
     {
         mkdir($this->root . '/.codex/skills', 0o775, true);
-        file_put_contents($this->root . '/.codex/skills/.agent-loop-manifest.json', json_encode([
-            'version' => 1,
-            'kind' => 'skills',
-            'agent' => 'codex',
-            'entries' => ['demo-skill'],
-        ], \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES));
+        file_put_contents($this->root . '/.codex/skills/.agent-loop-manifest.json', ProjectAssets::manifest('skills', 'codex', ['demo-skill']));
 
         $result = $this->runStatus([]);
 
         self::assertStringContainsString('[OK] codex skills: manifest found (1 managed entrie(s))', $result['output']);
-        self::assertStringContainsString('drift evidence unavailable for legacy managed entries', $result['output']);
+        self::assertStringContainsString('[WARN] codex skills: stale: demo-skill', $result['output']);
     }
 
     public function testStatusReportsCodexSubagentManifestAndStaleEntries(): void
@@ -231,12 +226,7 @@ final class InitStatusCommandTest extends TestCase
         file_put_contents($this->root . '/resources/subagents/reviewer.md', "---\nname: reviewer\ndescription: Review things\n---\n\n# Reviewer\n");
 
         mkdir($this->root . '/.codex/agents', 0o775, true);
-        file_put_contents($this->root . '/.codex/agents/.agent-loop-manifest.json', json_encode([
-            'version' => 1,
-            'kind' => 'subagents',
-            'agent' => 'codex',
-            'entries' => ['reviewer.toml', 'old-role.toml'],
-        ], \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES));
+        file_put_contents($this->root . '/.codex/agents/.agent-loop-manifest.json', ProjectAssets::manifest('subagents', 'codex', ['reviewer.toml', 'old-role.toml']));
 
         $result = $this->runStatus([]);
 
@@ -250,12 +240,7 @@ final class InitStatusCommandTest extends TestCase
         file_put_contents($this->root . '/resources/skills/demo-skill/SKILL.md', "# Demo\n");
 
         mkdir($this->root . '/.codex/skills', 0o775, true);
-        file_put_contents($this->root . '/.codex/skills/.agent-loop-manifest.json', json_encode([
-            'version' => 1,
-            'kind' => 'skills',
-            'agent' => 'codex',
-            'entries' => ['demo-skill', 'old-stale-skill'],
-        ], \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES));
+        file_put_contents($this->root . '/.codex/skills/.agent-loop-manifest.json', ProjectAssets::manifest('skills', 'codex', ['demo-skill', 'old-stale-skill']));
 
         $result = $this->runStatus([]);
 
@@ -268,12 +253,7 @@ final class InitStatusCommandTest extends TestCase
         file_put_contents($this->root . '/resources/skills/demo-skill/SKILL.md', "# Demo\n");
 
         mkdir($this->root . '/.codex/skills', 0o775, true);
-        file_put_contents($this->root . '/.codex/skills/.agent-loop-manifest.json', json_encode([
-            'version' => 1,
-            'kind' => 'skills',
-            'agent' => 'codex',
-            'entries' => ['demo-skill'],
-        ], \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES));
+        file_put_contents($this->root . '/.codex/skills/.agent-loop-manifest.json', ProjectAssets::manifest('skills', 'codex', ['demo-skill']));
 
         $result = $this->runStatus([]);
 
@@ -377,12 +357,7 @@ final class InitStatusCommandTest extends TestCase
         file_put_contents($this->root . '/resources/hooks/codex/hooks.json', '{invalid-json');
 
         mkdir($this->root . '/.codex', 0o775, true);
-        file_put_contents($this->root . '/.codex/.agent-loop-manifest.json', json_encode([
-            'version' => 1,
-            'kind' => 'hooks',
-            'agent' => 'codex',
-            'entries' => ['hooks.json', 'hooks/session_context.php'],
-        ], \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES));
+        file_put_contents($this->root . '/.codex/.agent-loop-manifest.json', ProjectAssets::manifest('hooks', 'codex', ['hooks.json', 'hooks/session_context.php']));
 
         $result = $this->runStatus([]);
 
@@ -424,7 +399,7 @@ final class InitStatusCommandTest extends TestCase
         putenv('CLAUDE_SKILLS_DIR=' . $skillsTarget);
         file_put_contents(
             $skillsTarget . '/.agent-loop-manifest.json',
-            json_encode(['version' => 1, 'kind' => 'skills', 'agent' => 'claude', 'entries' => ['demo-skill']]),
+            ProjectAssets::manifest('skills', 'claude', ['demo-skill']),
         );
 
         $output = $this->runStatus([])['output'];
@@ -440,12 +415,7 @@ final class InitStatusCommandTest extends TestCase
         putenv('CLAUDE_SKILLS_DIR=' . $skillsTarget);
         file_put_contents(
             $skillsTarget . '/.agent-loop-manifest.json',
-            json_encode([
-                'version' => 1,
-                'kind' => 'skills',
-                'agent' => 'claude',
-                'entries' => ['agent-recall-consumer'],
-            ]),
+            ProjectAssets::manifest('skills', 'claude', ['agent-recall-consumer']),
         );
 
         $output = $this->runStatus([])['output'];

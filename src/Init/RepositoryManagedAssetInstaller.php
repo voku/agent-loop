@@ -233,7 +233,7 @@ final readonly class RepositoryManagedAssetInstaller
 
         $target = $this->target('claude', ManagedAssetKind::HOOKS, $paths);
         $manifest = $this->manifest($target);
-        $oldInstall = ClaudeHookRegistrationProjector::oldInstallRefusal($manifest);
+        $oldInstall = ClaudeHookRegistrationProjector::oldInstallRefusal($manifest->managedEntries());
         if ($oldInstall !== null) {
             throw new InvalidArgumentException($oldInstall);
         }
@@ -316,8 +316,8 @@ final readonly class RepositoryManagedAssetInstaller
     }
 
     /**
-     * Outside the project a manifest without drift evidence cannot keep its other records verbatim, so the install
-     * stops before the first write instead of rewriting it.
+     * Outside the project the other records of a manifest must stay as they are, so the install stops before the first
+     * write when it cannot read them.
      */
     private function preflightUnestablishedManifests(AgentAssetSourcePaths $paths, ManagedAssetChangePlan $plan): void
     {
@@ -336,16 +336,8 @@ final readonly class RepositoryManagedAssetInstaller
                 }
                 continue;
             }
-            $ownership = ManagedTargetOwnership::of($this->rootPath, $target->targetRoot);
-            if ($ownership->projectLocal) {
-                continue;
-            }
-            $manifest = $this->manifest($target);
-            if (!$manifest->hasDriftEvidence() && $manifest->managedEntries() !== []) {
-                throw new RuntimeException(
-                    'The manifest in ' . $ownership->targetRoot . ' carries no drift evidence, so its records cannot be preserved, and '
-                    . $ownership->reason() . '; nothing was changed.',
-                );
+            if (!ManagedTargetOwnership::of($this->rootPath, $target->targetRoot)->projectLocal) {
+                $this->manifest($target);
             }
         }
     }

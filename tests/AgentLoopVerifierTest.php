@@ -119,27 +119,21 @@ final class AgentLoopVerifierTest extends TestCase
         self::assertStringContainsString('[FAIL] recall: active session 2026-08-06-governed', $result['output']);
     }
 
-    public function testCanonicalRecallRootSupportsCurrentFallback(): void
+    public function testRecallOutputInASharedDirectoryDoesNotCoverTheTask(): void
     {
         mkdir($this->root . '/.agent-loop/tasks', 0o775, true);
         file_put_contents($this->root . '/.agent-loop/tasks/TASK-1.md', "# TASK-1\n");
         $this->writeSession('2026-06-23-task-1', 'TASK-1', ephemeral: false);
-
         mkdir($this->root . '/.agent-loop/recall/current', 0o775, true);
         file_put_contents(
             $this->root . '/.agent-loop/recall/current/meta.json',
-            json_encode([
-                'task_id' => 'TASK-1',
-                'compilation_id' => 'compilation.TASK-1.123456',
-                'output_hashes' => ['system.md' => hash('sha256', '# System Guidance')],
-            ], JSON_THROW_ON_ERROR),
+            json_encode(['task_id' => 'TASK-1', 'compilation_id' => 'compilation.TASK-1.123456', 'output_hashes' => []], JSON_THROW_ON_ERROR),
         );
-        file_put_contents($this->root . '/.agent-loop/recall/current/system.md', '# System Guidance');
 
         $result = $this->verify(['--strict']);
 
-        self::assertSame(0, $result['exit'], $result['output']);
-        self::assertStringContainsString('[OK] sessions: 1 session(s) parsed, 1 active and consistent', $result['output']);
+        self::assertSame(1, $result['exit'], $result['output']);
+        self::assertStringContainsString('has no compiled briefing at .agent-loop/recall/TASK-1', str_replace($this->root . '/', '', $result['output']));
     }
 
     public function testSupersededRecallDirectoryDoesNotEmitMismatchInfo(): void

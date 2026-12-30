@@ -1762,7 +1762,6 @@ final readonly class HostFrontDoorCommand
         try {
             $layout = new ProjectLayout($this->rootPath);
             $layout->recallTaskDirectory($taskId);
-            $layout->recallCurrentDirectory();
 
             return (new CompiledRecallOutputReader())->readForTask($layout->recallRoot(), $taskId);
         } catch (RuntimeException) {

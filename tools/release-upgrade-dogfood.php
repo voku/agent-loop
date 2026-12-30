@@ -404,6 +404,27 @@ final class ReleaseUpgradeDogfood
             '--no-interaction', '--prefer-dist', '--no-progress', '--no-ansi',
         ], $scenario->root);
         $this->assertComposerGraph($scenario, true);
+        $this->migrateOldFiles($scenario);
+    }
+
+    /**
+     * The one step UPGRADING.md asks for after the update. Old files stop the work with that command as the next
+     * action; after it nothing is left to migrate. A baseline whose files are current skips it.
+     */
+    private function migrateOldFiles(UpgradeScenario $scenario): void
+    {
+        $check = $this->agentLoop($scenario, ['setup', 'migrate', '--check'], [0, 1]);
+        if ($check->exitCode === 0) {
+            return;
+        }
+
+        $refused = $this->agentLoop($scenario, ['enter', 'UPGRADE-OLD-FILES', '--format=json'], [1]);
+        if (!str_contains($refused->stdout, 'enter.migration_required') || !str_contains($refused->stdout, 'setup migrate')) {
+            throw new RuntimeException('enter did not name setup migrate for the files of ' . $this->fromVersion . ".\n" . $refused->stdout);
+        }
+
+        $this->agentLoop($scenario, ['setup', 'migrate']);
+        $this->agentLoop($scenario, ['setup', 'migrate', '--check']);
     }
 
     private function writeComposer(UpgradeScenario $scenario, string $constraint, bool $candidate): void

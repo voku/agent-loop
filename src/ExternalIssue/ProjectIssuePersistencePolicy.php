@@ -158,7 +158,7 @@ final class ProjectIssuePersistencePolicy implements ExternalIssuePersistencePol
         $directories = [$boardRoot];
         $config = ArgvParser::stringOption(ArgvParser::parse($this->boardArguments), 'config');
         foreach ((new BoardContextResolver())->resolveAll($boardRoot, configOption: $config) as $context) {
-            foreach ([$context->config->cardDirectory, $context->config->legacyCardDirectory, $context->repository->resolveCardDirectory()] as $cardDirectory) {
+            foreach ([$context->config->cardDirectory, $context->repository->resolveCardDirectory()] as $cardDirectory) {
                 // One that does not exist yet is created in the repository that holds its nearest parent.
                 $directory = $boardRoot . '/' . ($cardDirectory ?? '');
                 while (!file_exists($directory) && strlen($directory) > strlen($boardRoot)) {

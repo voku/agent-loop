@@ -8,6 +8,19 @@ use voku\AgentLoop\Workflow\Explanation\WorkflowExplainCommand;
 
 final readonly class WorkflowCli
 {
+    /** These read `--name=value` themselves; `interaction` reads nothing else. */
+    private const array READS_BOTH_FORMS = ['quick', 'repair', 'pipeline', 'interaction'];
+
+    /**
+     * Their value is a sentence, a command or a reference that somebody wrote. After one of them, a token such as
+     * `--format=json was wrong` is that text and stays whole.
+     */
+    private const array TAKES_FREE_TEXT = [
+        '--accept-risk', '--acceptance', '--affected-constraint', '--ask-agent', '--behavior-anchor', '--context',
+        '--evidence', '--follow-up', '--goal', '--minimum-change', '--non-goal', '--pre-review-validation', '--reason',
+        '--response', '--text', '--validation', '--why',
+    ];
+
     public function __construct(private string $rootPath)
     {
     }
@@ -23,9 +36,13 @@ final readonly class WorkflowCli
             return $this->printHelp($command);
         }
 
+        if (!in_array($command, self::READS_BOTH_FORMS, true)) {
+            $rest = self::separateValues($rest);
+        }
+
         return match ($command) {
             'help', '--help', '-h', '' => $this->printHelp(),
-            'quick' => (new HostFrontDoorCommand($this->rootPath))->run('quick', $rest),
+            'quick' => (new HostFrontDoorApplication($this->rootPath))->run('quick', $rest),
             'repair' => (new WorkflowRepairCommand($this->rootPath))->run($rest),
             'pipeline' => (new WorkflowPipelineCommand($this->rootPath))->run($rest),
             'plan' => self::isHelpRequest($rest) ? $this->printHelp('plan') : (new WorkflowPlanCommand($this->rootPath))->run($rest),
@@ -52,6 +69,30 @@ final readonly class WorkflowCli
             'retire' => (new WorkflowRetireCommand($this->rootPath))->run($rest),
             default => $this->unknown($command),
         };
+    }
+
+    /**
+     * Turns `--by=me` into `--by me`, the only form that every workflow command reads.
+     *
+     * @param list<string> $tokens
+     *
+     * @return list<string>
+     */
+    private static function separateValues(array $tokens): array
+    {
+        $separated = [];
+        $option = null;
+        foreach ($tokens as $token) {
+            $isText = in_array($option, self::TAKES_FREE_TEXT, true);
+            $option = $isText ? null : $token;
+            if (!$isText && preg_match('/^(--[a-z][a-z0-9-]*)=(.*)$/sD', $token, $match) === 1) {
+                array_push($separated, $match[1], $match[2]);
+            } else {
+                $separated[] = $token;
+            }
+        }
+
+        return $separated;
     }
 
     /** The help of one command, or the whole help without a command that it knows. */

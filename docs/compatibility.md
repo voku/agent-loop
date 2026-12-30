@@ -90,6 +90,11 @@ Unsupported durable state must fail closed and be machine-distinguishable from
 2. explicit migration;
 3. explicit hard refusal.
 
+A format that an owner no longer reads is migrated by that owner.
+`agent-loop setup migrate` runs these migrations together, and
+`enter`, `finish` and `quick` refuse to start while one is outstanding. Loop
+migrates only its own files, the manifests of installed assets.
+
 Silent reinterpretation, filename-based salvage in Loop, or dropping durable
 state and creating replacement identities are not supported migration
 strategies.

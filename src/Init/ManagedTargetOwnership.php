@@ -79,16 +79,6 @@ final readonly class ManagedTargetOwnership
      */
     public function plan(?InitSyncManifest $manifest, array $desiredEntries, callable $desiredDigest, bool $force, bool $adoptExisting): array
     {
-        if ($manifest !== null && !$manifest->hasDriftEvidence() && $manifest->managedEntries() !== []) {
-            return [
-                'decisions' => [],
-                'reasons' => [],
-                'retain' => [],
-                'failure' => 'the manifest in ' . $this->targetRoot . ' carries no drift evidence, so its records cannot be preserved, and '
-                    . $this->reason(),
-            ];
-        }
-
         $decisions = [];
         $reasons = [];
         foreach ($desiredEntries as $entry) {

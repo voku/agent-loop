@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowCli;
 use voku\AgentLoop\Workflow\WorkflowHandoffCommand;
 use voku\AgentRecallCompiler\CompileRequest;
 use voku\AgentRecallCompiler\CompileResult;
@@ -87,15 +88,12 @@ final class WorkflowHandoffCommandTest extends TestCase
         self::assertTrue(is_dir($layout->learningRoot()) || mkdir($layout->learningRoot(), 0777, true));
         (new GovernedRunStore($root))->prepare($contract, $session, $layout->learningRoot());
 
-        $command = new WorkflowHandoffCommand(
-            $root,
-            sessionStore: $sessionStore,
-        );
-
-        self::assertSame(0, $command->run([
+        // Through the front command: notes that start like an option are one text, not an option and its value.
+        self::assertSame(0, (new WorkflowCli($root))->run([
+            'handoff',
             'REAL-1',
             '--context',
-            'VERIFIED: implementation is complete. UNKNOWN: external review result. Next: inspect exact-head review and update the existing task card.',
+            '--format=json is VERIFIED: implementation is complete. UNKNOWN: external review result. Next: inspect exact-head review and update the existing task card.',
         ]));
 
         $systemPath = $layout->recallRoot() . '/REAL-1/handoff/system.md';
@@ -104,7 +102,7 @@ final class WorkflowHandoffCommandTest extends TestCase
         self::assertIsString($system);
         self::assertStringContainsString('REAL-1', $system);
         self::assertStringContainsString('coding agent', strtolower($system));
-        self::assertStringContainsString('VERIFIED', $system);
+        self::assertStringContainsString('--format=json is VERIFIED', $system);
         self::assertStringContainsString('existing', strtolower($system));
     }
 

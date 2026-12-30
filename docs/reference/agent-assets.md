@@ -223,7 +223,7 @@ Subagents and Codex hooks retain their separate policy for roots outside the pro
 - leave a target alone (`[KEEP]`) when it already equals what this project would project;
 - never replace a target that differs, also when it comes from the same package in another version, and never remove one: such a target is `[BLOCKED]`, and a recorded entry this project does not want is `[KEEP]` and stays recorded verbatim;
 - do not overwrite with `--force`; `--adopt-existing` only records an unmanaged target and grants no later replace or remove;
-- stop without touching anything at a version 1 manifest that has entries, because it cannot preserve them.
+- stop without touching anything at a manifest of an earlier version. `setup migrate` rewrites version 2 there, but leaves version 1 to you, because removing it would drop the entries of other projects.
 
 `--dry-run` reports the same decisions. `uninstall-assets` plans every entry in such a root as blocked. `host-status` treats recorded extras as no drift; a blocked desired entry is not ready, and `host-status`, `enter` and `quick` (`*.host_setup_decision_required`) name a human decision about that root instead of advising `install-assets` again. The typed install plan (`RepositorySetupService::planInstall()`, used by embedding hosts) makes the same decisions: another project's recorded entry neither blocks nor changes the install, and an entry already equal to this project's projection is a no-op even when its recorded digest differs. A write keeps the capabilities the manifest already requires (`required_capabilities`) and adds this project's, instead of replacing them, so another project's requirements stay recorded. Roots inside the project behave as described above.
 

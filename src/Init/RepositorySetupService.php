@@ -792,6 +792,27 @@ final readonly class RepositorySetupService
 
         $host = $selection['host'];
         $runtime = $probe->probe($host);
+        $pending = ProjectMigration::pending($this->rootPath);
+        if ($pending !== null) {
+            // An old manifest cannot be compared, so what else the setup needs is known only after the migration.
+            return new RepositorySetupProjection(
+                host: $host,
+                selection: $selection['selection'],
+                runtime: new RepositorySetupRuntime(
+                    status: RepositorySetupRuntimeState::from($runtime['status']),
+                    command: $runtime['command'],
+                    path: $runtime['path'],
+                ),
+                integration: null,
+                policyDetail: null,
+                policyPath: null,
+                runtimeBoundary: null,
+                nextActionKind: $pending->conflicts === [] ? RepositorySetupNextActionKind::COMMAND : RepositorySetupNextActionKind::HOST_WORK,
+                nextAction: $pending->conflicts === [] ? ProjectMigration::COMMAND : $pending->summary(),
+                contributors: $contributors,
+                nextActionEffects: $pending->conflicts === [] ? $pending->summary() : null,
+            );
+        }
         $policy = $this->policyStatus($host);
         $git = $this->gitIntegration();
         $skills = $this->manifestState(
@@ -976,9 +997,6 @@ final readonly class RepositorySetupService
         }
         if ($manifest === null) {
             return ['ready' => false, 'installable' => true, 'halts' => false, 'decision' => null, 'overwrites' => [], 'unmanaged' => $unmanaged, 'unverified' => false, 'outdated' => []];
-        }
-        if (!$manifest->hasDriftEvidence()) {
-            return ['ready' => false, 'installable' => true, 'halts' => false, 'decision' => null, 'overwrites' => [], 'unmanaged' => $unmanaged, 'unverified' => $manifest->managedEntries() !== [], 'outdated' => []];
         }
 
         $states = ManagedAssetDriftInspector::inspect($manifest, $targetRoot, $agent, $desiredEntries, $desiredDigest);

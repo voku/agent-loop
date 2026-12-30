@@ -37,20 +37,17 @@ examples/basic-loop/
     └── findings/          # empty — a valid, empty learning root
 ```
 
-`todo/cards/` is the local Markdown card directory — nothing in this
-example talks to an external tracker, and nothing has to. `todo/jira/`
-also still works (`voku/agent-kanban` checks `todo/cards/` first, then
-falls back to `todo/jira/` for boards that already use it); this example
-uses the preferred name. There is no `TODO.md` entrypoint file. `board
-summary` / `next-pull` / `card show` read straight from
-`todo/cards/*.md`, so they don't need one — but `agent-loop verify`'s
-board check does, and will report `[SKIP]` here. The kanban entrypoint
-format is `voku/agent-kanban`'s own house-style contract and out of scope
-for this generic example (see `tests/fixtures/basic-loop` for the same
-call). `board external-sync` is the only `board` command that needs an
-external tracker connection (a host-supplied
-`--provider-class=<FQCN>` implementing `ExternalIssueProvider`), and this
-example doesn't run it.
+`todo/cards/` is the local Markdown card directory. Nothing in this
+example talks to an external tracker, and nothing has to. There is no
+`TODO.md` entrypoint file. `board summary` / `next-pull` / `card show`
+read straight from `todo/cards/*.md`, so they don't need one — but
+`agent-loop verify`'s board check does, and will report `[SKIP]` here.
+The kanban entrypoint format is `voku/agent-kanban`'s own house-style
+contract and out of scope for this generic example (see
+`tests/fixtures/basic-loop` for the same call). `board external-sync` is
+the only `board` command that needs an external tracker connection (a
+host-supplied `--provider-class=<FQCN>` implementing
+`ExternalIssueProvider`), and this example doesn't run it.
 
 ## Walkthrough
 

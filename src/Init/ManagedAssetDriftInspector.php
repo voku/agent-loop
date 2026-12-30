@@ -41,8 +41,7 @@ final readonly class ManagedAssetDriftInspector
 
         foreach ($manifest->managedEntries() as $entry) {
             $metadata = $manifest->entry($entry);
-            if (!$manifest->hasDriftEvidence()
-                || $metadata === null
+            if ($metadata === null
                 || $metadata['semantic_owner'] === null
                 || $metadata['source_sha256'] === null
                 || $metadata['representation_sha256'] === null

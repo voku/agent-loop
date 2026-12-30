@@ -49,13 +49,6 @@ final readonly class ManagedAssetDriftProjector
             return ManagedAssetDriftProjection::unreadable($target, $exception->getMessage());
         }
 
-        if (!$manifest->hasDriftEvidence()) {
-            return ManagedAssetDriftProjection::unreadable(
-                $target,
-                'Manifest carries no drift evidence, so managed entries cannot be verified.',
-            );
-        }
-
         // The target expectation is the owner-computed desired set. Manifest
         // provenance never widens it: an entry the resolved config no longer
         // wants is stale here exactly as it is for sync.
