@@ -30,4 +30,23 @@ final class ProjectAssets
 
         return ['exit' => $exit, 'output' => (string) ob_get_clean()];
     }
+
+    /**
+     * A current manifest whose entries come from a source that is not there.
+     *
+     * @param list<string> $entries
+     */
+    public static function manifest(string $kind, string $agent, array $entries): string
+    {
+        return json_encode(['version' => 3, 'kind' => $kind, 'agent' => $agent, 'required_capabilities' => [], 'entries' => array_map(static fn (string $entry): array => [
+            'target' => $entry,
+            'source_id' => 'skill:' . $entry,
+            'semantic_owner' => 'voku/agent-loop',
+            'source_path' => null,
+            'source_reference' => 'missing/' . $entry,
+            'source_sha256' => 'sha256:' . str_repeat('0', 64),
+            'representation_sha256' => 'sha256:' . str_repeat('0', 64),
+            'adopted' => false,
+        ], $entries)], JSON_THROW_ON_ERROR) . "\n";
+    }
 }

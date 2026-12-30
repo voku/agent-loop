@@ -121,7 +121,7 @@ final readonly class RepositoryGitIntegrationSynchronizer
             );
         }
 
-        $manifest->write($desiredEntries);
+        $manifest->writePathList($desiredEntries);
         $this->applyGitConfiguration($activation, $hooksDir);
     }
 

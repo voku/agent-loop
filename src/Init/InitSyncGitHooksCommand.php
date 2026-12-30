@@ -218,7 +218,7 @@ final readonly class InitSyncGitHooksCommand
         }
 
         if (!$dryRun) {
-            $manifest->write($desiredEntries);
+            $manifest->writePathList($desiredEntries);
         }
 
         if ($hooksAlreadyActive) {

@@ -636,24 +636,19 @@ final class InitHostStatusCommandTest extends TestCase
         (new InitSyncInstructionsCommand($this->root))->isCurrentFor('opencode');
     }
 
-    public function testCorruptManagedSkillManifestFailsHostStatusInsteadOfAdvertisingRepair(): void
+    public function testCorruptManagedSkillManifestIsHostWorkAndAdvertisesNoCommand(): void
     {
         $this->installAssets('opencode');
         $manifest = $this->root . '/.opencode/skills/.agent-loop-manifest.json';
         self::assertFileExists($manifest);
         self::assertNotFalse(file_put_contents($manifest, "{not-json\n"));
 
-        $probe = new HostRuntimeProbe($this->binRoot, self::pathExt());
-        ob_start();
-        try {
-            $exit = (new InitHostStatusCommand($this->root, $probe))->run(['--format=json']);
-            $output = (string) ob_get_contents();
-        } finally {
-            ob_end_clean();
-        }
+        $status = $this->hostStatus();
 
-        self::assertSame(1, $exit);
-        self::assertSame('', $output, 'Inspection failure must not emit a normal host-status repair contract.');
+        self::assertSame('host_work', $status['next_action_kind']);
+        self::assertNull($status['integration'], 'What is installed is not known, so nothing is said about it.');
+        self::assertStringContainsString('.opencode/skills/.agent-loop-manifest.json is not valid JSON. Repair or delete this file.', (string) $status['next_action']);
+        self::assertStringNotContainsString('setup ', (string) $status['next_action'], 'No command repairs it.');
     }
 
     public function testDeclaredHookPolicyKeepsAssetInstallAndGitRegistrationSeparateSteps(): void

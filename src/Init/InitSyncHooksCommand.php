@@ -109,7 +109,7 @@ final readonly class InitSyncHooksCommand
             return 1;
         }
 
-        $oldInstall = ClaudeHookRegistrationProjector::oldInstallRefusal($manifest);
+        $oldInstall = ClaudeHookRegistrationProjector::oldInstallRefusal($manifest->managedEntries());
         if ($oldInstall !== null) {
             echo '[FAIL] sync hooks: ' . $oldInstall . "\n";
 

@@ -44,4 +44,10 @@ if (($argv[1] ?? null) === 'verify' && GitCandidateEvidenceCommand::requested($v
     exit((new GitCandidateEvidenceCommand(getcwd()))->run($verifyArgv));
 }
 
-exit($dispatcher->run($argv));
+try {
+    exit($dispatcher->run($argv));
+} catch (RuntimeException $exception) {
+    // A refusal about the project's files, not a defect of agent-loop: the reason helps, a stack trace does not.
+    fwrite(STDERR, '[FAIL] ' . $exception->getMessage() . "\n");
+    exit(1);
+}

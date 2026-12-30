@@ -11,7 +11,7 @@
 - **Next:** Write the validator and unit tests.
 - **Validation:** Run the test suite.
 - **Wave:** Wave 1
-- **Next pull rank:** 1
+- **Priority:** 1
 
 ## Agent Task Brief
 

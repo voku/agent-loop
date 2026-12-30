@@ -59,6 +59,11 @@ final readonly class InitStatusCommand
         $projectedAgents = $this->projectedSkillAgents();
         $gitIntegrationChecks = $activation->localGitIntegrationChecks();
 
+        $pending = ProjectMigration::pending($this->rootPath);
+        if ($pending !== null) {
+            echo '[WARN] ' . InitConfigLoader::oneLine($pending->summary()) . "\n\n";
+        }
+
         echo "Activation:\n";
         foreach ($this->buildActivationResults($activation, $projectedAgents, $gitIntegrationChecks) as $result) {
             echo $result->render() . "\n";
@@ -114,7 +119,7 @@ final readonly class InitStatusCommand
             }
         }
 
-        $nextCommands = $this->buildNextCommands($activation, $projectedAgents, $gitIntegrationChecks);
+        $nextCommands = $this->buildNextCommands($pending !== null, $activation, $projectedAgents, $gitIntegrationChecks);
         if ($nextCommands !== []) {
             echo "\nNext:\n";
             foreach ($nextCommands as $command) {
@@ -182,11 +187,12 @@ final readonly class InitStatusCommand
      * @return list<string>
      */
     private function buildNextCommands(
+        bool $migrationPending,
         RepositoryActivation $activation,
         array $projectedAgents,
         array $gitIntegrationChecks,
     ): array {
-        $commands = [];
+        $commands = $migrationPending ? [$activation->cliPath() . ' setup migrate'] : [];
         if ($projectedAgents === []) {
             $commands[] = $activation->installAssetsCommand();
         }
@@ -275,17 +281,6 @@ final readonly class InitStatusCommand
 
         $projection = (new ManagedAssetDriftProjector())->projectTarget($target, $projectedDigests);
         if ($projection->failure !== null) {
-            if (!$manifest->hasDriftEvidence()) {
-                return [$manifestLine, $staleLine, $this->driftLines($label, [
-                    'current' => [],
-                    'locally_modified' => [],
-                    'stale' => [],
-                    'incompatible' => [],
-                    'project_owned' => [],
-                    'unverifiable' => $manifest->managedEntries(),
-                ])];
-            }
-
             return [
                 $manifestLine,
                 $staleLine,
@@ -358,7 +353,7 @@ final readonly class InitStatusCommand
             $lines[] = '[INFO] ' . $label . ': unmanaged/project-owned: ' . implode(', ', $states['project_owned']);
         }
         if ($states['unverifiable'] !== []) {
-            $lines[] = '[WARN] ' . $label . ': drift evidence unavailable for legacy managed entries; resync to establish a baseline: ' . implode(', ', $states['unverifiable']);
+            $lines[] = '[WARN] ' . $label . ': the recorded source of these entries was not found, so they cannot be compared; install the assets again: ' . implode(', ', $states['unverifiable']);
         }
 
         return $lines;

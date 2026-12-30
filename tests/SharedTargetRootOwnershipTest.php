@@ -15,13 +15,14 @@ use voku\AgentLoop\Init\HostRuntimeProbe;
 use voku\AgentLoop\Init\InitInstallAssetsCommand;
 use voku\AgentLoop\Init\InitSyncHooksCommand;
 use voku\AgentLoop\Init\InitSyncManifest;
-use voku\AgentLoop\Init\ManagedAssetUninstaller;
 use voku\AgentLoop\Init\InitUninstallAssetsCommand;
 use voku\AgentLoop\Init\ManagedAssetOperationKind;
 use voku\AgentLoop\Init\ManagedAssetSource;
+use voku\AgentLoop\Init\ManagedAssetUninstaller;
 use voku\AgentLoop\Init\ManagedTargetOwnership;
-use voku\AgentLoop\Init\RepositorySetupNextActionKind;
+use voku\AgentLoop\Init\ProjectMigration;
 use voku\AgentLoop\Init\RepositorySetupIntegrationState;
+use voku\AgentLoop\Init\RepositorySetupNextActionKind;
 use voku\AgentLoop\Init\RepositorySetupProjection;
 use voku\AgentLoop\Init\RepositorySetupService;
 use voku\AgentLoop\RecallOutputRoot;
@@ -212,7 +213,7 @@ final class SharedTargetRootOwnershipTest extends TestCase
         self::assertSame($before, $this->snapshot($this->shared));
     }
 
-    public function testALegacyManifestOutsideTheProjectFailsClosedUntouched(): void
+    public function testAManifestOfAnEarlierVersionOutsideTheProjectNeedsAHumanAndStaysUntouched(): void
     {
         mkdir($this->shared . '/skills/alpha-only', 0o775, true);
         file_put_contents($this->shared . '/skills/alpha-only/SKILL.md', "# legacy\n");
@@ -229,9 +230,17 @@ final class SharedTargetRootOwnershipTest extends TestCase
 
         self::assertSame($before, $this->snapshot($this->shared));
         $status = $this->hostStatus($this->alpha);
-        self::assertSame(RepositorySetupIntegrationState::MISSING, $status->integration?->skills);
-        self::assertSame(RepositorySetupNextActionKind::DECISION_REQUIRED, $status->nextActionKind, 'install-assets would stop there again');
-        self::assertStringContainsString('project-local', (string) $status->nextAction);
+        self::assertSame(RepositorySetupNextActionKind::HOST_WORK, $status->nextActionKind);
+        self::assertStringContainsString('lies outside this project', (string) $status->nextAction);
+        $migration = new ProjectMigration($this->alpha);
+        self::assertSame([], $migration->plan()->steps);
+        try {
+            $migration->apply();
+            self::fail('A manifest that other projects may use must not be removed.');
+        } catch (RuntimeException $exception) {
+            self::assertStringStartsWith('Nothing was changed:', $exception->getMessage());
+        }
+        self::assertSame($before, $this->snapshot($this->shared));
         $setup = (new RepositorySetupService($this->alpha))->projectedHostSetup();
         self::assertCount(1, $setup);
         self::assertFalse($setup[0]['installable'], 'install-assets cannot fix it, so it is not advised');

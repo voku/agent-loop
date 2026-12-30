@@ -32,14 +32,18 @@ final readonly class ClaudeHookRegistrationProjector
         $this->store = new ClaudeHookRegistrationStore($rootPath);
     }
 
-    /** What to do about hooks installed before 0.20.65, or null when the manifest is a current one. */
-    public static function oldInstallRefusal(InitSyncManifest $manifest): ?string
+    /**
+     * What to do about hooks installed before 0.20.65, or null when the manifest does not come from such an install.
+     *
+     * @param list<string> $managedEntries what the manifest lists
+     */
+    public static function oldInstallRefusal(array $managedEntries): ?string
     {
-        if (!$manifest->isManaged(self::WHOLE_KEY_ENTRY)) {
+        if (!in_array(self::WHOLE_KEY_ENTRY, $managedEntries, true)) {
             return null;
         }
         $scripts = [];
-        foreach ($manifest->managedEntries() as $entry) {
+        foreach ($managedEntries as $entry) {
             if ($entry !== self::WHOLE_KEY_ENTRY) {
                 $scripts[] = '.claude/' . $entry;
             }

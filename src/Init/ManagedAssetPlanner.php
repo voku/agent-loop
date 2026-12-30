@@ -46,6 +46,18 @@ final readonly class ManagedAssetPlanner
                 );
                 continue;
             }
+            if ($projection->manifestState === ManagedAssetDriftProjection::MANIFEST_UNREADABLE) {
+                // Without the manifest nothing says which files were changed locally, so none of them is replaced.
+                $blocked[] = new ManagedAssetOperation(
+                    ManagedAssetOperationKind::BLOCKED,
+                    $target->host,
+                    $target->kind,
+                    $target->label,
+                    $target->targetRoot,
+                    $projection->failure ?? 'The manifest could not be read, so ownership is unproven.',
+                );
+                continue;
+            }
 
             $desired = array_fill_keys($expectation->entries ?? [], true);
             $ownership = $this->ownership($target);
@@ -222,7 +234,7 @@ final readonly class ManagedAssetPlanner
             return null;
         }
         $reason = ClaudeHookRegistrationProjector::oldInstallRefusal(
-            InitSyncManifest::load($target->targetRoot, $target->kind->value, $target->host),
+            InitSyncManifest::load($target->targetRoot, $target->kind->value, $target->host)->managedEntries(),
         );
 
         return $reason === null ? null : new ManagedAssetOperation(

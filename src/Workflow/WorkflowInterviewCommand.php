@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
@@ -36,7 +37,7 @@ final readonly class WorkflowInterviewCommand
     /** @param list<string> $args */
     public function run(array $args): int
     {
-        $json = in_array('--json', $args, true) || in_array('--format=json', $args, true);
+        $json = OptionTokens::wantsJson($args);
         try {
             $taskId = (new WorkflowTaskId($args[0] ?? ''))->value;
             ['options' => $options, 'evidence' => $evidence] = $this->parse(array_values(array_filter(array_slice($args, 1), static fn (string $arg): bool => $arg !== '--json')));

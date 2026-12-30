@@ -2,7 +2,36 @@
 
 ### Fixed
 
-- `enter --target <Class>` lists the files that only read a constant or an enum case of the class. Before, a file that used nothing but `Limits::MAX` was missing, because the project map did not record such reads. This needs the release of `voku/agent-map` after 0.26.21 and one `agent-loop map build`; with an older version or map the answer stays as it was.
+- `enter --target <Class>` lists the files that only read a constant or an enum case of the class. Before, a file that used nothing but `Limits::MAX` was missing, because the project map did not record such reads. Run `agent-loop map build` once: an older map gives the old answer until a source file changes.
+
+### Changed
+
+- Requires `voku/agent-map` 0.26.22. With it, `agent-loop map impact`, `map context` and `map tests` of a constructor find the `new` that runs it, also in a parameter default, and `map tests` finds the tests that call a function.
+
+## [0.25.0] - 2026-12-30
+
+### Added
+
+- `agent-loop setup migrate` rewrites every file on disk that has the format of an earlier version: the board (cards, directories and `kanban.config.json`), the Learning outcome history and the manifests of the installed agent assets. The package that owns a file decides what changes. `--check` changes nothing, prints the list and exits with 1 when something is to be done; `--format=json` prints both as JSON. If one file needs a person, nothing is changed.
+- The check runs by itself. `enter`, `finish` and `quick` stop with `<command>.migration_required` and name `agent-loop setup migrate` as the next action. `setup status`, `setup doctor` and `setup host-status` name it too.
+
+### Changed
+
+- **Breaking:** Requires `voku/agent-kanban` 0.6, `voku/agent-learning` 0.28, `voku/agent-recall-compiler` 0.32 and `voku/agent-session` 0.7.8. The first three no longer read the files of earlier versions. Run `agent-loop setup migrate` once after the update; see [UPGRADING.md](UPGRADING.md).
+- `agent-loop session list --format=json` prints JSON, `agent-loop session <command> --help` prints the help instead of running the command, and an unknown option is refused.
+
+### Fixed
+
+- Every `agent-loop workflow` command reads `--by=me` as well as `--by me`, and `--format=json` as well as `--format json`. Most of them refused the first form as an unknown option, `workflow report` and `workflow history` even for `--format`, although `quick`, `enter`, `session` and `setup` accept it.
+- `setup doctor` names the PHP extension `pdo_sqlite` when it is missing. Without it `map build` fails with `could not find driver`.
+- A manifest of installed assets that is damaged or cannot be read stops `enter`, `finish` and `quick`, and `setup migrate` and `setup host-status` name the file. `host-status` ended with exit code 1 and without JSON. The typed install plan is blocked too, because nothing says which files were changed locally.
+- A command that refuses the files of the project, for example `board summary` on a board with a symbolic link, prints the reason. It printed a PHP stack trace.
+
+### Removed
+
+- **Breaking:** A manifest of installed assets with version 1 or 2 is refused. `setup migrate` rewrites version 2. Version 1 never recorded where a file came from, so the command removes that manifest, keeps the installed files and names the `install-assets` command that takes them over.
+- **Breaking:** Compiled Recall output in a shared `current` directory is no longer read. Each task has its own directory, `<recall root>/<task-id>/`. Delete an old `current`: `verify` without a task id still checks it.
+- `kanban.config.json` no longer knows `legacyCardDirectory`.
 
 ## [0.24.14] - 2026-12-28
 
