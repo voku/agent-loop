@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
-use PDO;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -17,10 +16,14 @@ use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\AnalysisFingerprint;
+use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\Index\SemanticScope;
 use voku\AgentMap\IO\SourceLanguage;
-use voku\AgentMap\Search\ChunkPolicy;
+use voku\AgentMap\MapArtifactPaths;
+use voku\AgentMap\Search\SearchIndexStore;
+use voku\AgentMap\Search\SearchMaintenanceRequest;
+use voku\AgentMap\Search\SearchMaintenanceService;
 use voku\AgentRecallCompiler\CompileRequest;
 use voku\AgentRecallCompiler\CompileResult;
 
@@ -107,7 +110,7 @@ final class WorkflowApproveSearchIndexEvidenceTest extends TestCase
         $store = new TaskContractStore($this->root);
         $store->revise('ABC-123', 'Keep scope reviewable.', ['src/Foo.php', 'resources/i18n/de.php'], [], ['vendor/bin/phpunit'], 'lars');
         self::assertSame(0, $this->approve());
-        $this->writeSearchSnapshot('sha256:current');
+        $this->indexSearch();
 
         $result = $this->enter();
 
@@ -122,7 +125,7 @@ final class WorkflowApproveSearchIndexEvidenceTest extends TestCase
 
     public function testEnterStaysQuietWhenRankedMapEvidenceIsAvailable(): void
     {
-        $this->writeSearchSnapshot('sha256:current');
+        $this->indexSearch();
 
         $result = $this->enter();
 
@@ -212,19 +215,13 @@ final class WorkflowApproveSearchIndexEvidenceTest extends TestCase
         );
     }
 
-    private function writeSearchSnapshot(string $snapshot): void
+    private function indexSearch(): void
     {
-        $pdo = new PDO(
-            'sqlite:' . $this->root . '/.agent-loop/map/search.sqlite',
-            null,
-            null,
-            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
+        $artifacts = MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map');
+        new SearchIndexStore($artifacts->searchDatabase());
+        (new SearchMaintenanceService())->refreshIfPresent(
+            new SearchMaintenanceRequest((new IndexReader())->read($artifacts->indexJson()), $artifacts),
         );
-        $pdo->exec('CREATE TABLE search_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
-        $statement = $pdo->prepare('INSERT INTO search_meta (key, value) VALUES (:key, :value)');
-        $statement->execute(['key' => 'map_snapshot', 'value' => $snapshot]);
-        $statement->execute(['key' => 'chunk_policy_version', 'value' => (string) ChunkPolicy::VERSION]);
-        $pdo->exec('CREATE TABLE code_chunks (chunk_id TEXT PRIMARY KEY)');
     }
 
     private function rm(string $path): void

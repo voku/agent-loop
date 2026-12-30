@@ -16,9 +16,9 @@ use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\Inspect\MapReadinessInspector;
 use voku\AgentMap\MapArtifactPaths;
-use voku\AgentMap\Search\ChunkExtractor;
-use voku\AgentMap\Search\ChunkPolicy;
 use voku\AgentMap\Search\SearchIndexStore;
+use voku\AgentMap\Search\SearchMaintenanceRequest;
+use voku\AgentMap\Search\SearchMaintenanceService;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -135,13 +135,8 @@ final class EnterReconcilesDiscoveryTest extends TestCase
 
         $artifacts = MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map');
         $before = (new IndexReader())->read($this->mapIndex());
-        $search = new SearchIndexStore($artifacts->searchDatabase());
-        $search->replaceChunks((new ChunkExtractor())->extract($before));
-        $search->setMeta(
-            'map_snapshot',
-            $before->fingerprint === null ? 'sha256:none' : $before->fingerprint->sourceDigest,
-        );
-        $search->setMeta('chunk_policy_version', (string) ChunkPolicy::VERSION);
+        new SearchIndexStore($artifacts->searchDatabase());
+        (new SearchMaintenanceService())->refreshIfPresent(new SearchMaintenanceRequest($before, $artifacts));
 
         $initial = (new MapReadinessInspector())->inspect($artifacts, false);
         self::assertSame('ready', $initial->searchState);
