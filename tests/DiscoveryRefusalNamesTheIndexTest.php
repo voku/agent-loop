@@ -10,6 +10,8 @@ use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\WorkflowRunPreparer;
 use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Index\AgentMapBuilder;
+use voku\AgentMap\Index\AnalysisFingerprint;
+use voku\AgentMap\Index\SemanticScope;
 use voku\AgentMap\IO\SourceLanguage;
 
 /**
@@ -217,7 +219,13 @@ final class DiscoveryRefusalNamesTheIndexTest extends TestCase
             ]] : [],
             'relations' => [],
             'diagnostics' => [],
-            ...($semanticScope === null ? [] : ['fingerprint' => ['semantic_scope' => ['paths' => $semanticScope, 'excludes' => $excludes, 'scan_directories' => []]]]),
+            ...($semanticScope === null ? [] : ['fingerprint' => (new AnalysisFingerprint(
+                phpStanVersion: 'none',
+                phpStanConfigSha256: 'sha256:none',
+                composerLockSha256: 'sha256:none',
+                sourceDigest: 'sha256:sources',
+                semanticScope: new SemanticScope($semanticScope, $excludes, []),
+            ))->toArray()]),
         ], JSON_THROW_ON_ERROR));
 
         return $path;
