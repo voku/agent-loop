@@ -8,6 +8,9 @@ use voku\AgentLoop\Workflow\Explanation\WorkflowExplainCommand;
 
 final readonly class WorkflowCli
 {
+    /** These read `--name=value` themselves; `interaction` reads nothing else. */
+    private const array READS_BOTH_FORMS = ['quick', 'repair', 'pipeline', 'interaction'];
+
     public function __construct(private string $rootPath)
     {
     }
@@ -21,6 +24,10 @@ final readonly class WorkflowCli
         // command without its own help read it as a task id ("Invalid workflow task id").
         if (in_array($rest[0] ?? null, ['--help', '-h'], true) && !in_array($command, ['quick', 'repair', 'pipeline'], true)) {
             return $this->printHelp($command);
+        }
+
+        if (!in_array($command, self::READS_BOTH_FORMS, true)) {
+            $rest = self::separateValues($rest);
         }
 
         return match ($command) {
@@ -52,6 +59,28 @@ final readonly class WorkflowCli
             'retire' => (new WorkflowRetireCommand($this->rootPath))->run($rest),
             default => $this->unknown($command),
         };
+    }
+
+    /**
+     * Turns `--by=me` into `--by me`, the only form that most workflow commands read. `--format=` stays: every one of
+     * them reads that, but not every one the other form.
+     *
+     * @param list<string> $tokens
+     *
+     * @return list<string>
+     */
+    private static function separateValues(array $tokens): array
+    {
+        $separated = [];
+        foreach ($tokens as $token) {
+            if (preg_match('/^(--(?!format=)[a-z][a-z0-9-]*)=(.*)$/sD', $token, $match) === 1) {
+                array_push($separated, $match[1], $match[2]);
+            } else {
+                $separated[] = $token;
+            }
+        }
+
+        return $separated;
     }
 
     /** The help of one command, or the whole help without a command that it knows. */

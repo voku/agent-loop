@@ -63,6 +63,27 @@ final class WorkflowCliTest extends TestCase
         self::assertStringNotContainsString('agent-loop workflow start', $result['output']);
     }
 
+    public function testAnOptionValueMayFollowAnEqualsSign(): void
+    {
+        $root = sys_get_temp_dir() . '/agent-loop-workflow-cli-' . bin2hex(random_bytes(6));
+        $this->temporaryRoots[] = $root;
+        mkdir($root . '/src', 0o775, true);
+        file_put_contents($root . '/src/A.php', "<?php\n");
+
+        ob_start();
+        $exit = (new WorkflowCli($root))->run(['plan', 'KAN-1', '--by=me', '--goal=Set a=b with --c=d', '--file=src/A.php', '--validation=true --x=1', '--format=json']);
+        $answer = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(0, $exit);
+        self::assertIsArray($answer);
+        self::assertSame(['Set a=b with --c=d', ['src/A.php'], ['true --x=1']], [$answer['goal'], $answer['scope'], $answer['validation']]);
+
+        ob_start();
+        $rejected = (new WorkflowCli($root))->run(['reject', 'KAN-1', '--revision=1', '--by=me', '--reason=No.']);
+        ob_end_clean();
+        self::assertSame(0, $rejected);
+    }
+
     public function testUnknownCommandExitsOne(): void
     {
         self::assertSame(1, $this->runCli(['nope'])['exit']);
