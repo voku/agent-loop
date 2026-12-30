@@ -94,7 +94,12 @@ final class RunRetirementStore
 
     public function find(string $taskId): ?RunRetirement
     {
-        $path = $this->path($taskId);
+        return $this->findAt($this->path($taskId), $taskId);
+    }
+
+    /** The retirement recorded at $path, with the checks of find(): an archived Run keeps its own beside its run.json. */
+    public function findAt(string $path, string $taskId): ?RunRetirement
+    {
         if (!is_file($path)) {
             return null;
         }

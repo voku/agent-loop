@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-30
+
+### Added
+
+- `workflow history <task> --format json` has two new parts. `events` is what is recorded about the task in one list, the newest first: its card, every Contract revision and the decision about it, the Run of each revision with its stage results and the stops a human answered, and what was learned. An event whose owner recorded no time has `at: null` and stands at the end. `flow` is the plan of the current Run as a graph: its stages with their status, the routes the plan allows and the ones the Run took. `unreadable` names the parts that could not be read.
+- The same command answers for a task that has a card but no Contract yet, and reports an error as JSON. Its document has `schema_version` 1.0 now.
+
+## [0.26.0] - 2026-12-30
+
 ### Added
 
 - `workflow status <task> --format=json` reports in `human_actions` what a human can do without being asked: the board move that pauses the task and the Run to give up. The decision of a paused task names the move that continues it as `task_validity.resume`. A user interface can offer both without reading a command text.
@@ -7,6 +16,7 @@
 ### Changed
 
 - **Breaking:** A card a named human moves from a lane of work to BLOCKED pauses its task, as a move back to READY does. The default board permits no move from DOING back to READY, so a running task could not be paused there, and the agent went on while the card was in BLOCKED. A task whose card is in BLOCKED that way asks for a decision at the next `enter` or `finish`.
+- Requires `voku/agent-kanban` 0.6.1. With it, `agent-loop board card update --clear=<field,...>` empties a card field, and a brief with a line that starts with `## ` is refused instead of being cut off there.
 
 ## [0.25.1] - 2026-12-30
 
