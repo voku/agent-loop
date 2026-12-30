@@ -5129,7 +5129,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-06-05T06:23:12+00:00"
+            "time": "2026-06-05T06:23:12+00:00",
+            "published-time": "2026-06-27T21:46:34+00:00"
         },
         {
             "name": "symfony/event-dispatcher",
@@ -6144,16 +6145,16 @@
         },
         {
             "name": "symfony/yaml",
-            "version": "v7.4.27",
+            "version": "v7.4.28",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/yaml.git",
-                "reference": "bba25f9fe739f3e6977d7a26f222a8afd7b8af4b"
+                "reference": "fa430197397517102e6b2d70bcddf4286767b71e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/yaml/zipball/bba25f9fe739f3e6977d7a26f222a8afd7b8af4b",
-                "reference": "bba25f9fe739f3e6977d7a26f222a8afd7b8af4b",
+                "url": "https://api.github.com/repos/symfony/yaml/zipball/fa430197397517102e6b2d70bcddf4286767b71e",
+                "reference": "fa430197397517102e6b2d70bcddf4286767b71e",
                 "shasum": ""
             },
             "require": {
@@ -6196,7 +6197,7 @@
             "description": "Loads and dumps YAML files",
             "homepage": "https://symfony.com",
             "support": {
-                "source": "https://github.com/symfony/yaml/tree/v7.4.27"
+                "source": "https://github.com/symfony/yaml/tree/v7.4.28"
             },
             "funding": [
                 {
@@ -6216,7 +6217,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-12-16T07:48:08+00:00"
+            "time": "2026-12-29T08:10:43+00:00",
+            "published-time": "2026-12-30T10:57:40+00:00"
         },
         {
             "name": "theseer/tokenizer",
