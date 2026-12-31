@@ -137,7 +137,7 @@ human decision (see [What the run showed](#what-the-run-showed)).
 
 The host showed that decision (goal, scope, out-of-scope, planned validation,
 choices) to the developer, who approved it; a host now explains
-`human_decision.brief.human` in its own words for this. A developer at the terminal
+`human_decision.brief` in its own words for this. A developer at the terminal
 reads the text itself in the output of `enter`, followed by each choice's
 command; `enter <task-id> --details` adds the full card. Only then did the host
 record it:

@@ -190,7 +190,7 @@ final readonly class WorkflowCoordinationProjector
             'observed_at' => $now->format(DateTimeInterface::ATOM),
             'host_runtime' => 'unknown',
             'workspace_attribution' => 'unknown',
-            'note' => 'Advisory coordination view; it grants no authority. Before asking a human, explain that task\'s decision as its human_decision.brief.rewrite says, with the brief (for a Contract approval its human part) as context; this view carries it, and no other field of this list is enough to ask from. Whether an agent is running, and in which checkout, is not observable from owner state. A live claim or an open Session is not proof of a running agent, and an expired claim is not proof that it stopped.',
+            'note' => 'Advisory coordination view; it grants no authority. The question of a decision is not enough to ask a human from: read its brief with `workflow status <task-id>` first. Whether an agent is running, and in which checkout, is not observable from owner state. A live claim or an open Session is not proof of a running agent, and an expired claim is not proof that it stopped.',
             'counts' => array_map('count', $groups),
             'groups' => $groups,
             'unreadable_sources' => $unreadable,

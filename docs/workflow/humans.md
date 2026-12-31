@@ -221,7 +221,7 @@ The approval of a revision after the first reads without the earlier revision. B
 
 #### What a person reads before a Contract approval
 
-`brief.human` is the same brief for the person who decides. The text output of agent-loop prints it, and an agent writes its version from it. `brief.lines`, `brief.markdown` and `brief.blocks` keep every entry, for agents and for hosts that read them today. In the JSON of `enter`, `finish`, `workflow plan` and `workflow status <task-id>`, `human.lines` and `human.blocks` come only with `--details`.
+With `--details`, `brief.human` is the same brief for the person who decides, and `brief.lines`, `brief.markdown` and `brief.blocks` keep every entry. The text output of agent-loop prints the person's text. An agent writes its version from it too: the short JSON of `enter`, `finish`, `workflow plan` and `workflow status <task-id>` has only that text, as `brief.markdown`.
 
 It differs from the full list in three ways:
 

@@ -125,8 +125,8 @@ final class WorkflowStatusAllCommandTest extends TestCase
         mkdir($this->root . '/.agent-loop/contracts/bad id');
 
         $before = $this->agentLoopFiles();
-        [$exit, $first] = $this->workflowStatus(['--all', '--format=json']);
-        [, $second] = $this->workflowStatus(['--all', '--format', 'json']);
+        [$exit, $first] = $this->workflowStatus(['--all', '--details', '--format=json']);
+        [, $second] = $this->workflowStatus(['--all', '--details', '--format', 'json']);
         [$textExit, $text] = $this->workflowStatus(['--all']);
         self::assertSame($before, $this->agentLoopFiles(), 'workflow status --all must not write anything');
 
@@ -172,10 +172,15 @@ final class WorkflowStatusAllCommandTest extends TestCase
 
         $decision = $entries['KAN-1']['human_decision'];
         self::assertSame('contract_approval', $decision['type']);
-        self::assertSame('Decision: Approve Contract KAN-1 revision 1?', $decision['brief']['lines'][0], 'A host asks from this view without another call.');
+        self::assertSame('Decision: Approve Contract KAN-1 revision 1?', $decision['brief']['lines'][0], 'An app shows every decision without another call.');
+        [, $short] = $this->workflowStatus(['--all', '--format=json']);
+        $listed = $this->entries(json_decode($short, true, 512, JSON_THROW_ON_ERROR));
+        self::assertSame(['brief' => ['question' => 'Approve Contract KAN-1 revision 1?'], 'type' => 'contract_approval'], $listed['KAN-1']['human_decision'], 'An agent reads the list for what waits, not each brief.');
+        self::assertSame(array_diff_key($entries['KAN-1'], ['human_decision' => 1]), array_diff_key($listed['KAN-1'], ['human_decision' => 1]));
+        self::assertSame($entries['KAN-3'], $listed['KAN-3']);
         self::assertContains('Goal: Coordinate KAN-1.', $decision['brief']['lines']);
         self::assertStringContainsString('it grants no authority', $view['note']);
-        self::assertStringContainsString('explain that task\'s decision as its human_decision.brief.rewrite says, with the brief (for a Contract approval its human part) as context', $view['note']);
+        self::assertStringContainsString('read its brief with `workflow status <task-id>` first', $view['note']);
         self::assertContains('approve', array_column($decision['card']['choices'], 'id'));
         self::assertSame(1, $decision['subject']['contract_revision'], 'The decision subject is shown, not only its commands.');
         self::assertSame(1, $entries['KAN-1']['contract_revision']);
@@ -561,7 +566,7 @@ final class WorkflowStatusAllCommandTest extends TestCase
     /** @return array<string, mixed> */
     private function statusView(): array
     {
-        [$exit, $json] = $this->workflowStatus(['--format=json', '--all']);
+        [$exit, $json] = $this->workflowStatus(['--format=json', '--all', '--details']);
         self::assertSame(0, $exit, $json);
 
         return json_decode($json, true, 512, JSON_THROW_ON_ERROR);

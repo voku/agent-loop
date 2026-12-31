@@ -127,15 +127,12 @@ final readonly class WorkflowStatusCommand
             if ($options['expect'] !== null) {
                 throw new InvalidArgumentException('--expect asserts one task\'s state; it cannot be combined with --all.');
             }
-            if ($options['details']) {
-                throw new InvalidArgumentException('--details shows one task\'s manifest; it cannot be combined with --all.');
-            }
             if ($options['format'] === 'toon') {
                 throw new InvalidArgumentException('workflow status --all supports --format text|json.');
             }
             $view = (new WorkflowCoordinationProjector($this->rootPath))->project(new DateTimeImmutable());
             if ($options['format'] === 'json') {
-                echo CanonicalJson::pretty($view);
+                echo $options['details'] ? CanonicalJson::pretty($view) : CanonicalJson::compact(JsonAnswer::overview($view));
             } else {
                 $this->renderCoordination($view);
             }

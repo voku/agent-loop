@@ -117,7 +117,7 @@ final class EnterPreparationFailureRoutingTest extends TestCase
 
         ob_start();
         try {
-            (new HostFrontDoorApplication($this->root))->run('enter', ['PREP-001', '--format=json']);
+            (new HostFrontDoorApplication($this->root))->run('enter', ['PREP-001', '--details', '--format=json']);
         } finally {
             $output = (string) ob_get_clean();
         }

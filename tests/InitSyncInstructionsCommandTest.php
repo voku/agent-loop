@@ -64,7 +64,7 @@ final class InitSyncInstructionsCommandTest extends TestCase
         self::assertStringContainsString('A review acknowledgement or Learning disposition returned as `command_template` is your work: record it with `--by <your own actor name>`, then tell the developer what you recorded.', $agents);
         // An open decision closes every message, so the developer (and a host's reply suggestion) sees what an
         // answer would decide even when the message reports other work.
-        self::assertStringContainsString('While a decision stays open, end each message to the developer with the question of every open decision (its first brief line joined with that line\'s indented rows), one line each, in a final paragraph of its own; leave out only a decision that this same message explains last.', $agents);
+        self::assertStringContainsString('While a decision stays open, end each message to the developer with the `brief.question` of every open decision, one line each, in a final paragraph of its own; leave out only a decision that this same message explains last.', $agents);
         self::assertStringContainsString('Do not pre-build Map/Search', $agents);
         // One sentence for every language: `agent-loop edit` is optional and for PHP, so the router does not send agents there.
         self::assertStringContainsString("A rename, move or removal of a symbol that the developer asked for directly needs no task or Contract, whatever the language: find every use first, change them all, then run the project's tests and checks. Inside a governed task, its Contract covers the change.", $agents);
