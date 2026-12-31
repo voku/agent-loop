@@ -4,6 +4,8 @@ Start with the command that developers trust in a clean checkout. If the reposit
 already runs `composer ci`, `npm run check` or `make check`, inspect its definition
 and use it directly. A project can use several languages. The [Map settings](non-php-projects.md)
 choose files to index and have no say in which checks the Contract requires.
+To see what a tool says on the lines it is about, use the [analyzers](analyzers.md).
+They are no evidence for the Contract.
 
 ## Choose the evidence you need
 

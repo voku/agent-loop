@@ -5,6 +5,13 @@
 - `voku/agent-edit` is no longer installed with agent-loop. Only `agent-loop edit` needs it, for PHP. A project that uses that command runs `composer require --dev voku/agent-edit` once; without the package the command stops and names this line. The standalone distribution still has it, the Docker image has not.
 - The project instructions no longer send every PHP rename, move and removal through `map <kind>-plan` and `edit refactor`. One sentence for every language replaces the paragraph: the agent finds every use, changes them all and runs the project's tests and checks. The skills `agent-loop-surgical-edit` and `agent-loop-l2-context`, the surgical-builder subagent and the message of the sed hook no longer prefer `agent-loop edit` either. The steps and limits of a plan are now in `edit refactor --help`. Run `agent-loop setup install-assets --agent=<host>` to get the new texts.
 
+## [0.26.11] - 2026-12-31
+
+### Added
+
+- `agent-loop line-notes` keeps what a developer says about single lines of a change until the agent has dealt with it: `add`, `list`, `done` with an answer, and `remove`. A note follows its line while the file changes, and says so when the line is gone. `enter` and `finish` warn about open notes of their task. A note approves nothing and blocks nothing, and notes stay out of Git.
+- `agent-loop analyzers` runs the tools that find problems in the code of a project, in all its languages, and shows what they say on the lines it is about. It finds PHPStan, TypeScript, ESLint, Stylelint, html-validate, Ruff, mypy, `go vet`, Cargo and Blood by their own configuration. The new setting `analyzers` names any other tool, with the same fields for every language: name, command, directory and output format. The results are no validation evidence. See `docs/reference/analyzers.md`.
+
 ## [0.26.10] - 2026-12-31
 
 ### Fixed

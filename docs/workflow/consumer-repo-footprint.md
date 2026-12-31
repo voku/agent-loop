@@ -19,6 +19,7 @@ through the existing owners; see [workflow state layout](../compact-layout.md).
 | Unmanaged/custom/adopted assets and a manifest with mixed ownership | Developer-owned or locally sourced | Keep visible |
 | AGENTS.md, host instruction imports, settings, hooks and policy | Can mix project content and authority with projection | Existing ownership and review policy unchanged |
 | .agent-loop/map/, recall/, sessions/, edit/, lock files and tool-inventory.json | Derived or local workflow state | Existing scaffold ignore policy |
+| .agent-loop/line-notes/, .agent-loop/analyzers/ | A developer's notes to the agent, and the last results of the analyzers; no part of the change | Each ignores itself with its own `.gitignore`, also in an existing project |
 | .agent-loop/init.local.json | Personal configuration override | Ignore in newly scaffolded state; existing policy unchanged |
 
 The paths in the last two rows follow the scaffold's existing policy; this

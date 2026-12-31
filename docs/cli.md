@@ -45,7 +45,7 @@ setup         repository setup and managed agent assets
 ```
 
 Front-door commands sit beside those namespaces: `quick`, `enter`, `finish`,
-`repair`, `pipeline`, `commands`, and `help`. The day-to-day pair remains
+`repair`, `pipeline`, `line-notes`, `analyzers`, `commands`, and `help`. The day-to-day pair remains
 `enter` and `finish`; `quick` is the bounded one-fix path. Use
 `vendor/bin/agent-loop enter --help` or `vendor/bin/agent-loop finish --help`
 for the executable details.

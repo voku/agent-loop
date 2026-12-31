@@ -37,6 +37,7 @@ A developer may keep their own presentation settings for one project in `.agent-
 | `map.languages` | `InitMapSettings` | detected | `wizard` | Question `map.languages`. |
 | `map.paths` | `InitMapSettings` | detected | `wizard` | Question `map.paths`. |
 | `map.phpstan_config` | `InitMapSettings` | none | `wizard` | Question `project.advanced` (manual review). A PHPStan configuration is executable project input (bootstrap files, extensions); agent-map never picks one, so the wizard offers no default ([non-PHP projects](non-php-projects.md)). |
+| `analyzers` | `InitAnalyzerSettings` | found by the project's own files | `wizard` | Question `project.advanced` (manual review). Each entry is a command that `agent-loop analyzers run` starts, so check it like a Composer script ([analyzers](analyzers.md)). |
 | `contract.focused_test_paths` | `InitContractSettings` | `[]` | `wizard` | Question `contract.focused_test_paths`. Lets agents add matching test files to an approved Contract without a new approval, so the wizard recommends no globs while the setting is unset, and the stored list once it holds valid globs ([project-aware init](project-aware-init.md)). |
 | `contract.validation.prepare` | `InitContractSettings` | `[]` | `wizard` | Question `contract.validation`. Script candidates from `checks.*` are never promoted automatically. |
 | `contract.validation.checks` | `InitContractSettings` | `[]` | `wizard` | Same as `contract.validation.prepare`. |
