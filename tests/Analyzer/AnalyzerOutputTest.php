@@ -149,6 +149,7 @@ final class AnalyzerOutputTest extends TestCase
         self::assertSame([], AnalyzerFormat::EslintJson->output()->read('[]', '', 0)?->problems);
         self::assertSame([], AnalyzerFormat::Checkstyle->output()->read('<checkstyle version="10"/>', '', 0)?->problems);
         self::assertSame([], AnalyzerFormat::Sarif->output()->read(self::sarif(['results' => []]), '', 0)?->problems);
+        self::assertSame([], AnalyzerFormat::Sarif->output()->read("Scanning\n  " . self::sarif(['results' => []]), '', 0)?->problems);
         self::assertSame([], AnalyzerFormat::PhpStanJson->output()->read('{"totals":{"errors":0},"files":[],"errors":[]}', '', 0)?->problems);
     }
 

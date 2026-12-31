@@ -12,7 +12,7 @@ final readonly class SarifOutput implements AnalyzerOutput
 {
     public function read(string $stdout, string $stderr, int $exitCode): ?AnalyzerReport
     {
-        $start = preg_match('/^\{/m', $stdout, $match, PREG_OFFSET_CAPTURE) === 1 ? $match[0][1] : null;
+        $start = preg_match('/^\s*\{/m', $stdout, $match, PREG_OFFSET_CAPTURE) === 1 ? $match[0][1] : null;
         $log = $start === null ? null : json_decode(trim(substr($stdout, $start)), true, 512, JSON_INVALID_UTF8_SUBSTITUTE);
         $runs = is_array($log) && self::text($log, 'version') === '2.1.0' ? self::items($log, 'runs') : [];
         if ($runs === []) {
@@ -33,7 +33,7 @@ final readonly class SarifOutput implements AnalyzerOutput
                     continue;
                 }
                 $index = self::number($result, 'ruleIndex');
-                $listed = $index === null ? [] : self::items(self::map(self::map($run, 'tool'), 'driver'), 'rules')[$index] ?? [];
+                $listed = $index === null ? [] : self::map(self::map(self::map(self::map($run, 'tool'), 'driver'), 'rules'), $index);
                 $id = self::text($result, 'ruleId') ?? self::text(self::map($result, 'rule'), 'id') ?? self::text($listed, 'id');
                 // A result may name a part of a rule: "CA1000/1".
                 $rule = $id === null ? $listed : $rules[$id] ?? $rules[preg_replace('~/[^/]*\z~', '', $id)] ?? [];
@@ -151,7 +151,7 @@ final readonly class SarifOutput implements AnalyzerOutput
     {
         $listed = self::number($location, 'index');
         if (!isset($location['uri']) && $listed !== null) {
-            $location = self::map(self::items($run, 'artifacts')[$listed] ?? [], 'location');
+            $location = self::map(self::map(self::map($run, 'artifacts'), $listed), 'location');
         }
         $path = self::text($location, 'uri');
         if ($path === null) {
@@ -172,13 +172,13 @@ final readonly class SarifOutput implements AnalyzerOutput
      *
      * @return array<array-key, mixed>
      */
-    private static function map(array $of, string $key): array
+    private static function map(array $of, int|string $key): array
     {
         return is_array($of[$key] ?? null) ? $of[$key] : [];
     }
 
     /**
-     * What is no object stays as an empty one, so that every index still counts.
+     * What is no object stays as an empty one, so that the first one is still the first.
      *
      * @param array<array-key, mixed> $of
      *

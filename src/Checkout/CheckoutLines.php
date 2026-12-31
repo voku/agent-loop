@@ -92,7 +92,7 @@ final class CheckoutLines
         $path = $checkout . '/' . $file;
         if (!array_key_exists($path, $this->hashed)) {
             $lines = $this->of($checkout, $file);
-            $this->hashed[$path] = $lines === null ? null : array_map(static fn (string $line): string => preg_match('/\w/', $line) === 1 ? hash('sha256', $line) : $line, $lines);
+            $this->hashed[$path] = $lines === null ? null : array_map(static fn (string $line): string => preg_match('/[\pL\pM\pN_]/u', $line) === 1 ? hash('sha256', $line) : $line, $lines);
         }
 
         return $this->hashed[$path];
