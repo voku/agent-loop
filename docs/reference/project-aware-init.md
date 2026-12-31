@@ -38,10 +38,10 @@ Nothing is executed. A file that names a tool does not say that the tool is inst
 
 ## Node projects (`package.json`)
 
-When a `package.json` exists, the same document also reports Node evidence. The current map scope is reported even for projects without `package.json`.
+When a `package.json` exists, also in a directory right below the root, the same document also reports Node evidence. Such a directory is proposed for the map with its own `src`, `lib`, `app`, `test` and `tests`, or as a whole when it has none of them. When Git lists only languages agent-map does not read, no map is proposed. The current map scope is reported even for projects without `package.json`.
 
 - **sources**: `package_json` and `tsconfig` (the path, or `null`);
-- **map.languages**: the proposed [`map.languages`](non-php-projects.md) value. `typescript` (agent-map's language for TypeScript and JavaScript) is proposed when a `tsconfig.json` exists or when `src`, `lib`, `app`, `test` or `tests` holds a file agent-map indexes as that language. `php` stays in the proposal only with PHP evidence: a PHPStan or Composer autoload scope, or PHP files in those directories. `map.languages_source` names the evidence (`tsconfig.json` or `directory-presence`);
+- **map.languages**: the proposed [`map.languages`](non-php-projects.md) value. `typescript` (agent-map's language for TypeScript and JavaScript) is proposed when a `tsconfig.json` exists or when `src`, `lib`, `app`, `test` or `tests` holds a file agent-map indexes as that language. `php` stays in the proposal only with PHP evidence: a PHPStan or Composer autoload scope, or PHP files. `map.languages_source` names the evidence (`tsconfig.json` or `directory-presence`);
 - **map.typescript_paths**: the existing directories among `src`, `lib`, `app`, `test` and `tests` that hold such files, with `typescript_paths_source: directory-presence`. They are added to `map.paths`. Without PHP evidence they replace the guessed PHP directory scope;
 - **map.command**: carries `--languages=...` next to `--paths=...`;
 - **map.init_config**: the exact `.agent-loop/init.json` fragment to add after review (`map.paths` from detected scope, and `map.languages` when a non-default language proposal exists); `map.current_paths` and `map.current_languages` show the settings already declared;

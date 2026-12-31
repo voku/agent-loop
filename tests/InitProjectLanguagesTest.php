@@ -66,7 +66,7 @@ final class InitProjectLanguagesTest extends TestCase
         self::assertSame('app/build.gradle.kts', array_column($found['checks'], 'source', 'command')['cd app && sh ./gradlew check']);
 
         $questions = (new InitRecommendCommand($this->root))->inspect()['questions'];
-        self::assertSame('No check was found for HTML, CSS. Ask how the project checks these files before a Contract names its validation commands.', end($questions));
+        self::assertContains('No check was found for HTML, CSS. Ask how the project checks these files before a Contract names its validation commands.', $questions);
     }
 
     public function testARootBuildSpeaksForTheDirectoriesBelowButAModuleOrTestSetupOfItsOwnDoesNot(): void
@@ -191,6 +191,47 @@ final class InitProjectLanguagesTest extends TestCase
 
         $proposal = array_column((new InitPlanCommand($this->root))->inspect()['proposals'], null, 'kind')['project_check'];
         self::assertSame(['cd svc && go vet ./...', 'not_authorized'], [$proposal['proposed'], $proposal['execution']]);
+    }
+
+    public function testTheMapIsProposedForTheLanguagesAgentMapReadsWhereverTheyLie(): void
+    {
+        $this->write([
+            'composer.json' => '{"autoload":{"psr-4":{"A\\\\":"src/"}}}', 'src/A.php' => '<?php', 'web/package.json' => '{}', 'web/tsconfig.json' => '{}',
+            'web/src/a.ts' => '', 'web/dist/a.js' => '', 'admin/package.json' => '{}', 'admin/main.js' => '', 'assets/x.js' => '', 'a $(b)/package.json' => '{}', 'a $(b)/c.js' => '',
+        ]);
+        $this->git();
+
+        $map = (new InitRecommendCommand($this->root))->inspect()['map'];
+        self::assertSame(['php', 'typescript'], $map['languages'] ?? null);
+        self::assertSame('web/tsconfig.json', $map['languages_source'] ?? null);
+        self::assertSame('vendor/bin/agent-loop map build --paths=src,admin,web/src --languages=php,typescript', $map['command']);
+
+        $questions = array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id');
+        self::assertSame(['php', 'typescript'], $questions['map.languages']['default']);
+        self::assertSame(['src', 'admin', 'web/src'], $questions['map.paths']['default']);
+        self::assertStringContainsString(InitRecommendCommand::TYPESCRIPT_TRUST, $questions['map.languages']['prompt']);
+    }
+
+    public function testAProjectWithoutALanguageOfTheMapIsNotAskedAboutIt(): void
+    {
+        // Rust has a `src` as well.
+        $this->write(['Cargo.toml' => '[package]', 'src/main.rs' => '', 'tool/go.mod' => '', 'tool/main.go' => '']);
+        $this->git();
+        $reason = 'agent-map does not read Go, Rust, so this project has no map';
+
+        $report = (new InitRecommendCommand($this->root))->inspect();
+        self::assertSame([[], null], [$report['map']['paths'], $report['map']['command']]);
+        self::assertSame($reason, $report['questions'][0]);
+        $skipped = array_column((new InitWizardCommand($this->root))->inspect()['skipped'], 'reason', 'id');
+        self::assertSame([$reason, $reason], [$skipped['map.languages'] ?? null, $skipped['map.paths'] ?? null]);
+
+        // What is configured stays a question, and so does a language that joins.
+        $this->write(['.agent-loop/init.json' => '{"map":{"paths":["src"]}}']);
+        self::assertContains('map.paths', array_column((new InitWizardCommand($this->root))->inspect()['questions'], 'id'));
+        unlink($this->root . '/.agent-loop/init.json');
+        $this->write(['static/app.js' => '']);
+        $questions = array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id');
+        self::assertSame([['typescript'], ['static']], [$questions['map.languages']['default'], $questions['map.paths']['default']]);
     }
 
     /** @param array<string, string> $files */

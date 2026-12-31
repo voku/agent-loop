@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use voku\AgentLoop\Analyzer\Analyzer;
 use voku\AgentLoop\Analyzer\ProjectAnalyzers;
 use voku\AgentLoop\GitWorkTree;
+use voku\AgentMap\IO\SourceLanguage;
 
 /**
  * The languages a project is written in and the checks its own files declare for them, in the root and one directory
@@ -74,6 +75,21 @@ final readonly class InitProjectLanguages
     public static function title(string $language): string
     {
         return self::LANGUAGES[$language][0] ?? $language;
+    }
+
+    /**
+     * Why there is nothing to ask about the map, or null: agent-map reads one of the languages, or Git lists none.
+     *
+     * @param list<array{language: string, directories: list<string>}> $languages
+     */
+    public static function withoutMap(array $languages): ?string
+    {
+        $found = array_column($languages, 'language');
+        if ($found === [] || array_intersect($found, array_keys(SourceLanguage::EXTENSIONS)) !== []) {
+            return null;
+        }
+
+        return 'agent-map does not read ' . implode(', ', array_map(self::title(...), $found)) . ', so this project has no map';
     }
 
     /**

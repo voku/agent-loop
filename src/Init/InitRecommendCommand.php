@@ -122,11 +122,19 @@ final readonly class InitRecommendCommand
         array_push($warnings, ...$config['warnings']);
         $language = $config['prompting']['language'];
 
-        // A project without package.json gets exactly the PHP report: no Node key is added.
+        $project = (new InitProjectLanguages($root))->inspect();
+        $languages = array_column($project['languages'], 'directories', 'language');
+        $declaredPhpScope = $source !== null && $source !== 'directory-presence';
+        if (!$declaredPhpScope && $languages !== [] && !isset($languages[SourceLanguage::PHP])) {
+            // Rust has its `src` as well: a directory without PHP is no PHP scope.
+            [$paths, $source] = [[], null];
+        }
+
+        // Without a file that agent-map reads as TypeScript the report has the PHP proposal only.
         $packagePath = $this->firstExisting(['package.json']);
-        $node = $packagePath === null
+        $node = $packagePath === null && !isset($languages[SourceLanguage::TYPESCRIPT])
             ? null
-            : $this->nodeEvidence($packagePath, $paths, $source !== null && $source !== 'directory-presence');
+            : $this->nodeEvidence($packagePath, $paths, $declaredPhpScope, $languages);
         if ($node !== null) {
             $paths = $node['paths'];
             $source ??= $node['typescript_paths'] === [] ? null : 'directory-presence';
@@ -139,8 +147,6 @@ final readonly class InitRecommendCommand
         if ($mapCommand !== null) {
             $actions[] = $mapCommand;
         }
-
-        $project = (new InitProjectLanguages($root))->inspect();
 
         $report = [
             'schema_version' => 1,
@@ -190,7 +196,7 @@ final readonly class InitRecommendCommand
             'review' => $this->review(),
             'next_actions' => $actions,
             'questions' => [
-                'Confirm the agent-map indexed paths and any additional scan-only dependency paths.',
+                InitProjectLanguages::withoutMap($project['languages']) ?? 'Confirm the agent-map indexed paths and any additional scan-only dependency paths.',
                 'Review PHPStan / PHP-CS-Fixer exclusions before proposing slop-scan ignores; keep security findings visible.',
                 'Confirm the preferred prompt language; a default is not a detected human preference.',
                 'Confirm the review budget (review.attention_every_changes_required, 1-10, default 3); it is separate from the number of reviewers, and exhausting it always stops for a human. Optionally select and order the reviewers of surgical and standard plans in review.reviewers (' . implode(', ', ReviewerCatalog::availableIds()) . '); omit it to keep each profile\'s reviewers. List any reviewer that must never be skipped in review.required_reviewers; that also forbids manual.',
@@ -211,11 +217,15 @@ final readonly class InitRecommendCommand
             return $report;
         }
 
-        $report['sources']['package_json'] = $packagePath;
-        $report['sources']['tsconfig'] = $node['tsconfig'];
-        $report['quality']['package_source'] = $packagePath;
-        $report['quality']['package_scripts'] = $node['scripts'];
-        $report['quality']['package_note'] = 'package.json script names are declarations, not verified safe commands. Inspect script bodies before proposing `npm run <name>` (or the project\'s package manager) as a Contract validation command; never run scripts during discovery.';
+        if ($packagePath !== null || $declaresLanguages) {
+            $report['sources']['tsconfig'] = $node['tsconfig'];
+        }
+        if ($packagePath !== null) {
+            $report['sources']['package_json'] = $packagePath;
+            $report['quality']['package_source'] = $packagePath;
+            $report['quality']['package_scripts'] = (new InitNodeProjectEvidence())->scriptNames($this->readJson($packagePath));
+            $report['quality']['package_note'] = 'package.json script names are declarations, not verified safe commands. Inspect script bodies before proposing `npm run <name>` (or the project\'s package manager) as a Contract validation command; never run scripts during discovery.';
+        }
         if ($declaresLanguages) {
             $report['map']['languages'] = $node['languages'];
             $report['map']['languages_source'] = $node['languages_source'];
@@ -233,66 +243,57 @@ final readonly class InitRecommendCommand
     }
 
     /**
-     * Node evidence next to the PHP evidence: which languages agent-map could index here, where
-     * their files live, and which package.json scripts look like validation.
+     * TypeScript/JavaScript next to the PHP evidence: which languages agent-map could index here and where their files
+     * live, in the root and in the directories right below it that have a manifest of their own.
      *
-     * `typescript` (agent-map's language for TypeScript and JavaScript) is proposed when a
-     * tsconfig.json exists or a conventional source directory holds files agent-map indexes as
-     * that language. `php` stays in the proposal only with PHP evidence: a PHPStan or Composer
-     * autoload scope, or PHP files in those directories.
+     * `typescript` (agent-map's language for TypeScript and JavaScript) is proposed when a tsconfig.json exists or a
+     * conventional source directory holds files agent-map indexes as that language, and in a project without PHP also
+     * for any other directory that holds them. `php` stays in the proposal only with PHP evidence.
      *
      * @param list<string> $phpPaths
+     * @param array<string, list<string>> $found language => the directories in the root that hold it, as Git lists them
      *
      * @return array{
      *   tsconfig: string|null,
-     *   scripts: list<string>,
      *   languages: list<string>,
      *   languages_source: string|null,
      *   paths: list<string>,
      *   typescript_paths: list<string>
      * }
      */
-    private function nodeEvidence(string $packagePath, array $phpPaths, bool $declaredPhpScope): array
+    private function nodeEvidence(?string $packagePath, array $phpPaths, bool $declaredPhpScope, array $found): array
     {
         $evidence = new InitNodeProjectEvidence();
-        $tsconfig = $this->firstExisting(['tsconfig.json']);
         $directories = $evidence->sourceDirectories($this->rootPath);
-        $typeScriptPaths = $directories[SourceLanguage::TYPESCRIPT] ?? [];
-
-        $languages = [];
-        if ($declaredPhpScope || ($directories[SourceLanguage::PHP] ?? []) !== []) {
-            $languages[] = SourceLanguage::PHP;
+        $hasPhp = $declaredPhpScope || isset($found[SourceLanguage::PHP]) || ($directories[SourceLanguage::PHP] ?? []) !== [];
+        $tsconfig = $packagePath === null ? null : $this->firstExisting(['tsconfig.json']);
+        $typeScriptPaths = $packagePath === null ? [] : $directories[SourceLanguage::TYPESCRIPT] ?? [];
+        // The paths stand in a command, so a name that a shell or the list would split is not proposed.
+        $elsewhere = array_values(array_diff(preg_grep('/\A\w[\w.-]*\z/', $found[SourceLanguage::TYPESCRIPT] ?? []) ?: [], $typeScriptPaths));
+        foreach ($elsewhere as $directory) {
+            $own = $this->firstExisting([$directory . '/tsconfig.json']);
+            if ($own === null && $this->firstExisting([$directory . '/package.json']) === null) {
+                continue;
+            }
+            $tsconfig ??= $own;
+            $below = $evidence->sourceDirectories($this->rootPath . '/' . $directory)[SourceLanguage::TYPESCRIPT] ?? [];
+            array_push($typeScriptPaths, ...($below === [] ? [$directory] : array_map(static fn (string $path): string => $directory . '/' . $path, $below)));
         }
-        $languagesSource = null;
-        if ($tsconfig !== null || $typeScriptPaths !== []) {
-            $languages[] = SourceLanguage::TYPESCRIPT;
-            $languagesSource = $tsconfig ?? 'directory-presence';
+        if ($typeScriptPaths === [] && !$hasPhp) {
+            $typeScriptPaths = $elsewhere;
         }
 
-        if (!in_array(SourceLanguage::TYPESCRIPT, $languages, true)) {
+        if ($tsconfig === null && $typeScriptPaths === []) {
             // Nothing to add to the map: keep the PHP proposal untouched.
-            return [
-                'tsconfig' => $tsconfig,
-                'scripts' => $evidence->scriptNames($this->readJson($packagePath)),
-                'languages' => [SourceLanguage::PHP],
-                'languages_source' => null,
-                'paths' => $phpPaths,
-                'typescript_paths' => [],
-            ];
+            return ['tsconfig' => null, 'languages' => [SourceLanguage::PHP], 'languages_source' => null, 'paths' => $phpPaths, 'typescript_paths' => []];
         }
-
-        // Without PHP evidence the directory-presence fallback above guessed a PHP scope that
-        // holds no PHP; the map paths are then the TypeScript directories alone.
-        $paths = in_array(SourceLanguage::PHP, $languages, true)
-            ? array_values(array_unique([...$phpPaths, ...$typeScriptPaths]))
-            : $typeScriptPaths;
 
         return [
             'tsconfig' => $tsconfig,
-            'scripts' => $evidence->scriptNames($this->readJson($packagePath)),
-            'languages' => SourceLanguage::normalize($languages),
-            'languages_source' => $languagesSource,
-            'paths' => $paths,
+            'languages' => SourceLanguage::normalize($hasPhp ? [SourceLanguage::PHP, SourceLanguage::TYPESCRIPT] : [SourceLanguage::TYPESCRIPT]),
+            'languages_source' => $tsconfig ?? 'directory-presence',
+            // Without PHP the directory-presence fallback guessed a PHP scope that holds none.
+            'paths' => $hasPhp ? array_values(array_unique([...$phpPaths, ...$typeScriptPaths])) : $typeScriptPaths,
             'typescript_paths' => $typeScriptPaths,
         ];
     }

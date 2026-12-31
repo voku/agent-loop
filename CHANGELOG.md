@@ -11,6 +11,7 @@
 ### Fixed
 
 - `analyzers` runs `go vet` in every Go module one directory down, also when the root is a module, and reads the mypy settings of a `setup.cfg`.
+- `setup recommend` and the setup wizard propose the map for the languages the project has. A web part in a directory of its own is proposed with `typescript`, and a project without PHP and TypeScript/JavaScript is no longer asked for directories to map, which it could not answer.
 - A directory whose name is not UTF-8 no longer ends `analyzers` with an error.
 - The terminal setup wizard accepts an option that holds a comma.
 

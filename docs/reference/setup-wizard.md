@@ -13,12 +13,12 @@ The wizard turns the existing [project-aware setup evidence](project-aware-init.
 
 ## Question contract (`agent-loop.setup-wizard`, version 15)
 
-Every run asks the core questions in this order. The three check questions and `agent_skills.optional` are asked only when their evidence exists; otherwise they appear under `skipped` with a reason and keep their position number.
+Every run asks the core questions in this order. The two map questions, the three check questions and `agent_skills.optional` are asked only when their evidence exists; otherwise they appear under `skipped` with a reason and keep their position number.
 
 | Order | ID | Applies to | Kind | Asked when |
 | --- | --- | --- | --- | --- |
-| 1 | `map.languages` | project | `multi_choice` (`php`, `typescript`) | always |
-| 2 | `map.paths` | project | `path_list` | always |
+| 1 | `map.languages` | project | `multi_choice` (`php`, `typescript`) | unless Git lists only languages agent-map does not read and nothing about the map is configured |
+| 2 | `map.paths` | project | `path_list` | as `map.languages` |
 | 3 | `checks.composer_scripts` | project | `multi_choice` | `composer.json` declares validation-like scripts |
 | 4 | `checks.package_scripts` | project | `multi_choice` | `package.json` declares validation-like scripts |
 | 5 | `checks.project_checks` | project | `multi_choice` | the project has another tool, another language or a manifest one directory down |

@@ -461,16 +461,20 @@ final readonly class InitWizardCommand
             $languagePrompt .= ' ' . InitRecommendCommand::TYPESCRIPT_TRUST;
         }
         $packageScripts = $evidence['quality']['package_scripts'] ?? [];
+        // What is configured, valid or not, stays a question.
+        $withoutMap = $mapPaths === [] && !$configUnreadable && $configuredLanguages === null && $configuredPaths === null
+            && $config['map']['languages_error'] === null && $config['map']['paths_error'] === null
+            ? InitProjectLanguages::withoutMap($evidence['languages']) : null;
 
         return [
-            $this->question('map.languages', 'project', 'multi_choice', true, $languagePrompt, [
+            $withoutMap !== null ? ['id' => 'map.languages', 'skipped_because' => $withoutMap] : $this->question('map.languages', 'project', 'multi_choice', true, $languagePrompt, [
                 'options' => self::MAP_LANGUAGES,
                 'default' => $map['languages'] ?? [SourceLanguage::PHP],
                 'default_source' => $map['languages_source'] ?? 'agent-loop default',
                 'current' => $configuredLanguages,
                 'current_source' => $configuredLanguages !== null ? '.agent-loop/init.json' : ($config['map']['languages_error'] === null && !$configUnreadable ? 'not_configured' : 'invalid_config'),
             ]),
-            $this->question('map.paths', 'project', 'path_list', true, 'Which directories should agent-map index?', [
+            $withoutMap !== null ? ['id' => 'map.paths', 'skipped_because' => $withoutMap] : $this->question('map.paths', 'project', 'path_list', true, 'Which directories should agent-map index?', [
                 'default' => $mapPaths,
                 'default_source' => $map['source'] ?? ($mapPaths === [] ? 'no_evidence' : 'directory-presence'),
                 'current' => $configuredPaths,
