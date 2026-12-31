@@ -40,7 +40,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: voku/agent-map
-          ref: 0.26.30
+          ref: 0.26.31
           path: build/released-agent-map
           persist-credentials: false
 
@@ -55,14 +55,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C build/released-agent-map rev-parse 'HEAD^{commit}')" = "6363962f17cbc6fbd2603204c4e6fe493c563242"
+          test "$(git -C build/released-agent-map rev-parse 'HEAD^{commit}')" = "f18eb6abee1ecf5c7661afe295614b9c21094e0a"
 
       - name: Run agent-map plan -> agent-edit (via agent-loop) -> verify -> finish
         shell: bash
         env:
           LOOP_REPO: ${{ github.workspace }}
           MAP_REPO: ${{ github.workspace }}/build/released-agent-map
-          MAP_VERSION: 0.26.30
+          MAP_VERSION: 0.26.31
         run: |
           set -euo pipefail
           bash tools/installed-edit-lifecycle.sh "${{ matrix.scenario }}" "${RUNNER_TEMP}/agent-loop-installed-edit-${{ matrix.scenario }}"
