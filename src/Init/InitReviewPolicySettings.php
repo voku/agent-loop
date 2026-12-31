@@ -163,6 +163,14 @@ final readonly class InitReviewPolicySettings
             : ['surgical', 'standard'];
     }
 
+    /** Whether a config recommends a prose review by the developer alone although reviewers are required. */
+    public static function planningConflicts(string $content): bool
+    {
+        $config = json_decode($content);
+
+        return ($config->planning->prose_review_profile ?? null) === 'manual' && !empty($config->review->required_reviewers);
+    }
+
     /**
      * Read advisory planning choices from the committed project configuration, never the local override.
      *

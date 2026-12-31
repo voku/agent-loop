@@ -3,6 +3,13 @@
 ### Added
 
 - Every entry of `workflow status --all --format=json` has a `title`: that of its card, or the goal of its Contract when no card is on a board. A finished task whose card is in the archive was only an id before.
+- `agent-loop setup apply --answers=<file.json>` writes the project changes of a setup wizard run into `.agent-loop/init.json`, so nobody has to merge fragments by hand. Without `--yes` it prints each change with its value before and after. `--yes` needs `--accept=answers` and the printed `--evidence-sha256`, and refuses when the file or the result changed since. It writes only what the wizard proposes and keeps every other setting. `setup wizard --answers` names the preview command in `apply_answers`. The preview also names stored values the wizard cannot use and the write removes, and `planning.prose_review_profile` `manual` together with `review.required_reviewers` is refused.
+- Every question of `setup wizard --format=json` carries its `consequence`, which only `--next` printed before. The texts say what a setting does instead of proposing a fragment to merge by hand.
+
+### Fixed
+
+- The `review` fragment of the setup wizard left out a configured `review.documentation_paths`, although the wizard says to replace the whole section with it. Whoever followed that lost the setting.
+- `setup apply` keeps an indentation of two spaces or a tab in `.agent-loop/init.json` and writes non-ASCII text as it was. Before, it reformatted the whole file.
 
 ## [0.26.8] - 2026-12-30
 
