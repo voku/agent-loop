@@ -78,9 +78,9 @@ A developer may keep their own presentation settings for one project in `.agent-
 | `external_issues.tracked_sources` | `InitConfigLoader`, `ProjectIssuePersistencePolicy` | `[]` | `wizard` | Question `project.advanced` (manual review). Every reader of the destinations can then read these trackers' issues. |
 | `external_issues.tracked_destinations` | `InitConfigLoader`, `ProjectIssuePersistencePolicy` | `[]` | `wizard` | Question `project.advanced` (manual review). Only the visibility of github.com repositories is checked; another host is the project's own statement. |
 
-Three wizard questions propose no `init.json` setting:
+Four wizard questions propose no `init.json` setting:
 
-- `checks.composer_scripts` and `checks.package_scripts` list scripts as validation candidates;
+- `checks.composer_scripts`, `checks.package_scripts` and `checks.project_checks` list checks as validation candidates;
 - `personal.language` changes your own default in your user state directory.
 
 ## Fixed behaviour

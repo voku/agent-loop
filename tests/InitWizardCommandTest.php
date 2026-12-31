@@ -65,7 +65,7 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame($first, $second);
         $payload = json_decode($first, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(InitWizardCommand::SCHEMA, $payload['schema']);
-        self::assertSame(14, $payload['version']);
+        self::assertSame(15, $payload['version']);
         foreach ($payload['questions'] as $question) {
             self::assertNotSame('', $question['consequence']);
         }
@@ -110,7 +110,7 @@ final class InitWizardCommandTest extends TestCase
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
         self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS, 'planning.prose_review_profile', 'planning.blindspot_policy', 'prompting.blindspots.tone', 'workflow.future_work.mode', 'contract.interview', 'contract.workspace', 'contract.validation', 'workflow.future_work.max_follow_up_slices', 'contract.interview_context', 'contract.focused_test_paths', 'runtime.container', 'project.advanced', 'contract.approval'], array_column($wizard['questions'], 'id'));
-        self::assertSame([['id' => 'checks.package_scripts', 'order' => 4, 'reason' => 'no package.json']], $wizard['skipped']);
+        self::assertSame([['id' => 'checks.package_scripts', 'order' => 4, 'reason' => 'no package.json'], ['id' => 'checks.project_checks', 'order' => 5, 'reason' => 'no further checks found']], $wizard['skipped']);
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame(['php'], $questions['map.languages']['default']);
         self::assertSame(['src'], $questions['map.paths']['default']);
@@ -128,7 +128,7 @@ final class InitWizardCommandTest extends TestCase
 
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame([['id' => 'checks.composer_scripts', 'order' => 3, 'reason' => 'no composer.json']], $wizard['skipped']);
+        self::assertSame([['id' => 'checks.composer_scripts', 'order' => 3, 'reason' => 'no composer.json'], ['id' => 'checks.project_checks', 'order' => 5, 'reason' => 'no further checks found']], $wizard['skipped']);
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame(['typescript'], $questions['map.languages']['default']);
         self::assertSame(['lib'], $questions['map.paths']['default']);
@@ -142,7 +142,7 @@ final class InitWizardCommandTest extends TestCase
 
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame([], $wizard['skipped']);
+        self::assertSame(['checks.project_checks'], array_column($wizard['skipped'], 'id'));
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame(['php', 'typescript'], $questions['map.languages']['default']);
         self::assertSame(['src', 'lib'], $questions['map.paths']['default']);
@@ -155,7 +155,7 @@ final class InitWizardCommandTest extends TestCase
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
         self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS, 'planning.prose_review_profile', 'planning.blindspot_policy', 'prompting.blindspots.tone', 'workflow.future_work.mode', 'contract.interview', 'contract.workspace', 'contract.validation', 'workflow.future_work.max_follow_up_slices', 'contract.interview_context', 'contract.focused_test_paths', 'runtime.container', 'project.advanced', 'contract.approval'], array_column($wizard['questions'], 'id'));
-        self::assertSame(['no composer.json', 'no package.json'], array_column($wizard['skipped'], 'reason'));
+        self::assertSame(['no composer.json', 'no package.json', 'no further checks found'], array_column($wizard['skipped'], 'reason'));
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame([], $questions['map.paths']['default']);
         self::assertSame('no_evidence', $questions['map.paths']['default_source']);
@@ -593,7 +593,7 @@ final class InitWizardCommandTest extends TestCase
         $wizard = new InitWizardCommand($this->root);
 
         $questions = array_column($wizard->inspect()['questions'], null, 'id');
-        self::assertSame([8, 9, 10], array_column(array_intersect_key($questions, array_flip(self::REVIEW_IDS)), 'order'), 'Appended after every earlier question.');
+        self::assertSame([9, 10, 11], array_column(array_intersect_key($questions, array_flip(self::REVIEW_IDS)), 'order'), 'Appended after every earlier question.');
         $budget = $questions['review.attention_every_changes_required'];
         self::assertSame(['integer_range', 3, 'agent-loop default', ['min' => 1, 'max' => 10], null, 'not_configured'], [$budget['kind'], $budget['default'], $budget['default_source'], $budget['allowed'], $budget['current'], $budget['current_source']]);
         $reviewers = $questions['review.reviewers'];
@@ -1236,7 +1236,7 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame('cli', $questions['interaction.decision_presentation']['default']);
         self::assertSame('cli', $questions['interaction.decision_presentation']['current']);
         self::assertArrayNotHasKey('section_invalid', $questions['interaction.decision_presentation']);
-        self::assertSame([11, 12], [$questions['interaction.human_explanations']['order'], $questions['interaction.decision_presentation']['order']]);
+        self::assertSame([12, 13], [$questions['interaction.human_explanations']['order'], $questions['interaction.decision_presentation']['order']]);
 
         // Unconfigured defaults: keep, recommended, and skip all produce no changes.
         self::assertSame([], $wizard->inspect(array_fill_keys(self::INTERACTION_IDS, ['action' => 'keep']))['changes']);
@@ -1351,7 +1351,7 @@ final class InitWizardCommandTest extends TestCase
         $wizard = new InitWizardCommand($this->root);
         $questions = array_column($wizard->inspect()['questions'], null, 'id');
 
-        self::assertSame([13, 14, 15, 16], array_map(static fn (string $id): int => $questions[$id]['order'], self::GIT_ACTION_IDS));
+        self::assertSame([14, 15, 16, 17], array_map(static fn (string $id): int => $questions[$id]['order'], self::GIT_ACTION_IDS));
         self::assertSame(['denied', 'ask', 'permitted'], $questions['git_actions.commit']['options']);
         self::assertSame([null, 'agent-loop default', 'unset'], [$questions['git_actions.commit']['current'], $questions['git_actions.commit']['current_source'], $questions['git_actions.commit']['effective']]);
         self::assertSame(['recommended', 'change', 'skip'], $questions['git_actions.commit']['allowed_actions'], 'No preference: nothing to keep.');
@@ -1459,7 +1459,7 @@ final class InitWizardCommandTest extends TestCase
 
         self::assertSame(0, $exit, $stderr);
         $payload = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame([14, ['prompting.language']], [$payload['version'], array_column($payload['changes'], 'id')]);
+        self::assertSame([15, ['prompting.language']], [$payload['version'], array_column($payload['changes'], 'id')]);
     }
 
     /**

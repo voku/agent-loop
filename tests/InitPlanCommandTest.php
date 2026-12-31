@@ -88,7 +88,7 @@ final class InitPlanCommandTest extends TestCase
         $plan = $command->inspect();
 
         self::assertSame([], $plan['file_changes']);
-        self::assertSame(['map.scope', 'composer.script.ci', 'composer.script.test'], array_column($plan['proposals'], 'id'));
+        self::assertSame(['map.scope', 'composer.script.ci', 'composer.script.test', 'project.check.vendor/bin/phpstan analyse'], array_column($plan['proposals'], 'id'));
         self::assertSame('phpstan.neon', $plan['proposals'][0]['source']);
         self::assertSame('literal_config', $plan['proposals'][0]['confidence']);
         self::assertSame('vendor/bin/agent-loop map build --paths=src', $plan['proposals'][0]['proposed']);

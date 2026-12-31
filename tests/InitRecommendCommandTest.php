@@ -825,7 +825,7 @@ NEON);
             'current_paths_source',
             'init_config',
         ], array_keys($report['map']));
-        self::assertSame(['source', 'composer_scripts', 'requires_confirmation', 'note'], array_keys($report['quality']));
+        self::assertSame(['source', 'composer_scripts', 'requires_confirmation', 'note', 'project_checks'], array_keys($report['quality']));
         self::assertSame('vendor/bin/agent-loop map build --paths=src', $report['map']['command']);
     }
 
