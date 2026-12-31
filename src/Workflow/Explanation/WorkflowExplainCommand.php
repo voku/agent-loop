@@ -88,13 +88,14 @@ final readonly class WorkflowExplainCommand
     }
 
     /**
-     * The saved explanation against the decision pending now. It only reads: a host may ask for it as often as it likes.
+     * The saved explanation against the decision pending now. It saves and archives nothing: a host may ask for it as often as it likes.
      *
      * @param array{width: int|null, diagrams: string, card: bool, format: string} $options
      */
     private function saved(string $taskId, array $options): int
     {
-        $explanation = (new DecisionExplanationStore($this->rootPath))->find($taskId);
+        $store = new DecisionExplanationStore($this->rootPath);
+        $explanation = $store->find($taskId);
         if ($explanation === null) {
             if ($options['format'] !== 'json') {
                 throw new RuntimeException('No explanation is saved for ' . $taskId . '.');
@@ -104,14 +105,14 @@ final readonly class WorkflowExplainCommand
             return 0;
         }
 
-        return $this->present(
-            $taskId,
-            $explanation,
-            DecisionBinding::resolve($explanation->decision, DecisionBinding::pendingDecision($this->rootPath, $taskId)),
-            null,
-            ExplanationReference::unverified(),
-            $options,
-        );
+        $binding = DecisionBinding::resolve($explanation->decision, DecisionBinding::pendingDecision($this->rootPath, $taskId));
+        $reference = ExplanationReference::unverified();
+        if ($binding->isCurrent()) {
+            $reference = $store->archived($taskId, $explanation);
+            $binding = $binding->withReference($reference->digest);
+        }
+
+        return $this->present($taskId, $explanation, $binding, null, $reference, $options);
     }
 
     /** @param array{width: int|null, diagrams: string, card: bool, format: string} $options */

@@ -127,6 +127,18 @@ final readonly class DecisionExplanationStore
         }
     }
 
+    /** What archive() stored earlier for this document. It only reads. */
+    public function archived(string $taskId, DecisionExplanation $document): ExplanationReference
+    {
+        try {
+            $digest = $document->digest();
+
+            return $this->version($taskId, $digest) === null ? ExplanationReference::unverified() : ExplanationReference::archived($digest);
+        } catch (\Throwable) {
+            return ExplanationReference::unavailable();
+        }
+    }
+
     private function publish(string $taskId, DecisionExplanation $document): ?string
     {
         self::assertForTask($document, $taskId);

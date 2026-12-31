@@ -71,13 +71,15 @@ final class WorkflowExplainCommandTest extends TestCase
         self::assertSame(['schema_version' => '1.0', 'command' => 'workflow explain', 'task_id' => 'EXPLAIN-1', 'authority' => 'none', 'explanation' => null], json_decode($out, true));
         self::assertSame(1, $this->explain(['EXPLAIN-1', '--saved', '--format', 'text'])[0], 'There is nothing to present.');
 
-        $this->explain(['EXPLAIN-1', '--from', $this->explanation($this->boundDecision()), '--save', '--format', 'json']);
+        $given = json_decode($this->explain(['EXPLAIN-1', '--from', $this->explanation($this->boundDecision()), '--save', '--format', 'json'])[1], true, 32, JSON_THROW_ON_ERROR);
         $files = $this->stateFiles();
         [$exit, $out] = $this->explain(['EXPLAIN-1', '--saved', '--format', 'json']);
         $data = json_decode($out, true, 32, JSON_THROW_ON_ERROR);
         self::assertSame(0, $exit);
         self::assertSame('current', $data['binding']['status']);
         self::assertCount(5, $data['choices']);
+        self::assertSame($given['choices'], $data['choices'], 'An approval from here names the archived explanation too.');
+        self::assertStringContainsString('--explanation', json_encode($data['choices'], JSON_THROW_ON_ERROR));
         self::assertContains('diagram', array_column($data['explanation']['blocks'], 'kind'));
         self::assertSame($files, $this->stateFiles());
 
