@@ -83,6 +83,7 @@ When TypeScript is declared and Node.js or the compiler is missing, the map cann
 - **Map-backed code facts for scoped files.** When an approved Contract's scope holds existing files of a declared language, `enter` builds or rebuilds the map so that it covers them, and Recall and `workflow context` receive their symbols (for example `src/recognition/matcher.ts#matchGesture`).
 - **`agent-loop map build`** indexes the declared languages by default. `--languages=php,typescript` overrides the declaration for one build. `map query`, `map file`, `map scope` and the search index read TypeScript symbols like PHP symbols.
 - **Problems on their lines, in every language of the project.** `agent-loop analyzers` runs `tsc`, ESLint, Stylelint, html-validate and the tools of other languages the same way as PHPStan; see [Analyzers](analyzers.md).
+- **The place of a failure.** When a validation command fails, `finish`, `repair` and the pipeline name file, line and message: for compilers and linters whose output [Analyzers](analyzers.md) reads, for `node --test` and for `go test`. Of other TAP output they give the names of the failed tests, and of everything else the last lines.
 - **Staleness.** A changed or deleted indexed file makes the map stale for every language. `enter` never treats a stale map as current.
 
 ## How the map is kept current
@@ -97,7 +98,6 @@ agent-map's incremental `refresh`, `prepare` and `watch` cover PHP-only maps and
 ## What does not work
 
 - **Deterministic `agent-loop edit`.** It is a PHP method contract. It refuses a TypeScript target (`src/file.ts#Class::method`) and refuses to use, refresh or rebuild a map that indexes TypeScript. Edit such files directly within the governed Contract scope.
-- **Structured failure diagnostics for non-PHP tools.** `repair` and the validation diagnostics parse PHPStan and PHPUnit output. A failing `tsc`, `eslint` or `node --test` run is recorded as a failed validation, without parsed file and line findings. To see the problems of these tools on their lines, run `agent-loop analyzers run`; see [Analyzers](analyzers.md).
 - **Call relations.** The TypeScript map holds declarations, `extends` and `implements` only: no callers, callees or checker-resolved types. Rename, removal, move and scaffold plans stay PHP-only.
 - **Semantic backend.** PHPStan analyses PHP files only. A TypeScript-only map is always structural.
 
