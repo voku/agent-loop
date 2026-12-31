@@ -79,15 +79,18 @@ final class JsonAnswerTest extends TestCase
         self::assertSame([], array_diff_key(JsonAnswer::project($full, []), $detailed));
     }
 
-    public function testTheDecisionKeepsItsWholeBriefAndLeavesTheCardToDetails(): void
+    public function testTheDecisionStatesItsBriefOnceAndLeavesTheRestToDetails(): void
     {
-        $brief = ['lines' => ['Decision: Approve Contract ABC-1 revision 1?'], 'markdown' => '**Decision:** …', 'choices' => [['id' => 'approve']]];
-        $decision = ['type' => 'contract_approval', 'card' => ['question' => '…'], 'brief' => [...$brief, 'blocks' => [[['kind' => 'field']]]]];
+        $brief = ['question' => 'Approve Contract ABC-1 revision 1?', 'markdown' => 'every entry', 'choices' => [['id' => 'approve']]];
+        $decision = ['type' => 'contract_approval', 'card' => ['question' => '…'], 'brief' => [...$brief, 'width' => 92, 'lines' => ['every entry'], 'blocks' => [[['kind' => 'field']]], 'render' => ['format' => 'gfm']]];
 
         self::assertSame(
             ['human_decision' => ['type' => 'contract_approval', 'brief' => $brief]],
             JsonAnswer::project(['human_decision' => $decision], []),
         );
+        $approval = $decision;
+        $approval['brief']['human'] = ['lines' => ['for a person'], 'markdown' => 'for a person'];
+        self::assertSame('for a person', JsonAnswer::project(['human_decision' => $approval], [])['human_decision']['brief']['markdown'], 'of the two texts of an approval the one that a person reads');
         self::assertSame(['human_decision' => $decision], JsonAnswer::project(['human_decision' => $decision], ['--details']));
         $withoutCard = ['human_decision' => ['card' => null, 'brief' => ['lines' => ['Decision: ABC-1: human decision required']]]];
         self::assertSame($withoutCard, JsonAnswer::project($withoutCard, []), 'a card that could not be built still says so');

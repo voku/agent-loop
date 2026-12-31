@@ -15,7 +15,7 @@ use voku\AgentLoop\Workflow\WorkflowInteractionCommand;
 /**
  * `human_decision.brief.human` is what a person reads before a Contract approval: the agent's saved explanation, then
  * the Contract. It leaves out what is the same on every approval of the project or only names test files, and counts
- * it. `brief.lines`, `brief.markdown` and `brief.blocks` keep every entry.
+ * it. `brief.lines`, `brief.markdown` and `brief.blocks` keep every entry with `--details`.
  *
  * @internal
  */
@@ -533,7 +533,7 @@ final class DecisionBriefForHumansTest extends TestCase
 
         self::assertStringContainsString("\n" . $human . "\n\nCommands:\n", $this->frontDoor([]));
         self::assertStringContainsString('About this change (written by the agent', $this->cli(['status', 'DEMO-1']));
-        self::assertSame(['markdown', 'render'], array_keys($this->enter([])['human_decision']['brief']['human']));
+        self::assertSame($this->enter()['human_decision']['brief']['human']['markdown'], $this->enter([])['human_decision']['brief']['markdown'], 'the one text in the short JSON');
         self::assertSame(1, preg_match('~wrote (\S+\.html)~', $this->frontDoor(['--visual']), $page));
         self::assertStringContainsString('templates/title.php:3', (string) file_get_contents($this->root . '/' . ($page[1] ?? '')));
         self::assertSame($page[1] ?? '', $this->enter()['decision_visual']['path'], 'the page that the JSON answer links');

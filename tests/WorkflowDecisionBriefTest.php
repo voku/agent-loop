@@ -203,7 +203,7 @@ final class WorkflowDecisionBriefTest extends TestCase
         self::assertSame('1.0', $decision['card']['schema_version']);
         self::assertArrayNotHasKey('standing_unknown', $decision['card'], 'the marking the brief reads is no card field');
         self::assertCount(3, $decision['card']['unknown']);
-        self::assertSame(['language' => 'en', 'translate_to' => null, 'width' => 92], array_diff_key($decision['brief'], array_flip(['lines', 'markdown', 'blocks', 'human', 'rewrite', 'render', 'choices'])));
+        self::assertSame(['language' => 'en', 'translate_to' => null, 'question' => 'Approve Contract DEMO-1 revision 1?', 'width' => 92], array_diff_key($decision['brief'], array_flip(['lines', 'markdown', 'blocks', 'human', 'rewrite', 'render', 'choices'])));
         // Every approval blocks all work and offers the same choices with the same effects: the full card states them.
         self::assertSame(self::rows(<<<'TEXT'
             Decision: Approve Contract DEMO-1 revision 1?
@@ -1007,14 +1007,14 @@ final class WorkflowDecisionBriefTest extends TestCase
         $german = $this->enter('DEMO-1')['human_decision'];
         self::assertSame(['de', 'de'], [$german['card']['language'], $german['card']['requested_language']], 'the German catalog serves de-DE');
         self::assertCount(3, $german['card']['unknown'], 'so the card states no translation gap');
-        self::assertSame(['language' => 'de', 'translate_to' => null, 'width' => 92], array_diff_key($german['brief'], array_flip(['lines', 'markdown', 'blocks', 'human', 'rewrite', 'render', 'choices'])));
+        self::assertSame(['language' => 'de', 'translate_to' => null, 'question' => 'Contract DEMO-1 Revision 1 freigeben?', 'width' => 92], array_diff_key($german['brief'], array_flip(['lines', 'markdown', 'blocks', 'human', 'rewrite', 'render', 'choices'])));
         self::assertSame('Entscheidung: Contract DEMO-1 Revision 1 freigeben?', $german['brief']['lines'][0]);
         self::assertStringStartsWith('Was? ', $german['brief']['rewrite']);
 
         $this->sessionLanguage('fr-FR');
         $french = $this->enter('DEMO-1')['human_decision'];
         self::assertSame(['en', 'fr-fr'], [$french['card']['language'], $french['card']['requested_language']]);
-        self::assertSame(['language' => 'en', 'translate_to' => 'fr-fr', 'width' => 92], array_diff_key($french['brief'], array_flip(['lines', 'markdown', 'blocks', 'human', 'rewrite', 'render', 'choices'])));
+        self::assertSame(['language' => 'en', 'translate_to' => 'fr-fr', 'question' => 'Approve Contract DEMO-1 revision 1?', 'width' => 92], array_diff_key($french['brief'], array_flip(['lines', 'markdown', 'blocks', 'human', 'rewrite', 'render', 'choices'])));
         self::assertStringContainsString('fr-fr was requested', $french['card']['unknown'][3]);
         // translate_to carries the gap, so the lines are those of the English brief.
         $this->sessionLanguage('en');
@@ -1039,7 +1039,7 @@ final class WorkflowDecisionBriefTest extends TestCase
         self::assertStringContainsString('do not argue for a yes', $rewrite);
         self::assertStringContainsString('Say in one sentence that these are your words and that the answer applies to the full card.', $rewrite);
         self::assertStringContainsString('End with the exact question, what each choice does, also a no, and the command of the full card.', $rewrite);
-        self::assertNotContains($rewrite, $short['human_decision']['brief']['lines'], 'the request is for the agent, no row of the card');
+        self::assertStringNotContainsString($rewrite, $short['human_decision']['brief']['markdown'], 'the request is for the agent, no row of the card');
         self::assertStringNotContainsString('What? ', $this->cli(['status', 'DEMO-1']), 'a person at the terminal reads the card alone');
     }
 
@@ -1051,7 +1051,7 @@ final class WorkflowDecisionBriefTest extends TestCase
 
         self::assertSame($brief, $this->enter('DEMO-1')['human_decision']['brief'], 'enter');
         self::assertSame($brief, $this->enter('DEMO-1', 'finish')['human_decision']['brief'], 'finish');
-        $view = json_decode($this->cli(['status', '--all', '--format=json']), true, 512, JSON_THROW_ON_ERROR);
+        $view = json_decode($this->cli(['status', '--all', '--details', '--format=json']), true, 512, JSON_THROW_ON_ERROR);
         $entries = array_column(array_merge(...array_values($view['groups'])), null, 'task_id');
         // This view writes its JSON with sorted keys: the same values, the rows in the same order.
         self::assertEquals($brief, $entries['DEMO-1']['human_decision']['brief'], 'workflow status --all');
@@ -1063,6 +1063,7 @@ final class WorkflowDecisionBriefTest extends TestCase
         self::assertSame([
             'language' => 'en',
             'translate_to' => null,
+            'question' => 'DEMO-1: human decision required',
             'width' => 92,
             'lines' => ['Decision: DEMO-1: human decision required', 'Next: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>'],
         ], WorkflowDecisionBrief::withoutCard('DEMO-1', "agent-loop workflow approve DEMO-1\n--revision 1 --by <named-actor>"));

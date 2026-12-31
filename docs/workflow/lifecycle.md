@@ -141,10 +141,11 @@ The JSON of `enter`, `finish`, `quick` and `workflow status <task-id>` is short:
 the next step, the problems, the decision brief and these states. `--details`
 adds the whole `manifest` (every `references` entry with its paths, revisions and
 digests), the complete `context`, the decision card (`human_decision.card`) and
-the brief's `blocks` (and `human.lines` and `human.blocks` of a Contract approval),
-and prints the JSON indented. It takes nothing away, so ask
-for it only when a step needs one of those facts. `workflow plan` keeps the card
-behind `--details` in the same way.
+the other renderings of the brief (`lines`, `blocks`, `human`), and prints the
+JSON indented. The short brief has the text once, as `markdown`, with the
+`question` as its own field; of a Contract approval it is the text that a person
+reads (`human.markdown` with `--details`). Ask for the details only when a step
+needs one of those facts. `workflow plan` keeps them behind `--details` too.
 
 Current `next_action_kind` values are:
 
@@ -1322,7 +1323,7 @@ owner authority.
 ### Workspace coordination view
 
 ```bash
-vendor/bin/agent-loop workflow status --all [--format text|json]
+vendor/bin/agent-loop workflow status --all [--details] [--format text|json]
 ```
 
 `workflow status --all` (#1406) lists every task that an owner knows of: a
@@ -1330,11 +1331,10 @@ Contract, a Run, a readable Session or a card on any configured board. It puts e
 group, from the same policy that `workflow status <task-id>` reports:
 
 - `human_decision`: `next_action_kind` is `decision_required`; the entry carries
-  the owner's whole `human_decision`: subject, card and brief. Before asking a
-  human, explain that task's `human_decision.brief` (of a Contract approval its
-  `human` part) as `brief.rewrite` says. The text view prints only the
-  decision's question, which is not enough to ask from, and points to
-  `workflow status <task-id>` for the brief.
+  the `type` and the `brief.question` of the decision. That is not enough to ask
+  a human from: read the brief with `workflow status <task-id>` and explain it as
+  `brief.rewrite` says. An app that shows the decisions of all tasks gets each
+  whole `human_decision` (subject, card and brief) with `--details`.
 - `runnable_or_repairable`: state `incomplete`, `experiment` or `ready_to_close`.
 - `blocked`: state `blocked`.
 - `completed`: state `complete` or `retired`.

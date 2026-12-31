@@ -6,8 +6,9 @@ namespace voku\AgentLoop\Workflow;
 
 /**
  * The JSON answer of `enter`, `finish`, `quick`, `workflow plan` and `workflow status`: the next step, the problems,
- * the decision brief and one word per owner. An agent reads every answer, so the paths, digests and revisions behind
- * those words and the card behind the brief come only with `--details`, which adds them and takes nothing away.
+ * the decision and one word per owner. An agent pays for every byte it reads, so an answer says nothing twice: the
+ * paths, digests and revisions behind those words, the decision card and the brief's other renderings come only with
+ * `--details`.
  */
 final class JsonAnswer
 {
@@ -47,13 +48,8 @@ final class JsonAnswer
                 }
                 continue;
             }
-            if ($key === 'human_decision' && !$details && is_array($value) && is_array($value['brief'] ?? null)) {
-                // The brief is what the owner reads; its blocks and the card say the same again. A card that could not
-                // be built stays visible as null.
-                unset($value['brief']['blocks'], $value['brief']['human']['blocks'], $value['brief']['human']['lines']);
-                if (is_array($value['card'] ?? null)) {
-                    unset($value['card']);
-                }
+            if ($key === 'human_decision' && !$details && is_array($value)) {
+                $value = self::decision($value);
             }
             $answer[$key] = $value;
             if ($key === 'task_id' && is_array($manifest)) {
@@ -62,6 +58,62 @@ final class JsonAnswer
         }
 
         return $answer;
+    }
+
+    /**
+     * The decision with its brief as one text: the one a person reads where the brief has such a text. A card that
+     * could not be built stays visible as null, and its brief then has only the lines.
+     *
+     * @param array<array-key, mixed> $decision
+     * @return array<array-key, mixed>
+     */
+    private static function decision(array $decision): array
+    {
+        $brief = $decision['brief'] ?? null;
+        if (!is_array($brief)) {
+            return $decision;
+        }
+        $human = $brief['human'] ?? null;
+        if (is_array($human) && is_string($human['markdown'] ?? null)) {
+            $brief['markdown'] = $human['markdown'];
+        }
+        unset($brief['blocks'], $brief['human'], $brief['render'], $brief['width']);
+        if (is_string($brief['markdown'] ?? null)) {
+            unset($brief['lines']);
+        }
+        $decision['brief'] = $brief;
+        if (is_array($decision['card'] ?? null)) {
+            unset($decision['card']);
+        }
+
+        return $decision;
+    }
+
+    /**
+     * `workflow status --all` lists every task, so a pending decision is only its question there. It is not enough to
+     * ask from: `workflow status <task-id>` has the rest.
+     *
+     * @param array<string, mixed> $view
+     * @return array<string, mixed>
+     */
+    public static function overview(array $view): array
+    {
+        $groups = is_array($view['groups'] ?? null) ? $view['groups'] : [];
+        foreach ($groups as $group => $entries) {
+            foreach (is_array($entries) ? $entries : [] as $index => $entry) {
+                $decision = is_array($entry) ? $entry['human_decision'] ?? null : null;
+                if (is_array($decision)) {
+                    $brief = is_array($decision['brief'] ?? null) ? $decision['brief'] : [];
+                    $entry['human_decision'] = [
+                        'type' => $decision['type'] ?? null,
+                        'brief' => ['question' => $brief['question'] ?? null],
+                    ];
+                    $groups[$group][$index] = $entry;
+                }
+            }
+        }
+
+        return ['groups' => $groups] + $view;
     }
 
     /** @param list<string> $args */

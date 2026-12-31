@@ -60,7 +60,7 @@ final readonly class WorkflowDecisionBrief
      * @param DecisionExplanation|null $explanation the agent's saved explanation of exactly this decision
      * @param bool $explanationMissing the project asks for an explanation and none is saved for this decision
      * @param bool $settingsChanged the project configuration differs between the compared revision and this one
-     * @return array{language: string, translate_to: string|null, width: int, lines: list<string>, markdown: string,
+     * @return array{language: string, translate_to: string|null, question: string, width: int, lines: list<string>, markdown: string,
      *     blocks: list<list<array{kind: string, label: string|null, values: list<string>, literal: bool}>>,
      *     human?: array{lines: list<string>, markdown: string, blocks: list<list<array{kind: string, label: string|null, values: list<string>, literal: bool}>>, render: array{format: string, allowed: list<string>}},
      *     rewrite: string, render: array{format: string, allowed: list<string>}, choices: list<array{id: string, label: string, effect: string, command: string|null}>}
@@ -73,6 +73,7 @@ final readonly class WorkflowDecisionBrief
             'language' => $card->language,
             // The card states the two languages differently exactly when no catalog serves the requested one.
             'translate_to' => $card->requestedLanguage === $card->language ? null : $card->requestedLanguage,
+            'question' => self::clean($card->question ?? $card->title),
             'width' => self::WIDTH,
             ...(new self($catalog))->lines($card, $subject, $explanation, $explanationMissing, $settingsChanged),
             'rewrite' => $catalog->text(self::REWRITE),
@@ -90,13 +91,14 @@ final readonly class WorkflowDecisionBrief
     /**
      * The brief of a decision whose card could not be built: the gate itself, in the source language.
      *
-     * @return array{language: string, translate_to: null, width: int, lines: list<string>}
+     * @return array{language: string, translate_to: null, question: string, width: int, lines: list<string>}
      */
     public static function withoutCard(string $taskId, string $action): array
     {
         return [
             'language' => MessageCatalog::SOURCE_LANGUAGE,
             'translate_to' => null,
+            'question' => self::clean($taskId) . ': human decision required',
             'width' => self::WIDTH,
             'lines' => [
                 'Decision: ' . self::clean($taskId) . ': human decision required',

@@ -131,7 +131,7 @@ final class WorkflowStatusShowsTheDecisionSubjectTest extends TestCase
         );
         self::assertSame(1, substr_count($text, 'Render the decision subject in status output.'), 'The goal is stated once.');
         self::assertStringContainsString("\nhuman_decision:\n", $toon);
-        self::assertStringContainsString('"Decision: Approve Contract ABC-404 revision 1?"', $toon);
+        self::assertStringContainsString('question: Approve Contract ABC-404 revision 1?', $toon);
     }
 
     public function testADecisionThatIsNotAnApprovalKeepsTheContractSectionBelowItsBrief(): void
@@ -142,7 +142,7 @@ final class WorkflowStatusShowsTheDecisionSubjectTest extends TestCase
         ob_end_clean();
 
         $text = $this->render();
-        $decision = json_decode($this->render('json'), true, 512, JSON_THROW_ON_ERROR)['human_decision'];
+        $decision = json_decode($this->render('json', true), true, 512, JSON_THROW_ON_ERROR)['human_decision'];
 
         self::assertSame('contract_rejection', $decision['type']);
         self::assertStringStartsWith('Decision: Contract ABC-404 was rejected', $decision['brief']['lines'][0]);
