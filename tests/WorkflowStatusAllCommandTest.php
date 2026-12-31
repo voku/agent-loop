@@ -93,7 +93,7 @@ final class WorkflowStatusAllCommandTest extends TestCase
         // Without KAN-1's decision card, which carries its own language, the JSON view is the same in German.
         exec('rm -rf ' . escapeshellarg($this->root . '/.agent-loop/contracts/KAN-1'));
         [, $germanJson] = $this->workflowStatus(['--all', '--format=json']);
-        $withoutTime = static fn (string $json): string => (string) preg_replace('/"observed_at": "[^"]+"/', '', $json);
+        $withoutTime = static fn (string $json): string => (string) preg_replace('/"observed_at":\s*"[^"]+"/', '', $json);
         self::assertSame($withoutTime($englishJson), $withoutTime($germanJson));
         self::assertStringStartsWith('Workspace coordination (observed ', $englishText);
         self::assertStringContainsString(', no expiry', $englishText);
