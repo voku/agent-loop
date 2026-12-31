@@ -152,6 +152,8 @@ vendor/bin/agent-loop line-notes done <note-id> --by <agent> --answer 'An empty 
 - For a change in another worktree, for example that of an isolated Run, name it with `--workspace <directory>`. When that worktree is removed, the note goes on in the project itself.
 - `list --format=json` gives `notes`, each with `id`, `status` (`open` or `done`), `task`, `workspace`, `file`, `side` (`old` for a line the change removed), `line`, `current_line`, `place`, `quote`, `text`, `by`, `at` and `answer`. `place` is `same`, `moved`, `changed`, `missing`, or `removed` for a line of the old side. `removed_workspace` names the worktree of the note when it no longer exists.
 
+What the tools of the project say about single lines, in every language, is shown by [`agent-loop analyzers`](../reference/analyzers.md).
+
 ## What evidence should return to the human
 
 For non-trivial work, report concrete evidence rather than confidence:

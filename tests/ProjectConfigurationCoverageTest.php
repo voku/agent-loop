@@ -49,6 +49,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'map.languages' => self::WIZARD,
         'map.paths' => self::WIZARD,
         'map.phpstan_config' => self::WIZARD,
+        'analyzers' => self::WIZARD,
         'contract.focused_test_paths' => self::WIZARD,
         'contract.validation.prepare' => self::WIZARD,
         'contract.validation.checks' => self::WIZARD,
@@ -140,6 +141,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
             'extra_skills_roots',
             'recall.document_manifests',
             'map.phpstan_config',
+            'analyzers',
             'interaction.control_plane.enabled',
             'interaction.control_plane.host',
             'interaction.control_plane.port',
@@ -240,6 +242,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
             'agent_skills' => ['not-an-installed-skill'],
             'recall' => ['document_manifests' => ['docs/manifest.json']],
             'map' => ['languages' => ['typescript'], 'paths' => ['src'], 'phpstan_config' => 'phpstan.custom.neon'],
+            'analyzers' => [['name' => 'types', 'command' => ['npx', 'tsc'], 'directory' => 'web', 'format' => 'lines'], ['name' => 'css', 'command' => ['stylelint']]],
             'contract' => [
                 'focused_test_paths' => ['tests/*Test.php'],
                 'validation' => [
@@ -292,6 +295,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
             'extra_skills_roots' => $loaded['extra_skills_roots'],
             'recall' => $loaded['recall'],
             'map' => ['languages' => $loaded['map']['languages'], 'paths' => $loaded['map']['paths'], 'phpstan_config' => $loaded['map']['phpstan_config']],
+            'analyzers' => $loaded['analyzers'],
             'contract' => [
                 'focused_test_paths' => $loaded['contract']['focused_test_paths'],
                 'validation' => $loaded['contract']['validation'] + [

@@ -284,6 +284,19 @@ final readonly class GitWorkTree
         return $remotes;
     }
 
+    /**
+     * The files below $directory that Git tracks or would track, or null when Git does not answer. A removed file is
+     * still listed until its removal is staged.
+     *
+     * @return list<string>|null
+     */
+    public static function files(string $directory): ?array
+    {
+        $listed = self::ask($directory, ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], true);
+
+        return $listed === null ? null : array_values(array_unique(array_filter(explode("\0", $listed), static fn (string $file): bool => $file !== '')));
+    }
+
     /** Whether both are the same directory of one repository, in one or two of its worktrees. */
     public static function sameDirectoryInWorktrees(string $directory, string $other): bool
     {

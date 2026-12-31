@@ -1356,7 +1356,7 @@ final readonly class InitWizardCommand
         $keys = [
             ...array_map(static fn (string $key): string => 'paths.' . $key, InitWorkflowPaths::KEYS),
             'agents', 'package_skills', 'package_subagents', 'extra_skills_roots',
-            'recall.document_manifests', 'map.phpstan_config', 'interaction.control_plane.enabled',
+            'recall.document_manifests', 'map.phpstan_config', 'analyzers', 'interaction.control_plane.enabled',
             'interaction.control_plane.host', 'interaction.control_plane.port',
             'host_policy.publication', 'host_policy.reason', InitValidationReuseSettings::KEY,
             InitReviewPolicySettings::DOCUMENTATION_PATHS_KEY,
@@ -1429,6 +1429,10 @@ final readonly class InitWizardCommand
                 $value = $aliases;
             } elseif ($value instanceof stdClass) {
                 throw new WizardAnswerRejected('%s cannot be an object.', [$key]);
+            }
+            if ($key === 'analyzers') {
+                // A list of objects; everything else here is a plain value or a list of them.
+                ['analyzers' => $value] = json_decode($json, true, 16, JSON_THROW_ON_ERROR);
             }
             if (($before[$key] ?? null) === $value) {
                 continue;

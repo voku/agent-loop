@@ -23,6 +23,7 @@ The README is a short front door. Its longer reference sections live here:
 - [Human authority: what needs your decision](workflow/humans.md) and the [Coding-agent field guide](workflow/ai.md)
 - [Cross-package lifecycle and ownership](workflow/lifecycle.md) and the [Learning and durable-memory boundary](workflow/learning-boundary.md)
 - [Connect project commands and test a mixed-language workflow](reference/project-commands.md)
+- [Analyzers: the tools that find problems in your code](reference/analyzers.md), for every language of a project
 - [Git hooks: where the commit rules live](reference/git-hooks.md) and [TypeScript/JavaScript (non-PHP) projects](reference/non-php-projects.md)
 - [External issues on a card: GitHub and Jira](external-issues.md)
 - [Docker setup](docker.md) and [Compatibility and durable-state contract](compatibility.md)
