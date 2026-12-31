@@ -12,6 +12,7 @@ use voku\AgentLoop\Context\ArchitectureRules;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitValidationReuseSettings;
 use voku\AgentLoop\PathResolver;
+use voku\AgentLoop\Presentation\TerminalText;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
@@ -1883,7 +1884,7 @@ final readonly class ExecutionGateway
         foreach ($diagnostic->errors as $error) {
             if (isset($error['file'])) {
                 $place = str_replace($workspace . '/', '', $error['file']) . (isset($error['line']) ? ':' . $error['line'] : '');
-                $places[] = "\n  " . mb_strimwidth($place . ' - ' . explode("\n", $error['message'])[0], 0, 200, '…', 'UTF-8');
+                $places[] = "\n  " . mb_strimwidth($place . ' - ' . TerminalText::line($error['message']), 0, 200, '…', 'UTF-8');
             }
         }
         $more = count($places) - 8;

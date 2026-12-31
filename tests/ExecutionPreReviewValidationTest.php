@@ -341,12 +341,12 @@ final class ExecutionPreReviewValidationTest extends TestCase
     {
         $fixture = new VerifyStageRunFixture();
         try {
-            $failed = "not ok 1 - adds\\n  ---\\n  location: '/w/test/sum.test.ts:7:1'\\n  error: '3 !== 4'\\n  ...\\n";
+            $failed = "not ok 1 - adds\\n  ---\\n  location: '/w/test/sum.test.ts:7:1'\\n  error: |-\\n    Not equal:\\n    \\n    3 !== 4\\n  ...\\n";
             $fixture->reachPreReviewWith("<?php\nfinal class Foo {}\n", ['php -r "echo \"' . $failed . '\", str_repeat(\"ok 2 - passes\\n\", 300); exit(1);"']);
             $gateway = new ExecutionGateway($fixture->root);
 
             $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->workspace);
-            self::assertStringContainsString('Failed:\n  /w/test/sum.test.ts:7 - adds: 3 !== 4\nEnd of the output:\n', $gateway->prepareStage('VER-1', 'build')->prompt);
+            self::assertStringContainsString('Failed:\n  /w/test/sum.test.ts:7 - adds: Not equal: 3 !== 4\nEnd of the output:\n', $gateway->prepareStage('VER-1', 'build')->prompt);
         } finally {
             $fixture->remove();
         }
