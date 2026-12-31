@@ -72,9 +72,11 @@ CODEX_PROXY_CERT=/path/to/ca-bundle.pem \
 docker compose -f compose.yaml -f compose.proxy-ca.yaml build agent-loop
 ```
 
-The wrapper forwards all arguments to `agent-loop`, so any supported command is
-available, for example `./docker/agent-loop workflow status MY-123 --format=json`.
-It also runs project commands inside the same container with `--exec`, which is
+The wrapper forwards all arguments to `agent-loop`, for example
+`./docker/agent-loop workflow status MY-123 --format=json`. `agent-loop edit`,
+`edit refactor` and `edit refactor verify` stop there, because the image does not
+have the optional package `voku/agent-edit`.
+The wrapper also runs project commands in the same container with `--exec`, which is
 useful for validation when PHP and Composer are not installed on the host:
 
 ```sh
