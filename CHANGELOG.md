@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- The context of a task (`workflow context`, `quick`) names the files that its pages, stylesheets and scripts load, and the files that load them, for example the page and the stylesheet beside a script. It marks a file that is only possible, and lists every address it could not resolve. `map file-links` answers the same for one file.
+
 ## [0.26.12] - 2026-12-31
 
 ### Added

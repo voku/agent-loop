@@ -532,6 +532,7 @@ backticks, and the quoted command of a nested shell, such as `sh -c "…"`.
 
 - the location, callers and tests of up to three methods that the goal names as `Class::method`, or as `name()`
   when only one method of the files has that name;
+- for a page, a stylesheet or a script: the files it loads, the files that load it, and what could not be resolved;
 - the text of the project rules that match the files, also of a rule that `MEMORY.md` already holds;
 - up to three learning notes, as earlier cases and not as instructions;
 - up to three validated Findings about the files, each with its id, its date and how many match. A Finding is an
@@ -539,7 +540,7 @@ backticks, and the quoted command of a nested shell, such as `sh -c "…"`.
 - the Git actions, configuration warnings and every policy setting that you changed.
 
 What the map or Recall cannot answer is `unknown`. Name the method in the goal to get its location. The block is
-limited to 40 lines and 4,000 bytes; only rules, notes and Findings are left out, Findings first, and the output
+limited to 40 lines and 4,000 bytes; only rules, connected files, notes and Findings are left out, Findings first, and the output
 then counts them and names the file with their full text. `--max-lines` and `--max-bytes` change the limit,
 `--details` adds the complete context. Once the task exists, `workflow context <task-id>` prints the complete context.
 

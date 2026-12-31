@@ -41,8 +41,8 @@ final readonly class QuickTaskContext
     }
 
     /**
-     * Only project rules, learning notes and earlier findings can exceed the budget: they are left out whole and
-     * counted, and findings get only the room that rules and notes leave. The short lines are always complete, so a
+     * Only project rules, connected files, learning notes and earlier findings can exceed the budget: they are left out whole and
+     * counted, and findings get only the room that the others leave. The short lines are always complete, so a
      * small budget never stops `quick`.
      *
      * @param list<string> $policy
@@ -84,6 +84,7 @@ final readonly class QuickTaskContext
             return $kept;
         };
         $rules = $fitting($rules, 'project rule');
+        $connected = $fitting(ConnectedFiles::lines($this->rootPath, $contract->scope), 'connected file line');
         $notes = $fitting($notes, 'learning note');
         $findings = $fitting($this->findings($contract->taskId), 'earlier finding');
         $counts = [];
@@ -95,7 +96,7 @@ final readonly class QuickTaskContext
         }
 
         return [
-            'lines' => [...$methods, ...$linked, $ruleTitle, ...$rules, $tests, ...$noteTitle, ...$notes, ...$findings, ...$end, $more],
+            'lines' => [...$methods, ...$connected, ...$linked, $ruleTitle, ...$rules, $tests, ...$noteTitle, ...$notes, ...$findings, ...$end, $more],
             'omitted' => $omitted,
         ];
     }
