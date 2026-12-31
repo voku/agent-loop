@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Every entry of `workflow status --all --format=json` has a `title`: that of its card, or the goal of its Contract when no card is on a board. A finished task whose card is in the archive was only an id before.
+
 ## [0.26.8] - 2026-12-30
 
 ### Added
