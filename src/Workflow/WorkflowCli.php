@@ -57,6 +57,7 @@ final readonly class WorkflowCli
             'attention' => (new WorkflowAttentionCommand($this->rootPath))->run($rest),
             'contract' => (new WorkflowContractCommand($this->rootPath))->run($rest),
             'status' => (new WorkflowStatusCommand($this->rootPath))->run($rest),
+            'sync-board' => (new WorkflowSyncBoardCommand($this->rootPath))->run($rest),
             'manifest' => (new WorkflowManifestCommand($this->rootPath))->run($rest),
             'context' => (new WorkflowContextCommand($this->rootPath))->run($rest),
             'report' => (new WorkflowReportCommand($this->rootPath))->run($rest),
@@ -126,6 +127,7 @@ Usage:
   agent-loop workflow contract <task-id> --status blocked|rejected --reason <text> --evidence <text> [--evidence <text> ...] --minimum-change <text> [--affected-constraint <text>] --by <actor>
   agent-loop workflow status <task-id> [--details] [--format text|json|toon] [--expect blocked|experiment|incomplete|ready_to_close|complete|retired]
   agent-loop workflow status --all [--format text|json]
+  agent-loop workflow sync-board [--apply <plan-sha256>] [--format text|json]
   agent-loop workflow manifest <task-id> [--write] [--format text|json]
   agent-loop workflow context <task-id> [--max-lines N] [--max-bytes N] [--format text|json]
   agent-loop workflow context <task-id> --explain [--format text|json]
@@ -156,6 +158,7 @@ Commands:
   attention          Resolve pending human-owned execution Attention through an explicit actor-owned workflow transition; runner-facing APIs cannot manufacture this authority.
   contract           Persist the project-specific L1 execution contract, or an explicit BLOCKED/REJECTED result.
   status             Show the read-only cross-package Run projection and one next action; --expect makes an exact state CI-assertable.
+  sync-board         Show, for every task, where the board and the workflow differ: the steps agent-loop can take itself and the conflicts that need a person. Writes nothing without --apply, which runs exactly the plan with that digest and never touches a conflict.
   manifest           Inspect or atomically persist the cross-package Run projection.
   context            Render bounded read-only context from the durable Contract and current owner artifacts. --explain says instead why the agent got it: which guidance Recall took or left out and for which reason, and what could not be read or had no room.
   report             Show an auditable task/Run completion report; --format card is its short form to pick a task up again: goal, current state, latest check and review results, open findings.

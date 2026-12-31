@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Added
+
+- `workflow sync-board` lists where the board and the workflow differ, for every task. `--apply <plan-sha256>` settles what nobody has to decide: a waiting card of an open Run, the card a closed Run left behind, and the Run of a card that a person archived. A card that a person moved or holds is listed as a conflict and stays as it is.
+
 ## [0.27.0] - 2026-12-31
 
 ### Added
