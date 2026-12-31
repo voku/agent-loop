@@ -237,7 +237,7 @@ jobs:
           ls "$out"
           missing=""
           for component in php-src_LICENSE php-src_ext-fileinfo-libmagic php-src_ext-mbstring-libmbfl php-src_ext-date-lib \
-              php-src_Zend-asm openssl libiconv icu zlib sqlite; do
+              php-src_Zend-asm php-src_ext-standard-libavifinfo openssl libiconv icu zlib sqlite; do
             ls "$out" | grep -q "^$component" || missing="$missing $component"
           done
           grep -q '^PCRE2 LICENCE' "$out/php-src_README.REDIST.BINS.txt" || missing="$missing pcre2"
