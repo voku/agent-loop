@@ -14,6 +14,7 @@
 
 - `repair` and `finish` name the file and line of a failed check in every language `agent-loop analyzers` can read, for example `tsc`, `go vet` or ESLint. Before, only PHP tools had a place, and others got the last lines of their output.
 - `repair` and `finish` name the tests that failed under `node --test` or another tool that prints TAP, with place and message. Before, they gave the counters at the end of the output.
+- When a check of the pipeline fails with a long output, the build stage gets the failed tests or lines before the end of that output. It got only the last 2000 bytes, which often show nothing but the tests that passed after the failed one.
 - `workflow scope` no longer says that no file outside the scope notices a change when the project map does not hold who uses the file. That is so for every language but PHP, and for a map built without types. Such a path has `files: 0`, which means unknown, unless the map names a type that extends or implements one in it.
 
 ## [0.26.10] - 2026-12-31
