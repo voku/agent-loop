@@ -1,10 +1,5 @@
 ## [Unreleased]
 
-### Added
-
-- `agent-loop line-notes` keeps what a developer says about single lines of a change until the agent has dealt with it: `add`, `list`, `done` with an answer, and `remove`. A note follows its line while the file changes, and says so when the line is gone. `enter` and `finish` warn about open notes of their task. A note approves nothing and blocks nothing, and notes stay out of Git.
-- `agent-loop analyzers` runs the tools that find problems in the code of a project, in all its languages, and shows what they say on the lines it is about. It finds PHPStan, TypeScript, ESLint, Stylelint, html-validate, Ruff, mypy, `go vet`, Cargo and Blood by their own configuration. The new setting `analyzers` names any other tool, with the same fields for every language: name, command, directory and output format. The results are no validation evidence. See `docs/reference/analyzers.md`.
-
 ### Changed
 
 - Guidance corrections from an audit of the shipped skills. The task-start skill names `--verify` for `quick`, without which a PHP file is only syntax-checked. The dream skill names its table columns in English instead of German, and the investigate skill drops references to this repository's issue numbers.
@@ -19,6 +14,13 @@
 - `agent-loop analyzers` runs `golangci-lint` in a project that has a configuration for it, and leaves the line of code that it shows out of the message.
 - `workflow plan` warns when the board has no card for the task and names the command that creates it. Before, only `enter` stopped there, after the approval.
 - `workflow scope` no longer says that no file outside the scope notices a change when the project map does not hold who uses the file. That is so for every language but PHP, and for a map built without types. Such a path has `files: 0`, which means unknown, unless the map names a type that extends or implements one in it.
+
+## [0.26.11] - 2026-12-31
+
+### Added
+
+- `agent-loop line-notes` keeps what a developer says about single lines of a change until the agent has dealt with it: `add`, `list`, `done` with an answer, and `remove`. A note follows its line while the file changes, and says so when the line is gone. `enter` and `finish` warn about open notes of their task. A note approves nothing and blocks nothing, and notes stay out of Git.
+- `agent-loop analyzers` runs the tools that find problems in the code of a project, in all its languages, and shows what they say on the lines it is about. It finds PHPStan, TypeScript, ESLint, Stylelint, html-validate, Ruff, mypy, `go vet`, Cargo and Blood by their own configuration. The new setting `analyzers` names any other tool, with the same fields for every language: name, command, directory and output format. The results are no validation evidence. See `docs/reference/analyzers.md`.
 
 ## [0.26.10] - 2026-12-31
 
