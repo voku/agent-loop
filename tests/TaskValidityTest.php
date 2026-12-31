@@ -430,6 +430,16 @@ final class TaskValidityTest extends TestCase
         }
     }
 
+    public function testPlanNamesTheMissingCardBeforeAnybodyApproves(): void
+    {
+        foreach (['KAN-9' => true, 'OTHER-9' => false] as $taskId => $expected) {
+            $output = LifecycleCellFixture::cliIn($this->root, ['workflow', 'plan', $taskId, '--by', 'lars', '--file', 'src/Greeter.php', '--goal', 'Greet.', '--validation', 'php -l src/Greeter.php', '--format=json'])[1];
+            $plan = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+
+            self::assertSame($expected, in_array("The board has no card {$taskId}, and enter stops until it has one: agent-loop board card create {$taskId} --title=<title>", $plan['warnings'], true));
+        }
+    }
+
     public function testWithoutARunCardsArchivedAsCompletedOrWithoutDispositionRaiseNoQuestion(): void
     {
         foreach ([['--disposition=completed'], []] as $options) {

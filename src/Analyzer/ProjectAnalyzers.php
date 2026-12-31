@@ -28,8 +28,9 @@ final readonly class ProjectAnalyzers
         'stylelint' => ['files' => ['stylelint.config.js', 'stylelint.config.mjs', 'stylelint.config.cjs', 'stylelint.config.ts', '.stylelintrc', '.stylelintrc.js', '.stylelintrc.mjs', '.stylelintrc.cjs', '.stylelintrc.json', '.stylelintrc.yml', '.stylelintrc.yaml'], 'in' => self::NODE, 'command' => ['stylelint', '**/*.{css,scss}', '--allow-empty-input', '--formatter', 'json'], 'format' => AnalyzerFormat::EslintJson],
         'html-validate' => ['files' => ['.htmlvalidate.json', '.htmlvalidate.js', '.htmlvalidate.cjs', '.htmlvalidate.mjs'], 'in' => self::NODE, 'command' => ['html-validate', '--formatter', 'json', '.'], 'format' => AnalyzerFormat::EslintJson],
         'ruff' => ['files' => ['ruff.toml', '.ruff.toml', 'pyproject.toml'], 'holds' => '~^\[tool\.ruff[\].]~m', 'in' => self::PYTHON, 'command' => ['ruff', 'check', '--no-fix', '--output-format=concise', '.'], 'format' => AnalyzerFormat::Lines],
-        'mypy' => ['files' => ['mypy.ini', '.mypy.ini', 'pyproject.toml'], 'holds' => '~^\[tool\.mypy\]~m', 'in' => self::PYTHON, 'command' => ['mypy', '--no-pretty', '.'], 'format' => AnalyzerFormat::Lines],
+        'mypy' => ['files' => ['mypy.ini', '.mypy.ini', 'pyproject.toml', 'setup.cfg'], 'holds' => '~^\[(?:tool\.)?mypy\]~m', 'in' => self::PYTHON, 'command' => ['mypy', '--no-pretty', '.'], 'format' => AnalyzerFormat::Lines],
         'go-vet' => ['files' => ['go.mod'], 'in' => [''], 'command' => ['go', 'vet', './...'], 'format' => AnalyzerFormat::Lines],
+        'golangci-lint' => ['files' => ['.golangci.yml', '.golangci.yaml', '.golangci.toml', '.golangci.json'], 'in' => [''], 'command' => ['golangci-lint', 'run', '--fix=false'], 'format' => AnalyzerFormat::Lines],
         'cargo' => ['files' => ['Cargo.toml'], 'in' => [''], 'command' => ['cargo', 'check', '--all-targets', '--message-format=short'], 'format' => AnalyzerFormat::Lines],
         'blood' => ['files' => ['workspace.blood', 'package.blood'], 'in' => [''], 'command' => ['blood', 'check', '--all-errors', '--format=compact'], 'format' => AnalyzerFormat::Lines],
     ];
@@ -37,7 +38,7 @@ final readonly class ProjectAnalyzers
     private const array PYTHON = ['.venv/bin/', 'venv/bin/', ''];
 
     /** Directories that hold what others wrote or what a build made. */
-    private const array NOT_OURS = ['vendor', 'node_modules', 'dist', 'build', 'target', 'var'];
+    public const array NOT_OURS = ['vendor', 'node_modules', 'dist', 'build', 'target', 'var'];
 
     public function __construct(private string $rootPath)
     {
@@ -66,15 +67,24 @@ final readonly class ProjectAnalyzers
         ), $configured);
     }
 
-    /** @return list<Analyzer> */
-    private static function detected(string $workspace): array
+    /** @return non-empty-list<string> where a project may have its tools: `.` and the directories right below it */
+    public static function directories(string $workspace): array
     {
         $directories = ['.'];
         foreach (scandir($workspace) ?: [] as $name) {
-            if ($name[0] !== '.' && !in_array($name, self::NOT_OURS, true) && is_dir($workspace . '/' . $name) && !is_link($workspace . '/' . $name)) {
+            // A name that is not UTF-8 cannot stand in the JSON of a report.
+            if ($name[0] !== '.' && preg_match('//u', $name) === 1 && !in_array($name, self::NOT_OURS, true) && is_dir($workspace . '/' . $name) && !is_link($workspace . '/' . $name)) {
                 $directories[] = $name;
             }
         }
+
+        return $directories;
+    }
+
+    /** @return list<Analyzer> */
+    private static function detected(string $workspace): array
+    {
+        $directories = self::directories($workspace);
         $found = [];
         foreach (['phpstan', 'tsc', ...array_keys(self::TOOLS)] as $tool) {
             foreach ($directories as $directory) {
@@ -83,8 +93,9 @@ final readonly class ProjectAnalyzers
                     continue;
                 }
                 $found[] = $analyzer;
-                // Set up for the whole project: its own configuration says what belongs to it.
-                if ($directory === '.') {
+                // Set up for the whole project: its own configuration says what belongs to it. A Go module ends where the
+                // next one begins.
+                if ($directory === '.' && $tool !== 'go-vet') {
                     break;
                 }
             }
@@ -105,7 +116,7 @@ final readonly class ProjectAnalyzers
         }
         $row = self::TOOLS[$tool];
         $files = array_filter($row['files'], static fn (string $file): bool => is_file($path . '/' . $file)
-            && ($file !== 'pyproject.toml' || !isset($row['holds']) || preg_match($row['holds'], (string) file_get_contents($path . '/' . $file)) === 1));
+            && (!in_array($file, ['pyproject.toml', 'setup.cfg'], true) || !isset($row['holds']) || preg_match($row['holds'], (string) file_get_contents($path . '/' . $file)) === 1));
 
         if ($files === []) {
             return null;

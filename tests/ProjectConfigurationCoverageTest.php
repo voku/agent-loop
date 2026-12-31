@@ -98,6 +98,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         // Lists scripts as validation candidates; it never proposes contract.validation.
         'checks.composer_scripts' => null,
         'checks.package_scripts' => null,
+        'checks.project_checks' => null,
         'prompting.language' => 'prompting.language',
         // Your own default in the user state directory, not project config.
         'personal.language' => null,

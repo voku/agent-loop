@@ -68,6 +68,7 @@ final class AnalyzersCommandTest extends CheckoutCommandTestCase
         yield 'Python' => [['pyproject.toml' => "[tool.ruff.lint]\n[tool.mypy]\n", '.venv/bin/ruff' => ''], ['ruff' => '.venv/bin/ruff check --no-fix --output-format=concise .', 'mypy' => 'mypy --no-pretty .']];
         yield 'Python without these tools' => [['pyproject.toml' => "[tool.black]\n"], []];
         yield 'Go, Rust and Blood' => [['go.mod' => '', 'Cargo.toml' => '', 'package.blood' => ''], ['go-vet' => 'go vet ./...', 'cargo' => 'cargo check --all-targets --message-format=short', 'blood' => 'blood check --all-errors --format=compact']];
+        yield 'Go with its own linter' => [['go.mod' => '', '.golangci.yml' => ''], ['go-vet' => 'go vet ./...', 'golangci-lint' => 'golangci-lint run --fix=false']];
         yield 'each language in its own directory' => [
             ['Api/go.mod' => '', 'web/tsconfig.json' => '{}', 'node_modules/.bin/tsc' => '', 'vendor/x/go.mod' => '', 'vendor/go.mod' => ''],
             ['web/tsc' => '../node_modules/.bin/tsc --noEmit --pretty false in web', 'api/go-vet' => 'go vet ./... in Api'],

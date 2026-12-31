@@ -43,7 +43,7 @@ final readonly class LineOutput implements AnalyzerOutput
         $general = [];
         $incomplete = null;
         $file = null;
-        $message = '';
+        $message = $before = '';
         $text = mb_scrub($stdout . "\n" . $stderr, 'UTF-8');
         foreach (preg_split('/\r\n|\n|\r/', (string) preg_replace('/\x1b(?:\[[0-9;]*[A-Za-z]|\([A-Z0-9])/', '', $text)) ?: [] as $line) {
             $last = array_key_last($found);
@@ -69,9 +69,9 @@ final readonly class LineOutput implements AnalyzerOutput
                 $incomplete ??= trim($line);
                 continue;
             }
-            // Go explains a problem on indented lines below it.
+            // Go explains a problem on indented lines below it. golangci-lint shows the code there, with a "^" under it.
             if ($last !== null && $message === $found[$last]['text'] && preg_match('~\A\t\s*(\S.*)\z~', $line, $match) === 1) {
-                $found[$last]['text'] .= ' ' . rtrim($match[1]);
+                [$found[$last]['text'], $before] = rtrim($match[1]) === '^' ? [$before, $before] : [$found[$last]['text'] . ' ' . rtrim($match[1]), $found[$last]['text']];
                 $message = $found[$last]['text'];
                 continue;
             }
@@ -91,7 +91,7 @@ final readonly class LineOutput implements AnalyzerOutput
                     continue 2;
                 }
                 $found[] = $row;
-                $message = $row['text'];
+                $message = $before = $row['text'];
                 continue 2;
             }
             if (trim($line) !== '' && preg_match('~\A\s*(?:\||\d+\s*\|)~', $line) !== 1) {
@@ -137,7 +137,8 @@ final readonly class LineOutput implements AnalyzerOutput
         $text = $row['text'];
         $level = $row['level'];
         $rule = null;
-        if (preg_match('~\A(?:fatal )?(?<level>error|warning|information)(?:\[(?<rule>[\w-]+)\]| (?<code>[A-Z]+\d+))?:? (?<text>.+)\z~i', $text, $match) === 1) {
+        // "Error return value is not checked" is a sentence.
+        if (preg_match('~\A(?!(?-i:Error [a-z]))(?:fatal )?(?<level>error|warning|information)(?:\[(?<rule>[\w-]+)\]| (?<code>[A-Z]+\d+))?:? (?<text>.+)\z~i', $text, $match) === 1) {
             $level = $match['level'];
             $rule = ($match['rule'] !== '' ? $match['rule'] : $match['code']) ?: null;
             $text = $match['text'];

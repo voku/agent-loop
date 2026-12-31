@@ -41,10 +41,10 @@ final readonly class InitPlanCommand
      *   evidence_sha256: string,
      *   proposals: list<array{
      *     id: string,
-     *     kind: 'map_command'|'composer_script'|'package_script',
-     *     owner: 'agent-map'|'composer'|'package.json',
+     *     kind: 'map_command'|'composer_script'|'package_script'|'project_check',
+     *     owner: 'agent-map'|'composer'|'package.json'|'project',
      *     source: string|null,
-     *     confidence: 'literal_config'|'declared_config'|'directory_presence'|'unverified_script_name',
+     *     confidence: 'literal_config'|'declared_config'|'directory_presence'|'unverified_script_name'|'manifest_presence',
      *     current: null,
      *     proposed: string,
      *     requires_confirmation: true,
@@ -63,9 +63,14 @@ final readonly class InitPlanCommand
         // A reviewed language diff is not interchangeable with a different request.
         // Keep the original evidence-only hash stable for plans without a language.
         $normalizedLanguage = $requestedLanguage === null ? null : $this->normalizeLanguage($requestedLanguage);
+        // The first file of a language comes and goes with ordinary work and proposes nothing, and the questions only
+        // restate the rest, so neither makes a reviewed plan outdated.
+        $reviewed = $evidence;
+        unset($reviewed['languages'], $reviewed['questions']);
+        $reviewed['quality']['project_checks'] = array_column($evidence['quality']['project_checks'], 'source', 'command');
         $digestInput = $normalizedLanguage === null
-            ? $evidence
-            : ['evidence' => $evidence, 'requested_language' => $normalizedLanguage];
+            ? $reviewed
+            : ['evidence' => $reviewed, 'requested_language' => $normalizedLanguage];
         $encoded = json_encode($digestInput, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 
         $proposals = [];
@@ -82,6 +87,23 @@ final readonly class InitPlanCommand
             $evidence['quality']['package_scripts'] ?? [],
             $evidence['quality']['package_source'] ?? null,
         ));
+        foreach ($evidence['quality']['project_checks'] as $check) {
+            $proposals[] = [
+                'id' => 'project.check.' . $check['command'],
+                'kind' => 'project_check',
+                'owner' => 'project',
+                'source' => $check['source'],
+                'confidence' => 'manifest_presence',
+                'current' => null,
+                'proposed' => $check['command'],
+                'requires_confirmation' => true,
+                'execution' => 'not_authorized',
+                'prerequisites' => [
+                    'Read what the command runs in this project and what it needs installed.',
+                    'Authorize the exact execution command separately.',
+                ],
+            ];
+        }
 
         return [
             'schema_version' => 1,

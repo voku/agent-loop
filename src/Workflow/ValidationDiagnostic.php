@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use voku\AgentLoop\Analyzer\AnalyzerFormat;
+use voku\AgentLoop\Analyzer\Problem;
 use voku\AgentLoop\Presentation\TerminalText;
 
 /**
@@ -57,7 +59,7 @@ final readonly class ValidationDiagnostic
         // A failure with exit code 0 is a test run without any test (DeclaredValidationShell), so the output names no error.
         $errors = $exitCode === 0
             ? [['message' => 'No test was executed, so this command proves nothing; check its path, filter and group, and whether all tests were skipped']]
-            : self::parseErrors($category, $rawOutput);
+            : self::parseErrors($category, $rawOutput, $exitCode);
 
         $cappedOutput = self::outputTail($rawOutput);
 
@@ -235,7 +237,7 @@ final readonly class ValidationDiagnostic
     /**
      * @return list<array{file?: string, line?: int, message: string}>
      */
-    private static function parseErrors(string $category, string $output): array
+    private static function parseErrors(string $category, string $output, int $exitCode): array
     {
         $errors = [];
 
@@ -319,10 +321,119 @@ final readonly class ValidationDiagnostic
             if (preg_match('/^(?:PHP )?((?:Fatal|Parse) error:)\s*(\S.*?) in (\S.*?)(?::| on line )(\d+)\s*$/m', $output, $matches) === 1) {
                 $errors[] = ['file' => $matches[3], 'line' => (int) $matches[4], 'message' => $matches[1] . ' ' . $matches[2]];
             }
+            $output = str_replace("\r\n", "\n", $output);
+            $found = $errors === [] ? (self::failedTests($output) ?: self::goTests($output) ?: self::problems($output, $exitCode)) : [];
+            if (isset($found[Problem::ERROR])) {
+                return $found[Problem::ERROR];
+            }
             $lastLines = self::lastLines($output);
             $errors[] = ['message' => $lastLines !== '' ? $lastLines : 'Validation command exited with non-zero status.'];
+            // Warnings alone need not be why the command failed.
+            array_push($errors, ...$found[Problem::WARNING] ?? []);
         }
 
         return $errors;
+    }
+
+    /**
+     * The failed tests of `node --test`, which prints TAP or a list of "test at", and of other TAP output.
+     *
+     * @return array<string, non-empty-list<array{file?: string, line?: int, message: string}>> as errors
+     */
+    private static function failedTests(string $output): array
+    {
+        $tap = '^( *)not ok \d+ (?:- )?(?<name>.+)(?:\R\1  ---\R(?<yaml>(?:\1  (?!\.\.\.).*\R)*))?';
+        $list = '^test at (?<file>.+):(?<line>\d+):\d+\R✖ (?<name>.+?) \([\d.]+ms\)(?<todo>.*)\R(?<text>(?:(?!test at | +at ).*\R)*)';
+        preg_match_all('/' . (str_contains($output, "\ntest at ") ? $list : $tap) . '/mu', $output, $tests, PREG_SET_ORDER);
+        // Why no further test ran stands above the tests that failed before.
+        preg_match_all('/^Bail out!.*\S/m', $output, $stopped);
+        $found = $stopped[0] === [] ? [] : [Problem::ERROR => array_map(static fn (string $line): array => ['message' => $line], $stopped[0])];
+        foreach ($tests as $index => $test) {
+            $yaml = $test['yaml'] ?? '';
+            // A group only repeats that a test in it failed.
+            if (preg_match('/(?<!\\\\)#\s*TODO\b/i', $test['name'] . ($test['todo'] ?? '')) === 1 || str_contains($yaml, "'subtestsFailed'")) {
+                continue;
+            }
+            if (!isset($test['file']) && preg_match('/^ *location: \'(?<file>.+):(?<line>\d+):\d+\'$/m', $yaml, $place) === 1) {
+                $test += $place;
+            }
+            foreach (['error', 'message'] as $key) {
+                if (preg_match('/^( *)' . $key . ': (?|\|-?\R((?:\1  .*\R)+)|\'(.*)\'$|"(.*)"$|([^|\s].*))/m', $yaml, $error) === 1) {
+                    break;
+                }
+            }
+            $text = trim($test['text'] ?? $error[2] ?? '', "\r\n");
+            $lines = explode("\n", (string) preg_replace('/^ {' . strspn($text, ' ') . '}/m', '', $text), 2);
+            $found[Problem::ERROR][] = (isset($test['file'], $test['line']) ? ['file' => $test['file'], 'line' => (int) $test['line']] : [])
+                + ['message' => $test['name'] . ($text === '' ? '' : ': ' . $lines[0]) . self::boundedDetails($lines[1] ?? '', $index < self::DETAILED_FAILURES ? self::DETAIL_LINES : 0)];
+        }
+
+        return $found;
+    }
+
+    /**
+     * What `go test` says. It names a file without its directory, so the test and its package have to say which one it is.
+     *
+     * @return array<string, non-empty-list<array{file?: string, line?: int, message: string}>> as errors
+     */
+    private static function goTests(string $output): array
+    {
+        $goRoot = preg_match('~^\t(.+/src/)testing/testing\.go:~m', $output, $path) === 1 ? $path[1] : '/pkg/mod/';
+        $errors = $tests = $failed = $notes = $places = [];
+        $last = '';
+        foreach (preg_match('/^(?:FAIL|ok  )\t/m', $output) === 1 ? explode("\n", $output) : [] as $line) {
+            $depth = strspn($line, ' ');
+            if (preg_match('/^ *(?:=== (?:RUN|NAME|CONT)|--- (FAIL|PASS|SKIP):) +(\S+)/', $line, $is) === 1) {
+                $tests[$depth] = $last = $is[2];
+                $failed[$last] = $is[1] === 'FAIL';
+            } elseif (preg_match('/^(?:vet: )?(\S+\.go):(\d+):\d+: (.+)/', $line, $is) === 1) {
+                $errors[] = ['file' => $is[1], 'line' => (int) $is[2], 'message' => $is[3]];
+            } elseif (preg_match('/^ +(\S+\.go):(\d+): (.*)/', $line, $is) === 1 && isset($tests[$depth - 4])) {
+                $notes[] = [$tests[$depth - 4], $is[3], ''];
+                $places[array_key_last($notes)] = ['file' => $is[1], 'line' => (int) $is[2]];
+            } elseif (preg_match('/^panic: (.+?)(?: \[recovered.*)?$/', $line) === 1) {
+                $failed[$last] = true;
+                $notes[] = [$last, (string) preg_replace('/ \[recovered.*/', '', $line), ''];
+            } elseif (preg_match('/^\t(\S+\.go):(\d+)/', $line, $is) === 1 && $notes !== []) {
+                // The first call of the project's own code is where it panicked.
+                if (!str_starts_with($is[1], $goRoot) && !str_contains($is[1], '/pkg/mod/')) {
+                    $places[array_key_last($notes)] ??= ['file' => $is[1], 'line' => (int) $is[2]];
+                }
+            } elseif (preg_match('/^(?:FAIL|ok  )\t(\S+)/', $line, $is) === 1) {
+                foreach (array_filter($notes, static fn (array $note): bool => $failed[$note[0]] ?? false) as $index => [$test, $text, $more]) {
+                    $errors[] = ($places[$index] ?? []) + ['message' => $test . ' (' . $is[1] . '): ' . $text . self::boundedDetails($more, self::DETAIL_LINES)];
+                }
+                $tests = $failed = $notes = $places = [];
+            } elseif ($depth >= 8 && $notes !== []) {
+                $notes[array_key_last($notes)][2] .= "\n" . trim($line);
+            }
+        }
+
+        return $errors === [] ? [] : [Problem::ERROR => $errors];
+    }
+
+    /**
+     * What a compiler or linter of any language says, read as `agent-loop analyzers` reads it.
+     *
+     * @return array<string, non-empty-list<array{file?: string, line?: int, message: string}>> by severity
+     */
+    private static function problems(string $output, int $exitCode): array
+    {
+        $found = [];
+        // Lines last: it is the only one that takes a part of an output for a result.
+        foreach ([AnalyzerFormat::EslintJson, AnalyzerFormat::PhpStanJson, AnalyzerFormat::Checkstyle, AnalyzerFormat::Lines] as $format) {
+            $report = $found === [] ? $format->output()->read($output, '', $exitCode) : null;
+            foreach ($report->problems ?? [] as $problem) {
+                $found[$problem->severity][] = ['file' => $problem->file]
+                    + ($problem->line === null ? [] : ['line' => $problem->line])
+                    + ['message' => $problem->text . ($problem->rule === null ? '' : ' [' . $problem->rule . ']') . ($problem->tip === null ? '' : "\n" . $problem->tip)];
+            }
+            // An error of the whole run or a crash belongs to no file, and can be the reason for the others.
+            foreach (array_unique([...$report->general ?? [], ...array_filter([$report?->incomplete])]) as $message) {
+                $found[Problem::ERROR][] = ['message' => $message];
+            }
+        }
+
+        return $found;
     }
 }

@@ -24,7 +24,7 @@ final class InitWizardInteractiveTest extends TestCase
     private const array ENVIRONMENT = ['AGENT_LOOP_HOST_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'AGENT_LOOP_INTERACTION_DIR'];
 
     /** Line answers for the polyglot fixture up to the interaction questions, in contract order. */
-    private const string CORE_SCRIPT = "php,typescript\n\ns\ntest\nde\n\ns\n4\ncorrectness, security, blindspot\nsecurity\nalways\nhtml\n";
+    private const string CORE_SCRIPT = "php,typescript\n\ns\ntest\ncd svc && go test ./...\nde\n\ns\n4\ncorrectness, security, blindspot\nsecurity\nalways\nhtml\n";
 
     /** The git action answers: commit permitted, push kept (Enter), pull_request ask, merge kept (Enter); the policy answers through contract.approval. */
     private const string GIT_SCRIPT = "permitted\n\nask\n\ns\ns\ndirect\ninvest\nrequired\nisolated\n{\"checks\":[\"npm test\"]}\n3\n[\"docs/rules.md\"]\n[\"tests/*Test.php\"]\n{\"service\":\"app\"}\n{\"package_skills\":false}\ndelegated\n";
@@ -37,6 +37,7 @@ final class InitWizardInteractiveTest extends TestCase
         'map.paths' => ['action' => 'recommended'],
         'checks.composer_scripts' => ['action' => 'skip'],
         'checks.package_scripts' => ['test'],
+        'checks.project_checks' => ['cd svc && go test ./...'],
         'prompting.language' => 'de',
         'personal.language' => ['action' => 'keep'],
         'agent_skills.optional' => ['action' => 'skip'],
@@ -73,6 +74,8 @@ final class InitWizardInteractiveTest extends TestCase
     {
         $this->root = sys_get_temp_dir() . '/agent-loop-wizard-steps-' . bin2hex(random_bytes(6));
         mkdir($this->root . '/src', 0o775, true);
+        mkdir($this->root . '/svc');
+        file_put_contents($this->root . '/svc/go.mod', "module svc\n");
         mkdir($this->root . '/lib', 0o775, true);
         mkdir($this->root . '/.agent-loop', 0o775, true);
         file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
@@ -264,6 +267,16 @@ final class InitWizardInteractiveTest extends TestCase
         self::assertStringContainsString('map.languages accepts only: php, typescript.', $failedOut . $failedErr);
     }
 
+    public function testAnOptionThatHoldsACommaIsTypedAsItIsShown(): void
+    {
+        $split = new ReflectionMethod(InitWizardInteractive::class, 'split');
+
+        self::assertSame(
+            ['go test ./...', 'ruff check --select E,F .', 'x', 'y'],
+            $split->invoke(null, 'go test ./..., ruff check --select E,F ., x,,y', ['ruff check --select E,F .', 'go test ./...']),
+        );
+    }
+
     public function testReviewAnswersAreTypedAsANumberPresetOrNone(): void
     {
         $earlier = substr(self::CORE_SCRIPT, 0, -strlen("4\ncorrectness, security, blindspot\nsecurity\nalways\nhtml\n"));
@@ -313,13 +326,13 @@ final class InitWizardInteractiveTest extends TestCase
         $stdout = '';
         $stderr = '';
         try {
-            self::assertTrue($this->waitFor($pipes[2], $stderr, '[1/29] map.languages'));
+            self::assertTrue($this->waitFor($pipes[2], $stderr, '[1/30] map.languages'));
             foreach (explode("\n", substr(self::SCRIPT, 0, -1)) as $index => $line) {
                 // stdin stays open: the wizard must not need the next line to show the next question.
                 fwrite($pipes[0], $line . "\n");
                 fflush($pipes[0]);
                 if ($index < count(InitWizardCommand::QUESTION_IDS) - 1) {
-                    self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/29] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
+                    self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/30] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
                 }
             }
             self::assertTrue($this->waitFor($pipes[1], $stdout, '"answers_document"'), 'The result must not wait for the end of input.');
@@ -337,7 +350,7 @@ final class InitWizardInteractiveTest extends TestCase
 
         $first = $wizard->next([]);
         self::assertSame('map.languages', $first['step']['id']);
-        self::assertSame(['position' => 1, 'total' => 29, 'answered' => []], $first['progress']);
+        self::assertSame(['position' => 1, 'total' => 30, 'answered' => []], $first['progress']);
         self::assertSame(['recommended', 'change'], array_column($first['step']['actions'], 'action'), 'Nothing to keep yet, and a required question cannot be skipped.');
 
         $partial = ['map.languages' => ['php'], 'map.paths' => ['src']];
