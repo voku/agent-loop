@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.26.11] - 2026-12-31
+
 ### Added
 
 - `agent-loop line-notes` keeps what a developer says about single lines of a change until the agent has dealt with it: `add`, `list`, `done` with an answer, and `remove`. A note follows its line while the file changes, and says so when the line is gone. `enter` and `finish` warn about open notes of their task. A note approves nothing and blocks nothing, and notes stay out of Git.
