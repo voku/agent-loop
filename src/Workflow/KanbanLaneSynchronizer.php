@@ -86,7 +86,7 @@ final readonly class KanbanLaneSynchronizer
             );
         }
 
-        $activeLane = self::resolveActiveLane($context->config);
+        $activeLane = self::activeLane($context->config);
         if ($activeLane === null) {
             return new KanbanLaneSyncResult(
                 taskId: $contract->taskId,
@@ -224,8 +224,9 @@ final readonly class KanbanLaneSynchronizer
      *
      * @param string|null $executingActor as for {@see self::synchronizeWorkStart()}
      * @param string|null $closedAt the closed Run's close time, its receipt's `verified_at`
+     * @param CardRevision|null $judgedRevision as for {@see self::synchronizeWorkStart()}
      */
-    public function synchronizeCompletion(TaskContract $contract, ?string $executingActor = null, ?string $closedAt = null): ?KanbanLaneSyncResult
+    public function synchronizeCompletion(TaskContract $contract, ?string $executingActor = null, ?string $closedAt = null, ?CardRevision $judgedRevision = null): ?KanbanLaneSyncResult
     {
         $cardId = CardId::tryFromString($contract->taskId);
         if ($cardId === null) {
@@ -238,6 +239,15 @@ final readonly class KanbanLaneSynchronizer
         }
 
         $card = $context->repository->load($cardId);
+        if ($judgedRevision !== null && !$card->revision->equals($judgedRevision)) {
+            return new KanbanLaneSyncResult(
+                taskId: $contract->taskId,
+                previousLane: $card->lane->toString(),
+                currentLane: $card->lane->toString(),
+                mutated: false,
+                newRevision: $card->revision->toString(),
+            );
+        }
         $restored = $closedAt === null ? null : self::restoredAfterClose($card, $closedAt);
         if ($restored !== null) {
             return new KanbanLaneSyncResult(
@@ -263,16 +273,9 @@ final readonly class KanbanLaneSynchronizer
 
         $config = $context->config;
         $transitionPolicy = new TransitionPolicy($config);
-        $done = Lane::fromString('DONE');
-        $verify = Lane::fromString('VERIFY');
         $archive = $config->archiveDirectory !== null;
-        if ($config->supportsLane($done)) {
-            $target = $done;
-        } elseif ($config->supportsLane($verify)) {
-            $target = $verify;
-        } elseif ($archive) {
-            $target = $currentLane;
-        } else {
+        $target = self::completedLane($config) ?? ($archive ? $currentLane : null);
+        if ($target === null) {
             // Only a human can say what completed means on this board: no command to offer.
             return new KanbanLaneSyncResult(
                 taskId: $contract->taskId,
@@ -283,7 +286,7 @@ final readonly class KanbanLaneSynchronizer
                 newRevision: $card->revision->toString(),
             );
         }
-        $archiveAfter = $archive && !$target->equals($done);
+        $archiveAfter = $archive && !$target->equals(Lane::fromString('DONE'));
 
         $archivedDuplicate = $archive
             && file_exists($context->rootPath . '/' . $config->archiveDirectory . '/' . $cardId->toString() . '.md');
@@ -430,7 +433,7 @@ final readonly class KanbanLaneSynchronizer
             $transitionPolicy = new TransitionPolicy($context->config);
             $mutationService = new CardMutationService($context->rootPath, $context->config, $context->repository, $transitionPolicy);
             $card = $mutationService->restore($cardId, $archived->revision, restoredBy: self::ACTOR)->card;
-            $activeLane = self::resolveActiveLane($context->config);
+            $activeLane = self::activeLane($context->config);
             // synchronizeWorkStart() moves a card from any lane but this one, where the close left it.
             if ($activeLane !== null && strtoupper($card->lane->toString()) === 'VERIFY') {
                 foreach (self::findTransitionPath($transitionPolicy, $card->lane, $activeLane) ?? [] as $stepLane) {
@@ -559,7 +562,8 @@ final readonly class KanbanLaneSynchronizer
         return null;
     }
 
-    private static function resolveActiveLane(BoardConfig $config): ?Lane
+    /** The lane of work on this board, or null when it has none that is recognised. */
+    public static function activeLane(BoardConfig $config): ?Lane
     {
         if ($config->supportsLane(Lane::fromString('DOING'))) {
             return Lane::fromString('DOING');
@@ -580,7 +584,7 @@ final readonly class KanbanLaneSynchronizer
      */
     public static function resumeLane(BoardConfig $config, Card $card): ?Lane
     {
-        $active = self::resolveActiveLane($config);
+        $active = self::activeLane($config);
         $path = $active === null ? null : self::findTransitionPath(new TransitionPolicy($config), $card->lane, $active);
 
         return $path[0] ?? null;
@@ -634,6 +638,18 @@ final readonly class KanbanLaneSynchronizer
         return $closed !== false && $at > $closed ? ['by' => $by, 'at' => $at->format(DATE_ATOM)] : null;
     }
 
+    /** The lane completed work ends in, before the archive where that lane is not DONE; null when the board has neither. */
+    public static function completedLane(BoardConfig $config): ?Lane
+    {
+        foreach (['DONE', 'VERIFY'] as $candidate) {
+            if ($config->supportsLane(Lane::fromString($candidate))) {
+                return Lane::fromString($candidate);
+            }
+        }
+
+        return null;
+    }
+
     /**
      * Why completing this card would refuse every time, judged by agent-kanban's own verifier as each move of the
      * completion persists it: the card in each lane on the permitted path to the board's completed lane. A missing
@@ -642,9 +658,7 @@ final readonly class KanbanLaneSynchronizer
      */
     public static function completionRefusal(BoardConfig $config, Card $card): ?string
     {
-        $target = $config->supportsLane(Lane::fromString('DONE'))
-            ? Lane::fromString('DONE')
-            : ($config->supportsLane(Lane::fromString('VERIFY')) ? Lane::fromString('VERIFY') : null);
+        $target = self::completedLane($config);
         if ($target === null || $card->lane->equals($target)) {
             return null;
         }
