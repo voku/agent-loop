@@ -1,8 +1,12 @@
-## [Unreleased]
+## [0.27.2] - 2026-12-31
 
 ### Changed
 
 - When a person moved the card of an open Run out of work, the short text of the decision says who moved it, and from which lane to which. It no longer repeats that with the id of the Run and the commands of the choices; the full card still has them. `task_validity.moved` holds the same facts.
+
+### Fixed
+
+- The files that a task's context names for a Vue component or a page include the `<template src>` and what stands behind a `<style … />` or `<script … />` without a body, and the loader of a file is found through a symbolic link or an ending in capitals. This needs `voku/agent-map` 0.26.31, which is required now.
 
 ## [0.27.1] - 2026-12-31
 
