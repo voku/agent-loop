@@ -135,6 +135,7 @@ final class TaskContractStore
                 $surfaces,
             );
             $this->write($contract);
+            (new BoardCardLinkStore($this->rootPath))->recordStart($taskId);
 
             return $contract;
         });
@@ -1508,6 +1509,7 @@ final class TaskContractStore
     {
         $this->makeDirectory(dirname($contract->path));
         $this->atomicWrite($contract->path, CanonicalJson::pretty($contract->toArray()));
+        (new BoardCardLinkStore($this->rootPath))->recordCard($contract->taskId);
     }
 
     /**

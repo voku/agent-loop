@@ -311,6 +311,14 @@ final readonly class ProjectLayout
         return $this->stateFile('contracts/' . $taskId . '/interview.json');
     }
 
+    /** What the task had on the board ({@see \voku\AgentLoop\Workflow\BoardCardLinkStore}); one file across revisions. */
+    public function boardCardLinkPath(string $taskId): string
+    {
+        self::assertTaskId($taskId);
+
+        return $this->stateFile('contracts/' . $taskId . '/board-link.json');
+    }
+
     public function contractHistoryRoot(string $taskId): string
     {
         self::assertTaskId($taskId);

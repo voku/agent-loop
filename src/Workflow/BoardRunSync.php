@@ -42,8 +42,11 @@ final readonly class BoardRunSync
 
     public function beforeCommand(string $taskId): void
     {
-        (new BoardArchiveSettlement($this->rootPath))->settle($taskId);
         $contract = (new TaskContractStore($this->rootPath))->find($taskId);
+        if ($contract !== null) {
+            (new BoardCardLinkStore($this->rootPath))->recordCard($contract->taskId);
+        }
+        (new BoardArchiveSettlement($this->rootPath))->settle($taskId);
         if (
             $contract === null
             || $contract->status !== TaskContract::APPROVED

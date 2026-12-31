@@ -41,7 +41,10 @@ final readonly class TaskValidity
     /** The linked card is archived with the disposition `dropped`. */
     public const string CARD_DROPPED = 'board.task_card_dropped';
 
-    /** The task id is a card id of a configured board, but that card is neither on the board nor archived. */
+    /**
+     * The task id is a card id of a configured board, but that card is neither on the board nor archived. A task that
+     * began before there was a board is not asked ({@see self::startedWithoutBoard()}).
+     */
     public const string CARD_MISSING = 'board.task_card_missing';
 
     /** The host's external issue provider explicitly reports the linked card's issue as inactive. */
@@ -425,6 +428,29 @@ final readonly class TaskValidity
     }
 
     /**
+     * Whether the task began before the project had a board for its card id and Loop never saw such a card since: then
+     * a board without the card raises no question. Every other task, also one without a record, still asks.
+     */
+    public static function startedWithoutBoard(string $rootPath, string $taskId): bool
+    {
+        return (new BoardCardLinkStore($rootPath))->state($taskId) === BoardCardLinkStore::NO_BOARD;
+    }
+
+    /**
+     * What to say when no configured board takes the card id of a task whose card Loop saw before, else null. The
+     * caller asks only when it found no such board. It is a board that cannot be read, not a task without a board:
+     * whether the board still wants the task is unknown.
+     */
+    public static function linkedBoardGone(string $rootPath, string $taskId): ?string
+    {
+        if (CardId::tryFromString($taskId) === null || (new BoardCardLinkStore($rootPath))->state($taskId) !== BoardCardLinkStore::LINKED) {
+            return null;
+        }
+
+        return sprintf('The board that held card %s is not configured any more. Restore its configuration and cards, so that agent-loop can read what the board says about the task. If it was removed on purpose, ask the developer what becomes of the task.', $taskId);
+    }
+
+    /**
      * Why candidate `$contract` is only a step of giving the task up, or null: the task-validity code of its unlisted
      * card (CARD_DROPPED, CARD_MISSING) while the candidate follows an approved revision and no Run is open
      * ({@see self::askedWithOpenRun()}). Fails closed (#1482): a card agent-kanban cannot read yields
@@ -441,6 +467,11 @@ final readonly class TaskValidity
             $archive = $code === self::CARD_MISSING ? null : BoardArchiveSettlement::archive($rootPath, $contract->taskId, $board);
             $listed = $code === null && $archive === null ? BoardRunSync::listedCard($rootPath, $contract->taskId, $board) : null;
             $pausedBy = $listed === null ? null : BoardRunSync::pausedBy($listed['card']);
+            if ($code === self::CARD_MISSING && self::startedWithoutBoard($rootPath, $contract->taskId)) {
+                $code = null;
+            } elseif ($code === null && $archive === null && $listed === null && ($gone = self::linkedBoardGone($rootPath, $contract->taskId)) !== null) {
+                $code = self::BOARD_UNREADABLE . ': ' . $gone;
+            }
         } catch (Throwable $exception) {
             $code = self::BOARD_UNREADABLE . ': ' . $exception->getMessage();
         }
@@ -477,6 +508,8 @@ final readonly class TaskValidity
     {
         $code = self::candidateGiveUpCode($rootPath, $contract);
         if ($code === null) {
+            (new BoardCardLinkStore($rootPath))->recordCard($contract->taskId);
+
             return;
         }
         if (str_starts_with($code, self::BOARD_UNREADABLE)) {

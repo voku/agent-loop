@@ -787,6 +787,31 @@ archive as soon as it prepares the Run. A card dropped before its Run existed
 prepares no Run: it stays the `board.task_card_dropped` decision. A board that cannot be read settles nothing; the
 manifest reports it as unreadable.
 
+### A task whose card is not there
+
+The card of a task is the card whose id is the task id. Loop records per task
+what it saw on the board (`.agent-loop/contracts/<task-id>/board-link.json`),
+because the board as it is now cannot say whether a card was deleted or never
+existed:
+
+| When the task began | Now | What `enter` and `finish` do |
+| --- | --- | --- |
+| no board | no board | continue |
+| no board | a board was created later, without this card | continue |
+| the card was linked | the card is there | continue |
+| the card was linked | the card was deleted | ask a human (`board.task_card_missing`) |
+| the card was linked | the board is not configured any more, or cannot be read | stop with `board.unreadable` until the board is back |
+
+- "No board" means that no configured board took the card id when the first
+  Contract was planned. Another project's board does not count.
+- A card is linked as soon as a command that writes sees it, on the board or in
+  its archive, also for a task that began without a board. That is final, so
+  deleting the card then asks a human.
+- Everything else asks as well: a task planned by a version without this record,
+  and one whose card was already missing when it was planned.
+- Loop creates no card for such a task and moves no other card for it. The
+  record is no part of the Contract: digests and approvals stay as they are.
+
 ### The board pauses and resumes work
 
 The board also keeps an open Run's card in the right lane (#1406). Loop knows

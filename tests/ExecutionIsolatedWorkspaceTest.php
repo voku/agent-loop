@@ -318,7 +318,8 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
         self::assertIsString($workspace);
         $this->fixture->git($this->root, 'worktree', 'remove', '--force', $workspace);
 
-        // A board that names this task but no longer holds its card.
+        // A board that names this task but not its card, and no record that the task began without a board.
+        unlink($this->root . '/.agent-loop/contracts/ISO-1/board-link.json');
         mkdir($this->root . '/.agent-loop/todo/cards', 0o775, true);
         $config = $this->root . '/.agent-loop/todo/kanban.config.json';
         file_put_contents($config, json_encode([
