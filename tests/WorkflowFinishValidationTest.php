@@ -150,7 +150,13 @@ final class WorkflowFinishValidationTest extends TestCase
         yield 'one line, which is all there is' => ["FAIL: 199 is not 237\n", 'FAIL: 199 is not 237'];
         yield 'a script that dies' => ["PHP Fatal error:  Uncaught RuntimeException: rate missing in deep.php:9\n" . $trace, 'deep.php:9 - Fatal error: Uncaught RuntimeException: rate missing (agent-loop repair FINISH-OUT shows more)'];
         // Not called an error, and cut in front: a tool sums up at the end.
-        yield 'many lines' => [str_repeat("src/a.ts(1,3): error TS2322: Type 'string' is not assignable to type 'number'.\n", 8) . "Found 8 errors.\n", "is not assignable to type 'number'. | Found 8 errors. (agent-loop repair FINISH-OUT shows more)"];
+        yield 'many lines' => [str_repeat("1 of 3 bundles is not written, because its entry has no output.\n", 8) . "Found 8 errors.\n", "because its entry has no output. | Found 8 errors. (agent-loop repair FINISH-OUT shows more)"];
+        $tsc = "src/a.ts(49,3): error TS2322: Type 'string' is not assignable to type 'number'.\n";
+        yield 'a compiler behind npm' => ["\n> app@1.0.0 check\n> tsc --noEmit\n\n" . $tsc, "details: src/a.ts:49 - Type 'string' is not assignable to type 'number'. [TS2322]"];
+        yield 'an error below a warning' => ["src/b.ts:4:1: warning: unused\n" . $tsc . "in/b.go:3:25: undefined: x\n", "details: src/a.ts:49 - Type 'string' is not assignable to type 'number'. [TS2322] (agent-loop repair FINISH-OUT shows more)"];
+        yield 'a report in JSON' => ['[{"filePath":"/app/a.js","messages":[{"ruleId":"no-undef","severity":2,"message":"x is not defined.","line":3}]}]', 'details: /app/a.js:3 - x is not defined. [no-undef]'];
+        // A warning need not be why it failed.
+        yield 'only a warning' => ["src/b.ts:4:1: warning: unused\n0 of 3 bundles written\n", 'details: src/b.ts:4:1: warning: unused | 0 of 3 bundles written'];
     }
 
     #[DataProvider('outputsWithoutAReport')]

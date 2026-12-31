@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use voku\AgentLoop\Analyzer\AnalyzerFormat;
+use voku\AgentLoop\Analyzer\Problem;
 use voku\AgentLoop\Presentation\TerminalText;
 
 /**
@@ -57,7 +59,7 @@ final readonly class ValidationDiagnostic
         // A failure with exit code 0 is a test run without any test (DeclaredValidationShell), so the output names no error.
         $errors = $exitCode === 0
             ? [['message' => 'No test was executed, so this command proves nothing; check its path, filter and group, and whether all tests were skipped']]
-            : self::parseErrors($category, $rawOutput);
+            : self::parseErrors($category, $rawOutput, $exitCode);
 
         $cappedOutput = self::outputTail($rawOutput);
 
@@ -235,7 +237,7 @@ final readonly class ValidationDiagnostic
     /**
      * @return list<array{file?: string, line?: int, message: string}>
      */
-    private static function parseErrors(string $category, string $output): array
+    private static function parseErrors(string $category, string $output, int $exitCode): array
     {
         $errors = [];
 
@@ -319,10 +321,37 @@ final readonly class ValidationDiagnostic
             if (preg_match('/^(?:PHP )?((?:Fatal|Parse) error:)\s*(\S.*?) in (\S.*?)(?::| on line )(\d+)\s*$/m', $output, $matches) === 1) {
                 $errors[] = ['file' => $matches[3], 'line' => (int) $matches[4], 'message' => $matches[1] . ' ' . $matches[2]];
             }
+            $found = $errors === [] ? self::problems($output, $exitCode) : [];
+            if (isset($found[Problem::ERROR])) {
+                return $found[Problem::ERROR];
+            }
             $lastLines = self::lastLines($output);
             $errors[] = ['message' => $lastLines !== '' ? $lastLines : 'Validation command exited with non-zero status.'];
+            // Warnings alone need not be why the command failed.
+            array_push($errors, ...$found[Problem::WARNING] ?? []);
         }
 
         return $errors;
+    }
+
+    /**
+     * What a compiler or linter of any language says, read as `agent-loop analyzers` reads it.
+     *
+     * @return array<string, non-empty-list<array{file?: string, line?: int, message: string}>> by severity
+     */
+    private static function problems(string $output, int $exitCode): array
+    {
+        $found = [];
+        // Lines last: it is the only one that takes a part of an output for a result.
+        foreach ([AnalyzerFormat::EslintJson, AnalyzerFormat::PhpStanJson, AnalyzerFormat::Checkstyle, AnalyzerFormat::Lines] as $format) {
+            $report = $found === [] ? $format->output()->read($output, '', $exitCode) : null;
+            foreach ($report->problems ?? [] as $problem) {
+                $found[$problem->severity][] = ['file' => $problem->file]
+                    + ($problem->line === null ? [] : ['line' => $problem->line])
+                    + ['message' => $problem->text . ($problem->rule === null ? '' : ' [' . $problem->rule . ']') . ($problem->tip === null ? '' : "\n" . $problem->tip)];
+            }
+        }
+
+        return $found;
     }
 }
