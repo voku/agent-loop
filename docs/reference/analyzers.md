@@ -63,6 +63,16 @@ Running an analyzer runs code of the project, as its own `composer`, `npm` or `m
 | `phpstan-json` | `--error-format=json` | PHPStan |
 | `eslint-json` | `--format json`, `--formatter json` | ESLint, Stylelint, html-validate |
 | `checkstyle` | Checkstyle XML | Checkstyle, ktlint, detekt, PHP_CodeSniffer, golangci-lint |
+| `sarif` | [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html), the standard for such results | Semgrep, Gitleaks, Trivy, Ruff, Clippy and ESLint with their SARIF output, and many security scanners |
+
+A security scanner prints its result to the output of the command, not into a file:
+
+```json
+{"name": "semgrep", "command": ["semgrep", "scan", "--config", "semgrep.yml", "--metrics=off", "--sarif", "."], "format": "sarif"},
+{"name": "secrets", "command": ["gitleaks", "dir", ".", "--no-banner", "--redact", "--report-format", "sarif", "--report-path", "-"], "format": "sarif"}
+```
+
+What a SARIF log lists as passed, as suppressed or as gone since an older run is no problem and is left out.
 
 An entry that cannot be read makes the whole setting invalid: nothing runs, and `setup status` shows the warning. So no tool is left out silently.
 

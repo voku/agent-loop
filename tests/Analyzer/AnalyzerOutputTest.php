@@ -75,10 +75,48 @@ final class AnalyzerOutputTest extends TestCase
             ['/p/A&B.java', 2, 'warning', "Use <T> or 'a > b'", 'Check'],
             ['/p/A&B.java', null, 'error', 'No "header"', null],
         ]];
+        $sarif = AnalyzerFormat::Sarif;
+        $in = static fn (string $uri, int $line = 1): array => [['physicalLocation' => ['artifactLocation' => ['uri' => $uri], 'region' => ['startLine' => $line]]]];
+        yield 'SARIF of Ruff' => [$sarif, self::sarif(['results' => [['level' => 'error', 'locations' => $in('file:///p/my%20app.py'), 'message' => ['text' => '`os` imported but unused'], 'ruleId' => 'F401']]]), [['/p/my app.py', 1, 'error', '`os` imported but unused', 'F401']]];
+        yield 'SARIF of Semgrep, the severity stands at the rule' => [$sarif, self::sarif([
+            'tool' => ['driver' => ['name' => 'Semgrep OSS', 'rules' => [['id' => 'no-eval', 'defaultConfiguration' => ['level' => 'error']], ['id' => 'info', 'defaultConfiguration' => ['level' => 'note']]]]],
+            'invocations' => [['executionSuccessful' => true, 'toolExecutionNotifications' => []]],
+            'results' => [
+                ['locations' => [['physicalLocation' => ['artifactLocation' => ['uri' => 'my app.py', 'uriBaseId' => '%SRCROOT%'], 'region' => ['startLine' => 5]]]], 'message' => ['text' => 'Do not call eval'], 'ruleId' => 'no-eval'],
+                ['locations' => $in('a.py', 2), 'message' => ['text' => 'Look here'], 'ruleId' => 'info'],
+            ],
+        ]), [['my app.py', 5, 'error', 'Do not call eval', 'no-eval'], ['a.py', 2, 'warning', 'Look here', 'info']]];
+        yield 'SARIF of ESLint, which lists what is suppressed too' => [$sarif, "\n> lint\n\n" . self::sarif(['results' => [
+            ['level' => 'error', 'message' => ['text' => "'nope' is not defined."], 'locations' => $in('file:///p/x.js', 2), 'ruleId' => 'no-undef', 'suppressions' => []],
+            ['level' => 'error', 'message' => ['text' => "'other' is not defined."], 'locations' => $in('file:///p/x.js', 4), 'ruleId' => 'no-undef', 'suppressions' => [['kind' => 'inSource', 'justification' => '']]],
+            ['level' => 'error', 'message' => ['text' => 'Nobody agreed yet.'], 'locations' => $in('file:///p/x.js', 5), 'ruleId' => 'no-undef', 'suppressions' => [['kind' => 'external', 'status' => 'underReview']]],
+        ]]), [['/p/x.js', 2, 'error', "'nope' is not defined.", 'no-undef'], ['/p/x.js', 5, 'error', 'Nobody agreed yet.', 'no-undef']]];
+        yield 'SARIF of Gitleaks, without a severity' => [$sarif, self::sarif(['results' => [['message' => ['text' => 'aws-access-token has detected secret for file k.txt.'], 'ruleId' => 'aws-access-token', 'locations' => $in('k.txt')]]]), [['k.txt', 1, 'warning', 'aws-access-token has detected secret for file k.txt.', 'aws-access-token']]];
+        yield 'SARIF with the rule, the text and the file by reference' => [$sarif, self::sarif([
+            'tool' => ['driver' => ['name' => 'x', 'rules' => [['id' => 'CA1000', 'messageStrings' => ['default' => ['text' => "'{0}' hides {{1}}"]]]]], 'extensions' => [['name' => 'pack', 'rules' => [['id' => 'js/xss', 'defaultConfiguration' => ['level' => 'error']]]]]],
+            'originalUriBaseIds' => ['SRC' => ['uri' => 'src/', 'uriBaseId' => 'ROOT'], 'ROOT' => ['uri' => 'file:///C:/p/']],
+            'artifacts' => [['location' => ['uri' => 'A%23.cs', 'uriBaseId' => 'SRC']]],
+            'results' => [
+                ['ruleId' => 'CA1000/1', 'message' => ['id' => 'default', 'arguments' => ['x']], 'locations' => [['physicalLocation' => ['artifactLocation' => ['index' => 0]]]]],
+                ['ruleIndex' => 0, 'message' => ['text' => 'Plain {{ x }}'], 'locations' => $in('b.cs')],
+                ['rule' => ['id' => 'js/xss'], 'message' => ['text' => 'Unsafe'], 'locations' => $in('b.js')],
+            ],
+        ]), [['C:/p/src/A#.cs', null, 'warning', "'x' hides {1}", 'CA1000/1'], ['b.cs', 1, 'warning', 'Plain {{ x }}', 'CA1000'], ['b.js', 1, 'error', 'Unsafe', 'js/xss']]];
+        yield 'SARIF, only what is a problem now' => [$sarif, self::sarif(['results' => [
+            ['kind' => 'pass', 'message' => ['text' => 'Fine'], 'locations' => $in('a.c')],
+            ['baselineState' => 'absent', 'message' => ['text' => 'Gone'], 'locations' => $in('a.c')],
+            ['baselineState' => 'unchanged', 'message' => ['text' => 'Still there'], 'locations' => $in('a.c')],
+        ]]), [['a.c', 1, 'warning', 'Still there', null]]];
         yield 'PHPStan' => [AnalyzerFormat::PhpStanJson, "Note: using a configuration\n" . '{"totals":{"errors":0,"file_errors":2},"files":{"/p/A.php":{"messages":[{"message":"Function bar not found.","line":5,"identifier":"function.notFound"}]},"/p/T.php (in context of class B)":{"messages":[{"message":"In a trait.","line":null}]}},"errors":[]}', [
             ['/p/A.php', 5, 'error', 'Function bar not found.', 'function.notFound'],
             ['/p/T.php', null, 'error', 'In a trait. (in context of class B)', null],
         ]];
+    }
+
+    /** @param array<mixed> $run */
+    private static function sarif(array $run, string $version = '2.1.0'): string
+    {
+        return json_encode(['version' => $version, 'runs' => [['tool' => ['driver' => ['name' => 'x']], ...$run]]], JSON_THROW_ON_ERROR);
     }
 
     #[DataProvider('noResults')]
@@ -97,6 +135,11 @@ final class AnalyzerOutputTest extends TestCase
         yield 'ESLint: a crash' => [AnalyzerFormat::EslintJson, "Oops! Something went wrong!\n[object Object]\n"];
         yield 'ESLint: another list' => [AnalyzerFormat::EslintJson, '[1, 2]'];
         yield 'Checkstyle: broken off' => [AnalyzerFormat::Checkstyle, '<checkstyle version="10"><file name="A.java"><error line="2" message="x"/>'];
+        yield 'SARIF: broken off' => [AnalyzerFormat::Sarif, substr(self::sarif(['results' => []]), 0, -3)];
+        yield 'SARIF: another version' => [AnalyzerFormat::Sarif, self::sarif(['results' => []], '3.0.0')];
+        yield 'SARIF: only the rules, nothing was looked at' => [AnalyzerFormat::Sarif, self::sarif([])];
+        yield 'SARIF: another JSON' => [AnalyzerFormat::Sarif, '{"version":"2.1.0","results":[]}'];
+        yield 'SARIF: a result without a text' => [AnalyzerFormat::Sarif, self::sarif(['results' => [['ruleId' => 'x']]])];
         yield 'PHPStan: out of memory' => [AnalyzerFormat::PhpStanJson, 'PHP Fatal error: Allowed memory size exhausted'];
     }
 
@@ -105,6 +148,7 @@ final class AnalyzerOutputTest extends TestCase
         self::assertSame([], AnalyzerFormat::Lines->output()->read("Success: no issues found\n", '', 0)?->problems);
         self::assertSame([], AnalyzerFormat::EslintJson->output()->read('[]', '', 0)?->problems);
         self::assertSame([], AnalyzerFormat::Checkstyle->output()->read('<checkstyle version="10"/>', '', 0)?->problems);
+        self::assertSame([], AnalyzerFormat::Sarif->output()->read(self::sarif(['results' => []]), '', 0)?->problems);
         self::assertSame([], AnalyzerFormat::PhpStanJson->output()->read('{"totals":{"errors":0},"files":[],"errors":[]}', '', 0)?->problems);
     }
 
@@ -138,6 +182,9 @@ final class AnalyzerOutputTest extends TestCase
         yield 'Rust, long' => [$lines, "error[E0308]: mismatched types\n --> my dir/lib.rs:2:5\n  |\nnote: function defined here\n --> src/b.rs:9:4\nerror: could not compile `x` (lib) due to 1 previous error\n", 1, [], null];
         yield 'Stylelint, a rule with a wrong option' => [AnalyzerFormat::EslintJson, '[{"source":"/p/a.css","invalidOptionWarnings":[{"text":"Invalid option value"}],"parseErrors":[],"warnings":[]}]', 0, [], 'Invalid option value'];
         yield 'Checkstyle, an exception' => [AnalyzerFormat::Checkstyle, '<checkstyle><file name="A.java"><exception><![CDATA[x]]></exception></file></checkstyle>', 0, [], 'Its output holds an exception.'];
+        yield 'SARIF, a file that could not be read' => [AnalyzerFormat::Sarif, self::sarif(['invocations' => [['executionSuccessful' => true, 'toolExecutionNotifications' => [['level' => 'warning', 'message' => ['text' => 'Slow']], ['level' => 'error', 'message' => ['text' => 'Syntax error at line a.py:1']]]]], 'results' => []]), 0, [], 'Syntax error at line a.py:1'];
+        yield 'SARIF, a run that failed' => [AnalyzerFormat::Sarif, self::sarif(['invocations' => [['executionSuccessful' => false]], 'results' => []]), 0, [], 'It says that it did not run to its end.'];
+        yield 'SARIF, a result about no file' => [AnalyzerFormat::Sarif, self::sarif(['results' => [['ruleId' => 'x', 'message' => ['text' => 'The image is old']]]]), 0, ['The image is old (x)'], null];
         yield 'PHPStan, a syntax error' => [AnalyzerFormat::PhpStanJson, '{"totals":{},"files":{"/p/A.php":{"messages":[{"message":"Syntax error","line":5,"identifier":"phpstan.parse"}]}},"errors":[]}', 1, [], '/p/A.php cannot be parsed.'];
     }
 
