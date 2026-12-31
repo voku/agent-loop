@@ -483,6 +483,8 @@ final class RunManifestProjector
             $resolver = new BoardContextResolver();
             $resolution = $resolver->resolveOptionalWithProvenance($boardRoot);
             if ($resolution === null) {
+                $this->assertNoLinkedBoardGone($taskId, $contract, $run);
+
                 return ['owner' => 'agent-kanban', 'state' => 'not_configured', 'observation_mode' => 'checked'];
             }
 
@@ -529,6 +531,9 @@ final class RunManifestProjector
                     'configuration' => $configuration,
                 ];
             }
+            if ($context === null) {
+                $this->assertNoLinkedBoardGone($taskId, $contract, $run);
+            }
             $askedWithOpenRun = $contract === null ? null : TaskValidity::askedWithOpenRun($this->rootPath, $contract, $run);
             if (
                 $context !== null
@@ -542,6 +547,10 @@ final class RunManifestProjector
                 // it up) names. TaskValidity says which archive is a human decision, which one a named human already
                 // made (#1406), and which one raises no question.
                 $invalid = TaskValidity::unlistedCard($context, $cardId, $boardSelector, $askedWithOpenRun ? $run?->runId : null, $contract);
+                if ($invalid !== null && $invalid['code'] === TaskValidity::CARD_MISSING && TaskValidity::startedWithoutBoard($this->rootPath, $taskId)) {
+                    // The task began before the project had this board, so nobody took its card away.
+                    $invalid = null;
+                }
                 if ($invalid !== null) {
                     $disagreements[] = $invalid;
                     $archived = $invalid['code'] !== TaskValidity::CARD_MISSING;
@@ -774,6 +783,19 @@ final class RunManifestProjector
             ];
 
             return ['owner' => 'agent-kanban', 'state' => 'invalid', 'observation_mode' => 'checked'];
+        }
+    }
+
+    /** Throws, which reports the board as unreadable, when the board that held the card of an unfinished task is gone. */
+    private function assertNoLinkedBoardGone(string $taskId, ?TaskContract $contract, ?GovernedRun $run): void
+    {
+        if ($contract === null) {
+            return;
+        }
+        $gone = TaskValidity::linkedBoardGone($this->rootPath, $taskId);
+        // The task's Run and history are read only for a card that is gone.
+        if ($gone !== null && TaskValidity::askedWithOpenRun($this->rootPath, $contract, $run) !== null) {
+            throw new RuntimeException($gone);
         }
     }
 

@@ -33,6 +33,7 @@ use voku\AgentLoop\Tests\Support\ListingOnlyExternalIssueProvider;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 use voku\AgentLoop\Tests\Support\RecordingExternalIssueProvider;
 use voku\AgentLoop\Workflow\BoardArchiveSettlement;
+use voku\AgentLoop\Workflow\BoardCardLinkStore;
 use voku\AgentLoop\Workflow\BoardRunSync;
 use voku\AgentLoop\Workflow\HostFinishFindingIdAdapter;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
@@ -918,9 +919,185 @@ final class TaskValidityTest extends TestCase
         self::assertSame([], $manifest->disagreements);
 
         $this->removeDirectory($this->root . '/.agent-loop/todo');
-        $manifest = (new RunManifestProjector($this->root))->project(self::TASK);
+        $manifest = (new RunManifestProjector($this->root))->project('OTHER-7');
         self::assertSame('not_configured', $manifest->references['board']['state']);
         self::assertSame([], $manifest->disagreements);
+    }
+
+    /**
+     * What the task had when it began, what the board shows now, and what enter and finish do.
+     *
+     * @return iterable<string, array{bool, string, string, string}>
+     */
+    public static function boardLifecycle(): iterable
+    {
+        foreach (['before the Run' => false, 'with an open Run' => true] as $when => $openRun) {
+            yield 'no board, still no board, ' . $when => [$openRun, 'no_board', 'none', 'continue'];
+            yield 'no board, a board created later, ' . $when => [$openRun, 'no_board', 'board', 'continue'];
+            yield 'card linked, card still there, ' . $when => [$openRun, 'linked', 'card', 'continue'];
+            yield 'card linked, card deleted, ' . $when => [$openRun, 'linked', 'board', 'ask'];
+            yield 'card linked, board not configured, ' . $when => [$openRun, 'linked', 'none', 'refuse'];
+            yield 'card linked, board of another project only, ' . $when => [$openRun, 'linked', 'other_board', 'refuse'];
+            yield 'card linked, board cannot be read, ' . $when => [$openRun, 'linked', 'broken', 'refuse'];
+            yield 'no board, a board that cannot be read, ' . $when => [$openRun, 'no_board', 'broken', 'refuse'];
+        }
+    }
+
+    #[DataProvider('boardLifecycle')]
+    public function testTheBoardATaskBeganWithDecidesWhatAMissingCardMeans(bool $openRun, string $began, string $now, string $expected): void
+    {
+        $task = self::TASK;
+        if ($began === 'no_board') {
+            $task = 'KAN-5';
+            $this->planWithoutABoard($task);
+        }
+        self::assertSame($began, $this->boardLink($task));
+        if ($openRun) {
+            self::assertTrue($this->frontDoor('enter', [], null, $task)[1]['mutation_ready']);
+            $this->writeImplementation('Hello ', '!');
+        }
+        $config = $this->root . '/.agent-loop/todo/kanban.config.json';
+        if ($began === 'no_board' && $now !== 'none') {
+            $this->bringTheBoardBack();
+        } elseif ($began === 'linked' && $now === 'none') {
+            rename($this->root . '/.agent-loop/todo', $this->root . '/todo-away');
+        } elseif ($began === 'linked' && $now === 'board') {
+            unlink($this->cardPath());
+        }
+        if ($now === 'broken') {
+            file_put_contents($config, '{');
+        } elseif ($now === 'other_board') {
+            file_put_contents($config, str_replace('"KAN"', '"ELSE"', (string) file_get_contents($config)));
+        }
+        $cards = glob($this->root . '/.agent-loop/todo/cards/*');
+        $contract = (string) file_get_contents((new TaskContractStore($this->root))->path($task));
+        $before = $this->stateSnapshot();
+
+        // The projection says it, and reading writes nothing.
+        $codes = array_column((new RunManifestProjector($this->root))->project($task)->disagreements, 'code');
+        self::assertSame(['continue' => [], 'ask' => [TaskValidity::CARD_MISSING], 'refuse' => [TaskValidity::BOARD_UNREADABLE]][$expected], $codes);
+        self::assertSame($before, $this->stateSnapshot());
+
+        // Every writer asks the same guard.
+        $refusal = null;
+        try {
+            TaskValidity::assertStillWanted($this->root, (new TaskContractStore($this->root))->load($task), 'Writer');
+        } catch (RuntimeException $exception) {
+            $refusal = $exception->getMessage();
+        }
+        if ($expected === 'continue') {
+            self::assertNull($refusal);
+        } else {
+            self::assertStringContainsString($expected === 'ask' ? TaskValidity::CARD_MISSING : TaskValidity::BOARD_UNREADABLE, (string) $refusal);
+        }
+
+        foreach ($openRun ? ['finish', 'enter'] : ['enter'] as $command) {
+            [, $payload] = $this->frontDoor($command, [], null, $task);
+            $blockers = array_column($payload['blockers'] ?? [], 'code');
+            if ($expected === 'continue') {
+                self::assertNotContains(TaskValidity::CARD_MISSING, $blockers, $command);
+                self::assertNotContains(TaskValidity::BOARD_UNREADABLE, $blockers, $command);
+            } else {
+                self::assertFalse($payload['mutation_ready'] ?? $payload['complete'] ?? false, $command);
+                self::assertNull((new RunVerificationReceiptStore($this->root))->find($task), $command);
+            }
+            if ($expected === 'ask') {
+                self::assertSame('decision_required', $payload['next_action_kind'], $command);
+                self::assertSame([TaskValidity::CARD_MISSING], $blockers, $command);
+            }
+        }
+        self::assertSame($expected === 'continue' || $openRun, (new GovernedRunStore($this->root))->find($task) !== null, 'a refused enter prepares no Run');
+        self::assertSame($contract, file_get_contents((new TaskContractStore($this->root))->path($task)), 'the approved Contract keeps its bytes');
+        self::assertSame($cards, glob($this->root . '/.agent-loop/todo/cards/*'), 'no card is created');
+        self::assertSame($began, $this->boardLink($task));
+    }
+
+    public function testATaskThatBeganWithoutABoardClosesOnTheBoardCreatedLaterAndGetsNoCard(): void
+    {
+        $this->planWithoutABoard('KAN-5');
+        self::assertTrue($this->frontDoor('enter', [], null, 'KAN-5')[1]['mutation_ready']);
+        $this->writeImplementation('Hello ', '!');
+        $this->bringTheBoardBack();
+        $cards = glob($this->root . '/.agent-loop/todo/{cards,archive,side}/*', GLOB_BRACE);
+
+        $this->frontDoor('finish', [], null, 'KAN-5');
+        $this->frontDoor('finish', ['--reviewed-report-sha256', $this->reviewSha256('KAN-5'), '--by', 'lars'], null, 'KAN-5');
+        [, $closed] = $this->frontDoor('finish', ['--learning', 'no_durable_learning', '--learning-reason', 'none', '--by', 'lars'], null, 'KAN-5');
+
+        self::assertTrue($closed['complete'], json_encode($closed, JSON_THROW_ON_ERROR));
+        self::assertSame($cards, glob($this->root . '/.agent-loop/todo/{cards,archive,side}/*', GLOB_BRACE));
+    }
+
+    public function testABoardCreatedLaterReplacesNoApproval(): void
+    {
+        $this->planWithoutABoard('KAN-5', approve: false);
+        $this->bringTheBoardBack();
+
+        [, $payload] = $this->frontDoor('enter', [], null, 'KAN-5');
+        self::assertFalse($payload['mutation_ready']);
+        self::assertSame('decision_required', $payload['next_action_kind']);
+        self::assertSame('contract_approval', $payload['human_decision']['type']);
+        self::assertNull((new GovernedRunStore($this->root))->find('KAN-5'));
+    }
+
+    public function testOnceACardWithTheTaskIdWasSeenItsDeletionIsAHumanDecision(): void
+    {
+        $this->planWithoutABoard('KAN-5');
+        self::assertTrue($this->frontDoor('enter', [], null, 'KAN-5')[1]['mutation_ready']);
+        $this->bringTheBoardBack();
+        $card = $this->root . '/.agent-loop/todo/cards/KAN-5.md';
+        file_put_contents($card, str_replace(self::TASK, 'KAN-5', (string) file_get_contents($this->cardPath())));
+        self::assertTrue($this->frontDoor('enter', [], null, 'KAN-5')[1]['mutation_ready']);
+        self::assertSame('linked', $this->boardLink('KAN-5'));
+        unlink($card);
+
+        [$exit, $payload] = $this->frontDoor('enter', [], null, 'KAN-5');
+        self::assertSame(2, $exit);
+        self::assertSame([TaskValidity::CARD_MISSING], array_column($payload['blockers'], 'code'));
+        // A later revision does not forget the card, also while there is no board.
+        rename($this->root . '/.agent-loop/todo', $this->root . '/todo-away');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'plan', 'KAN-5', '--by', 'lars', '--supersede', '--file', 'src/Greeter.php', '--goal', 'Greet.', '--validation', 'php -l src/Greeter.php']));
+        self::assertSame('linked', $this->boardLink('KAN-5'));
+    }
+
+    /** @return iterable<string, array{?string, string}> */
+    public static function doubtfulBoardLinks(): iterable
+    {
+        yield 'a task of an older version' => [null, TaskValidity::CARD_MISSING];
+        yield 'a damaged record' => ['{', TaskValidity::BOARD_UNREADABLE];
+        yield 'an unknown state' => ['{"schema_version":"1.0","task_id":"KAN-5","state":"other"}', TaskValidity::BOARD_UNREADABLE];
+        yield 'the record of another task' => ['{"schema_version":"1.0","task_id":"KAN-6","state":"no_board"}', TaskValidity::BOARD_UNREADABLE];
+    }
+
+    #[DataProvider('doubtfulBoardLinks')]
+    public function testWithoutAValidRecordAMissingCardIsNeverPassedOver(?string $record, string $code): void
+    {
+        $this->planWithoutABoard('KAN-5');
+        $path = $this->root . '/.agent-loop/contracts/KAN-5/board-link.json';
+        $record === null ? unlink($path) : file_put_contents($path, $record);
+        $this->bringTheBoardBack();
+
+        [, $payload] = $this->frontDoor('enter', [], null, 'KAN-5');
+        self::assertFalse($payload['mutation_ready']);
+        self::assertSame([$code], array_column($payload['blockers'], 'code'));
+        self::assertNull((new GovernedRunStore($this->root))->find('KAN-5'));
+    }
+
+    public function testATaskWhoseBoardIsGoneContinuesOnceTheBoardIsBackOrCanBeGivenUp(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        rename($this->root . '/.agent-loop/todo', $this->root . '/todo-away');
+        [, $payload] = $this->frontDoor('enter');
+        self::assertSame([TaskValidity::BOARD_UNREADABLE], array_column($payload['blockers'], 'code'));
+        self::assertStringContainsString('is not configured any more', $payload['next_action']);
+        rename($this->root . '/todo-away', $this->root . '/.agent-loop/todo');
+        self::assertSame(0, $this->frontDoor('enter')[0]);
+
+        rename($this->root . '/.agent-loop/todo', $this->root . '/todo-away');
+        $run = (new GovernedRunStore($this->root))->find(self::TASK);
+        self::assertNotNull($run);
+        self::assertSame(0, $this->dispatch($this->filled(TaskValidity::retireRunCommand(self::TASK, $run->runId))));
+        self::assertSame([], (new RunManifestProjector($this->root))->project(self::TASK)->disagreements);
     }
 
     public function testADroppedCardOfAClosedRunIsNotQuestioned(): void
@@ -2172,6 +2349,28 @@ final class TaskValidityTest extends TestCase
         )->finding->id;
     }
 
+    /** Plans the task while the project has no board; {@see self::bringTheBoardBack()} then creates one. */
+    private function planWithoutABoard(string $taskId, bool $approve = true): void
+    {
+        rename($this->root . '/.agent-loop/todo', $this->root . '/todo-away');
+        if ($approve) {
+            $this->planAndApprove($taskId, null);
+
+            return;
+        }
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'plan', $taskId, '--by', 'lars', '--file', 'src/Greeter.php', '--goal', 'Greet.', '--validation', 'php -l src/Greeter.php']));
+    }
+
+    private function bringTheBoardBack(): void
+    {
+        rename($this->root . '/todo-away', $this->root . '/.agent-loop/todo');
+    }
+
+    private function boardLink(string $taskId): string
+    {
+        return (new BoardCardLinkStore($this->root))->state($taskId);
+    }
+
     private function planAndApprove(string $taskId, ?string $cardDirectory): void
     {
         if ($cardDirectory !== null) {
@@ -2317,10 +2516,10 @@ final class TaskValidityTest extends TestCase
         );
     }
 
-    private function reviewSha256(): string
+    private function reviewSha256(string $taskId = self::TASK): string
     {
         ob_start();
-        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--details', '--format=json']);
+        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', $taskId, '--details', '--format=json']);
         $status = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($status);
         $sha = $status['manifest']['references']['review']['source']['sha256'] ?? null;

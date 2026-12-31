@@ -449,6 +449,9 @@ final readonly class WorkflowPlanCommand
             return [];
         }
         try {
+            if (TaskValidity::startedWithoutBoard($this->rootPath, $contract->taskId)) {
+                return [];
+            }
             foreach ((new BoardContextResolver())->resolveAll((new ProjectLayout($this->rootPath))->boardRoot()) as $board) {
                 if ($board->config->projectPrefix === $cardId->prefix && !$board->repository->exists($cardId) && $board->repository->findArchived($cardId) === null) {
                     return [sprintf('The board has no card %1$s, and enter stops until it has one: agent-loop board card create %1$s --title=<title>%2$s', $cardId->toString(), TaskValidity::boardSelector($this->rootPath, $contract->taskId))];
