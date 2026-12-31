@@ -225,6 +225,34 @@ final class AnalyzersCommandTest extends CheckoutCommandTestCase
         self::assertCount(1, glob($this->root . '/.agent-loop/analyzers/*.json') ?: []);
     }
 
+    public function testAResultKnowsItsLineAgainWithoutACopyOfItsText(): void
+    {
+        $this->program('scan', '{"version":"2.1.0","runs":[{"results":[{"ruleId":"password","message":{"text":"A password"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"k.txt"},"region":{"startLine":2}}}]}]}]}', 1);
+        $this->put('.agent-loop/init.json', '{"version": 1, "analyzers": [{"name": "secrets", "command": ["./scan"], "format": "sarif"}]}');
+        $this->put('k.txt', "one\npassword = hunter2\nthree\nfour\n");
+        touch($this->root . '/k.txt', time() - 100);
+        $this->json(['run']);
+        [$record] = glob($this->root . '/.agent-loop/analyzers/*.json') ?: [''];
+
+        self::assertStringNotContainsString('hunter2', (string) file_get_contents($record));
+        $this->put('k.txt', "new\none\npassword = hunter2\nthree\nfour\n");
+        $problem = $this->json(['list'])['analyzers'][0]['result']['problems'][0];
+        self::assertSame([2, 3, 'moved'], [$problem['line'], $problem['current_line'], $problem['place']]);
+        $this->put('k.txt', "new\none\npassword = env\nthree\nfour\n");
+        self::assertSame('changed', $this->json(['list'])['analyzers'][0]['result']['problems'][0]['place']);
+
+        // A record of an older version holds the text: it is no result any more and goes with the next run of any tool.
+        $old = dirname($record) . '/0123456789abcdef.json';
+        $text = str_replace('"1.1"', '"1.0"', (string) file_get_contents($record), $replaced);
+        self::assertSame(1, $replaced);
+        file_put_contents($record, $text);
+        file_put_contents($old, $text);
+        self::assertNull($this->json(['list'])['analyzers'][0]['result']);
+        $this->json(['run']);
+        self::assertFileDoesNotExist($old);
+        self::assertNotNull($this->json(['list'])['analyzers'][0]['result']);
+    }
+
     public function testNoToolIsAnError(): void
     {
         self::assertStringContainsString('No analyzer found', $this->json(['run'], 1)['error']);

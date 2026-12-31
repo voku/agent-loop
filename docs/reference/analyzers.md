@@ -93,7 +93,7 @@ When a tool runs in a container, its problems have the paths of the container. a
 
 A problem stays on its line while the file changes: `current_line` is where the line stands now, and `place` is `same`, `moved`, `changed`, `missing` or `unknown`. `changed` means that the line itself is another one now, or that nobody can tell which one it is, so the problem may be gone. `unknown` means that the file was saved while the analyzer ran. Run the analyzer again to know.
 
-`analyzers run` exits with 0 when every analyzer gave a result, also when it found problems, and with 1 when one failed. `--workspace <directory>` means another worktree of the repository, for example that of an isolated Run. The setting is always the one of the project. The last results stay in `.agent-loop/analyzers/`, which Git ignores.
+`analyzers run` exits with 0 when every analyzer gave a result, also when it found problems, and with 1 when one failed. `--workspace <directory>` means another worktree of the repository, for example that of an isolated Run. The setting is always the one of the project. The last results stay in `.agent-loop/analyzers/`, which Git ignores. They hold what the tool said and a hash of the lines it is about, not their text.
 
 ## Add a tool
 

@@ -17,6 +17,9 @@ final class CheckoutLines
     /** @var array<string, list<string>|null> */
     private array $files = [];
 
+    /** @var array<string, list<string>|null> */
+    private array $hashed = [];
+
     /**
      * The real path of the checkout that $named means: the project itself, or the same directory in another worktree of
      * its repository.
@@ -76,6 +79,23 @@ final class CheckoutLines
         }
 
         return $this->files[$path];
+    }
+
+    /**
+     * The same lines for a record that only has to know a line again. It must not hold their text: a line that an
+     * analyzer names may be a password. A line without a letter or digit stays as it is, because it says nothing.
+     *
+     * @return list<string>|null
+     */
+    public function hashed(string $checkout, string $file): ?array
+    {
+        $path = $checkout . '/' . $file;
+        if (!array_key_exists($path, $this->hashed)) {
+            $lines = $this->of($checkout, $file);
+            $this->hashed[$path] = $lines === null ? null : array_map(static fn (string $line): string => preg_match('/\w/', $line) === 1 ? hash('sha256', $line) : $line, $lines);
+        }
+
+        return $this->hashed[$path];
     }
 
     /**

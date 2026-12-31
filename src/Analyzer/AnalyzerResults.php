@@ -26,8 +26,9 @@ final readonly class AnalyzerResults
     {
         foreach ($this->records->names() as $key) {
             $old = $this->records->read($this->layout->analyzerResultPath($key));
-            // The worktree of a Run is removed when its change was taken over.
-            if (!is_string($old['workspace'] ?? null) || !is_dir($old['workspace'])) {
+            // The worktree of a Run is removed when its change was taken over. A result of an older version holds the text
+            // of lines, which may be a password.
+            if (($old['schema_version'] ?? null) !== AnalyzerRun::SCHEMA_VERSION || !is_string($old['workspace'] ?? null) || !is_dir($old['workspace'])) {
                 $this->records->remove($this->layout->analyzerResultPath($key));
             }
         }
@@ -38,7 +39,7 @@ final readonly class AnalyzerResults
     public function of(Analyzer $analyzer, string $workspace, CheckoutLines $lines, CheckoutState $state): ?array
     {
         $result = $this->records->read($this->path($analyzer, $workspace));
-        if ($result === null) {
+        if (($result['schema_version'] ?? null) !== AnalyzerRun::SCHEMA_VERSION) {
             return null;
         }
         $problems = [];
@@ -70,7 +71,7 @@ final readonly class AnalyzerResults
         $file = is_string($problem['file'] ?? null) ? $problem['file'] : '';
         $anchor = is_array($problem['anchor'] ?? null) ? LineAnchor::fromArray($problem['anchor']) : null;
         // Without a remembered line nobody can say where the problem stands now.
-        $now = $anchor === null ? ['line' => null, 'place' => 'unknown'] : $anchor->locate($lines->of($workspace, $file));
+        $now = $anchor === null ? ['line' => null, 'place' => 'unknown'] : $anchor->locate($lines->hashed($workspace, $file));
 
         return [
             'file' => $file,
