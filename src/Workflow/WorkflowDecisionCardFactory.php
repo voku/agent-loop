@@ -665,8 +665,9 @@ final readonly class WorkflowDecisionCardFactory
                         'issue_provider_failed' => sprintf($this->t('The external issue provider failed to report whether the issue of board card %s is still active.'), $cardId),
                         default => sprintf($this->t('The external issue of board card %s is no longer active.'), $cardId),
                     }, 'changes' => $blockers];
-                    if (is_array($validity['moved'] ?? null)) {
+                    if (is_array($validity['moved'] ?? null) && is_string($validity['resume_command'] ?? null)) {
                         // The summary says who moved the card where, and each choice what it does and its command.
+                        // Without a move back, only the blocker says that the board needs a change first.
                         $paused = $this->blockerMessages(array_filter(
                             is_array($subject['blockers'] ?? null) ? $subject['blockers'] : [],
                             static fn (mixed $blocker): bool => is_array($blocker) && ($blocker['code'] ?? null) === TaskValidity::CARD_PAUSED,
