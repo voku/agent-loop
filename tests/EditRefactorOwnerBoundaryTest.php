@@ -40,11 +40,12 @@ final class EditRefactorOwnerBoundaryTest extends TestCase
         self::assertStringContainsString('voku\\AgentEdit\\Cli\\VerifyCommand', $verify);
     }
 
-    public function testComposerRequiresAgentEditAndAgentEditDoesNotRequireLoop(): void
+    public function testComposerSuggestsAgentEditAndAgentEditDoesNotRequireLoop(): void
     {
         $composer = json_decode((string) file_get_contents(dirname(__DIR__) . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($composer);
-        self::assertArrayHasKey('voku/agent-edit', $composer['require']);
+        self::assertArrayNotHasKey('voku/agent-edit', $composer['require']);
+        self::assertArrayHasKey('voku/agent-edit', $composer['suggest']);
 
         $installed = dirname(__DIR__) . '/vendor/voku/agent-edit/composer.json';
         if (is_file($installed)) {
@@ -61,7 +62,7 @@ final class EditRefactorOwnerBoundaryTest extends TestCase
 
         // The package-owned library uses a stable Packagist version. Development VCS
         // overrides must not become part of the host project's dependency boundary.
-        self::assertMatchesRegularExpression('/\A\^\d+\.\d+\.\d+\z/', (string) $composer['require']['voku/agent-edit']);
+        self::assertMatchesRegularExpression('/\A\^\d+\.\d+\.\d+\z/', (string) $composer['require-dev']['voku/agent-edit']);
         self::assertArrayNotHasKey('repositories', $composer);
     }
 

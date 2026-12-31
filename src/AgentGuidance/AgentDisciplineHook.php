@@ -109,7 +109,7 @@ final readonly class AgentDisciplineHook
         if ($this->isInPlaceSedEdit($command)) {
             return $this->deny(
                 'In-place sed edits are blocked.',
-                'Use agent-loop edit for an exact deterministic PHP replacement, or apply the verified patch through the host edit tool. Keep bounded sed reads only for already-selected non-map source.',
+                'Apply the verified change with the host edit tool. Keep bounded sed reads only for already-selected non-map source.',
             );
         }
 

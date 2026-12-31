@@ -12,6 +12,7 @@ use voku\AgentLoop\Context\ArchitectureRules;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitValidationReuseSettings;
 use voku\AgentLoop\PathResolver;
+use voku\AgentLoop\Presentation\TerminalText;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
@@ -26,6 +27,7 @@ use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
+use voku\AgentLoop\Workflow\ValidationDiagnostic;
 use voku\AgentLoop\Workflow\WorkflowLearningRoot;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentRecallCompiler\Output\CompiledRecallOutputPaths;
@@ -1466,7 +1468,9 @@ final readonly class ExecutionGateway
                     count($bundle->requiredValidation),
                     $result['failure'],
                     $isPreReviewValidation,
-                ) . self::notRunLine(array_slice($bundle->requiredValidation, $commandNumber)) . "\n" . $tail;
+                ) . self::notRunLine(array_slice($bundle->requiredValidation, $commandNumber))
+                    . ($tail === $output ? '' : self::failedPlaces(ValidationDiagnostic::fromExecution($bundle->taskId, $bundle->contractRevision, $command, $result['exitCode'], $output), $workspace))
+                    . "\n" . $tail;
                 $failureSummary = [...$summary, $failureLine];
                 if ($isPreReviewValidation) {
                     $failureSummary = $exported && isset($summary[0]) && str_starts_with($summary[0], '[export]')
@@ -1871,6 +1875,21 @@ final readonly class ExecutionGateway
         $more = count($commands) - count($names);
 
         return $names === [] ? '' : "\nNot run after this failure: " . implode('; ', $names) . ($more > 0 ? sprintf('; and %d more', $more) : '');
+    }
+
+    /** What failed and where. A test runner prints the tests that pass after it, so the end of a long output need not show it. */
+    private static function failedPlaces(ValidationDiagnostic $diagnostic, string $workspace): string
+    {
+        $places = [];
+        foreach ($diagnostic->errors as $error) {
+            if (isset($error['file'])) {
+                $place = str_replace($workspace . '/', '', $error['file']) . (isset($error['line']) ? ':' . $error['line'] : '');
+                $places[] = "\n  " . mb_strimwidth($place . ' - ' . TerminalText::line($error['message']), 0, 200, '…', 'UTF-8');
+            }
+        }
+        $more = count($places) - 8;
+
+        return $places === [] ? '' : "\nFailed:" . implode('', array_slice($places, 0, 8)) . ($more > 0 ? sprintf("\n  and %d more", $more) : '') . "\nEnd of the output:";
     }
 
     /**

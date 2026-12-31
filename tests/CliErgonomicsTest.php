@@ -71,6 +71,9 @@ final class CliErgonomicsTest extends TestCase
         self::assertStringContainsString('paths.map_root', $refactorHelp);
         self::assertStringNotContainsString('Default: the agent-map project index.', $refactorHelp);
         self::assertStringNotContainsString('php-symbols.json', $refactorHelp);
+        // The limits stand where the command is used, because the project instructions no longer name it.
+        self::assertStringContainsString('Never override a `blocked` or `review_required` plan.', $refactorHelp);
+        self::assertStringContainsString("Never move a governed task's work to a local label.", $refactorHelp);
     }
 
     public function testWorkflowHelpDescribesInteractionHistoryAndProcessReview(): void

@@ -31,6 +31,7 @@ vendor/bin/agent-loop workflow status <task-id> --format=json
    vendor/bin/agent-loop finish <task-id> --format=json [finish inputs from next_action]
    ```
    Obey the returned `next_action` and `next_action_kind` until `next_action == "none"` and `complete == true`. When a complete `finish` reports `isolated_workspace`, its reviewed change is still uncommitted in that Run worktree: perform its `host_work` (integrate the change, then remove the worktree).
+   `finish` is how a governed task closes. A manual `workflow close --accept-risk` is not a substitute: accepting a risk is the developer's decision.
    Finish the changes, commits and Learning records before the first `finish`, and acknowledge only the exact report hash it currently names: the blind-spot report is regenerated whenever the implementation or Learning records change, so a hash acknowledged earlier goes stale and the same gate comes back. Read `review_presentation` (findings and `summary`) before acknowledging; fix real findings first, then finish. Acknowledge under your own actor name and report it to the developer as `agent-loop-workflow`'s Decision & Review Presentation says.
 
 ## Learning Disposition Inputs
@@ -57,19 +58,3 @@ After successful completion, optional project reflection can surface future inve
 vendor/bin/agent-loop workflow reflect <task-id> --scope project
 ```
 Any resulting follow-up requires its own normal governance and approval.
-
-### Bad vs Good Close-out
-
-### Bad
-```bash
-# Bypassing finish with manual close and fabricated approvals
-vendor/bin/agent-loop workflow close TASK-1 --status done --accept-risk
-```
-
-### Good
-```bash
-# Governed review and finish loop when no pipeline review passed
-vendor/bin/agent-loop review code TASK-1
-vendor/bin/agent-loop review blindspots TASK-1
-vendor/bin/agent-loop finish TASK-1
-```

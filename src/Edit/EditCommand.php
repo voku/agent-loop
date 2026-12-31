@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Edit;
 
 use Throwable;
+use voku\AgentEdit\EditEngine;
 use voku\AgentLoop\Edit\Refactor\RefactorEditCommand;
 use voku\AgentLoop\Edit\Refactor\RefactorVerifyDispatchCommand;
 use voku\AgentLoop\Edit\Verify\EditVerifyCommand;
@@ -15,7 +16,8 @@ final readonly class EditCommand
     public function __construct(
         private string $projectRoot,
         private EditRequestParser $parser = new EditRequestParser(),
-        private EditOrchestrator $orchestrator = new EditOrchestrator(),
+        // Built only when an edit runs: it needs the optional package voku/agent-edit.
+        private ?EditOrchestrator $orchestrator = null,
     ) {
     }
 
@@ -32,11 +34,16 @@ final readonly class EditCommand
         // ordinary edit request parser enforces CLASS::METHOD. Their deterministic post-apply
         // verifier is routed here too, so it never inherits method-target parsing by accident.
         if ($tokens[0] === 'refactor') {
-            if (($tokens[1] ?? null) === 'verify') {
-                return (new RefactorVerifyDispatchCommand($this->projectRoot))->run(array_slice($tokens, 2));
+            $verify = ($tokens[1] ?? null) === 'verify';
+            $arguments = array_slice($tokens, $verify ? 2 : 1);
+            // Help works without the package. Only `edit refactor verify` without arguments is not a call for help.
+            if (!in_array($arguments[0] ?? ($verify ? '' : 'help'), ['help', '--help', '-h'], true) && !$this->agentEditInstalled()) {
+                return 1;
             }
 
-            return (new RefactorEditCommand($this->projectRoot))->run(array_slice($tokens, 1));
+            return $verify
+                ? (new RefactorVerifyDispatchCommand($this->projectRoot))->run($arguments)
+                : (new RefactorEditCommand($this->projectRoot))->run($arguments);
         }
         // `verify` grades a bundle this command produced earlier; it takes no target and shares no
         // options with an edit run, so it is routed before the request parser sees the tokens.
@@ -46,10 +53,13 @@ final readonly class EditCommand
 
         try {
             $request = $this->parser->parse($this->projectRoot, $tokens);
+            if (!$this->agentEditInstalled()) {
+                return 1;
+            }
             if (!$request->dryRun && in_array($request->runner, ['command', 'mechanical', 'method-rename', 'auto'], true)) {
                 (new ExecutionContractStore($request->projectRoot))->assertReadyForMutation($request->taskId);
             }
-            $outcome = $this->orchestrator->execute($request);
+            $outcome = ($this->orchestrator ?? new EditOrchestrator())->execute($request);
         } catch (Throwable $exception) {
             fwrite(STDERR, '[ERROR] ' . $exception->getMessage() . "\n");
 
@@ -67,6 +77,16 @@ final readonly class EditCommand
         return $outcome->succeeded() ? 0 : 1;
     }
 
+    private function agentEditInstalled(): bool
+    {
+        if (class_exists(EditEngine::class)) {
+            return true;
+        }
+        fwrite(STDERR, "[ERROR] `agent-loop edit` needs the package voku/agent-edit, which is not installed: composer require --dev voku/agent-edit\n");
+
+        return false;
+    }
+
     private function help(): int
     {
         $usage = <<<'TXT'
@@ -78,6 +98,8 @@ final readonly class EditCommand
         Deterministically refreshes the repository map when necessary, compiles
         target-aware recall, writes one execution bundle, and optionally hands
         the compiled prompt to a generic command runner.
+
+        For PHP only. Needs the package voku/agent-edit: composer require --dev voku/agent-edit
 
         `edit refactor` is the separate governed boundary for consuming an already-produced
         versioned agent-map rename, move or removal plan. It does not reinterpret those targets as
