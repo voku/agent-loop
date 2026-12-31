@@ -95,7 +95,7 @@ agent-map's incremental `refresh`, `prepare` and `watch` cover PHP-only maps and
 
 ## What does not work
 
-- **Deterministic `agent-loop edit`.** It is a PHP method contract. It refuses a TypeScript target (`src/file.ts#Class::method`) and refuses to use, refresh or rebuild a map that indexes TypeScript. Edit such files directly within the governed Contract scope.
+- **Deterministic `agent-loop edit`.** It works on PHP methods only and needs the optional package `voku/agent-edit`. It refuses a TypeScript target (`src/file.ts#Class::method`) and refuses to use, refresh or rebuild a map that indexes TypeScript. Edit such files directly within the governed Contract scope.
 - **Structured failure diagnostics for non-PHP tools.** `repair` and the validation diagnostics parse PHPStan and PHPUnit output. A failing `tsc`, `eslint` or `node --test` run is recorded as a failed validation, without parsed file and line findings.
 - **Call relations.** The TypeScript map holds declarations, `extends` and `implements` only: no callers, callees or checker-resolved types. Rename, removal, move and scaffold plans stay PHP-only.
 - **Semantic backend.** PHPStan analyses PHP files only. A TypeScript-only map is always structural.

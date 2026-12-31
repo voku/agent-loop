@@ -179,7 +179,7 @@ Each package owns one concern and can be used on its own. [`voku/agent-loop`](ht
 | [agent-kanban](https://github.com/voku/agent-kanban) | Git-native Markdown board and card semantics |
 | [agent-session](https://github.com/voku/agent-session) | Per-task working memory, decisions and checkpoints |
 | [agent-map](https://github.com/voku/agent-map) | Read-only repository symbol maps and typed edit plans |
-| [agent-edit](https://github.com/voku/agent-edit) | Transactional, verified application of edit plans |
+| [agent-edit](https://github.com/voku/agent-edit) | Transactional, verified application of edit plans for PHP. Optional, needed by `agent-loop edit` |
 | [agent-graph](https://github.com/voku/agent-graph) | Deterministic SQLite graph index and runtime |
 | [agent-recall-compiler](https://github.com/voku/agent-recall-compiler) | Bounded task context (Recall) and prompt recipes |
 | [agent-learning](https://github.com/voku/agent-learning) | Reviewable findings, proposals and durable guidance |

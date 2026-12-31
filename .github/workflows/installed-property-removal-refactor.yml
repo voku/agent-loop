@@ -65,6 +65,7 @@ jobs:
             "type": "project",
             "require-dev": {
               "phpstan/phpstan": "^2.2",
+              "voku/agent-edit": "*",
               "voku/agent-loop": "dev-main"
             },
             "repositories": [

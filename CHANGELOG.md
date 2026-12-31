@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Changed
+
+- `voku/agent-edit` is no longer installed with agent-loop. Only `agent-loop edit` needs it, for PHP. A project that uses that command runs `composer require --dev voku/agent-edit` once; without the package the command stops and names this line. The standalone distribution still has it, the Docker image has not.
+- The project instructions no longer send every PHP rename, move and removal through `map <kind>-plan` and `edit refactor`. One sentence for every language replaces the paragraph: the agent finds every use, changes them all and runs the project's tests and checks. The skills `agent-loop-surgical-edit` and `agent-loop-l2-context`, the surgical-builder subagent and the message of the sed hook no longer prefer `agent-loop edit` either. The steps and limits of a plan are now in `edit refactor --help`. Run `agent-loop setup install-assets --agent=<host>` to get the new texts.
+
 ## [0.26.10] - 2026-12-31
 
 ### Fixed
