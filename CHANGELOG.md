@@ -1,5 +1,20 @@
 ## [Unreleased]
 
+### Changed
+
+- Guidance corrections from an audit of the shipped skills. The task-start skill names `--verify` for `quick`, without which a PHP file is only syntax-checked. The dream skill names its table columns in English instead of German, and the investigate skill drops references to this repository's issue numbers.
+- Six shipped skills drop their examples of good and bad behaviour; each rule an example showed is still stated in the skill's text or, for the ban on invented approvals, in the project instructions. To keep those rules, the l2-context skill now says that generated artifacts are not hand-edited, except the outcome draft that is meant to be completed, and that a task which requires an L2 execution contract is not implemented before it is `ready`, which does not replace Contract approval. The task-progress skill now says when "Ready for review" may be recorded, and the review-close skill states at the close step that a manual `workflow close --accept-risk` does not replace `finish`.
+
+### Fixed
+
+- `repair` and `finish` name the file and line of a failed check in every language `agent-loop analyzers` can read, for example `tsc`, `go vet` or ESLint. Before, only PHP tools had a place, and others got the last lines of their output.
+- `repair` and `finish` name the tests that failed under `node --test` or another tool that prints TAP, with place and message, and why a run stopped early. Before, they gave the counters at the end of the output.
+- When a check of the pipeline fails with a long output, the build stage gets the failed tests or lines before the end of that output. It got only the last 2000 bytes, which often show nothing but the tests that passed after the failed one.
+- A failed `go test` names the test and its package, and for a panic the line of the project that caused it. Before, a panic was not mentioned.
+- `agent-loop analyzers` runs `golangci-lint` in a project that has a configuration for it, and leaves the line of code that it shows out of the message.
+- `workflow plan` warns when the board has no card for the task and names the command that creates it. Before, only `enter` stopped there, after the approval.
+- `workflow scope` no longer says that no file outside the scope notices a change when the project map does not hold who uses the file. That is so for every language but PHP, and for a map built without types. Such a path has `files: 0`, which means unknown, unless the map names a type that extends or implements one in it.
+
 ## [0.26.12] - 2026-12-31
 
 ### Added

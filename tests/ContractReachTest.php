@@ -10,7 +10,11 @@ use voku\AgentLoop\Tests\Support\CachedAgentMapBuilder;
 use voku\AgentLoop\Workflow\ContractReach;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowCli;
+use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\FileEntry;
+use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
+use voku\AgentMap\Index\RelationEntry;
 
 /** @internal */
 final class ContractReachTest extends TestCase
@@ -62,6 +66,25 @@ final class ContractReachTest extends TestCase
         self::assertSame(['map' => 'unreadable', 'mapped' => 0, 'entries' => [], 'outside' => [], 'truncated' => false], (new ContractReach($this->root))->of(['src/Core']));
     }
 
+    public function testAFileWhoseUsesTheMapDoesNotHoldIsUnknown(): void
+    {
+        $php = CachedAgentMapBuilder::build($this->root, ['src'], []);
+        $scripts = array_map(static fn (string $name): FileEntry => FileEntry::fromArray(['path' => 'src/' . $name . '.ts', 'sha256' => '', 'language' => 'typescript', 'symbols' => [['kind' => 'class', 'name' => $name, 'fqn' => 'src/' . $name . '.ts#' . $name]]]), ['Shape', 'Circle']);
+        $extends = RelationEntry::create('class:src/Circle.ts#Circle', 'extends', ['class:src/Shape.ts#Shape'], 'src/Circle.ts', 1, 1, 'structural_only');
+        $reach = function (string $backend, string $path) use ($php, $scripts, $extends): array {
+            $this->write(new AgentMapIndex(AgentMapIndex::POLYGLOT_SCHEMA_VERSION, $php->root, $backend, [...$php->files, ...$scripts], [...$php->relations, $extends]));
+            $entry = (new ContractReach($this->root))->of([$path])['entries'][0];
+
+            return [$entry['files'], $entry['analysed'], $entry['outside'], $entry['uncertain']];
+        };
+
+        self::assertSame([0, 0, [], false], $reach('typescript-compiler+phpstan', 'src/Circle.ts'));
+        self::assertSame([1, 1, ['src/Circle.ts'], true], $reach('typescript-compiler+phpstan', 'src/Shape.ts'));
+        self::assertSame([1, 1, [], false], $reach('typescript-compiler+phpstan', 'src/Other.php'));
+        self::assertSame([5, 5, [], true], $reach('typescript-compiler+phpstan', 'src'));
+        self::assertSame([0, 0, [], false], $reach('typescript-compiler+structural-only', 'src/Other.php'));
+    }
+
     public function testTheCommandNamesTheRevisionItLookedAt(): void
     {
         $this->map();
@@ -78,8 +101,14 @@ final class ContractReachTest extends TestCase
 
     private function map(): string
     {
+        return $this->write(CachedAgentMapBuilder::build($this->root, ['src'], []));
+    }
+
+    private function write(AgentMapIndex $index): string
+    {
         $path = (new ProjectLayout($this->root))->mapIndex();
-        (new IndexWriter())->write(CachedAgentMapBuilder::build($this->root, ['src'], []), $path);
+        (new IndexWriter())->write($index, $path);
+        IndexReader::clearCache();
 
         return $path;
     }

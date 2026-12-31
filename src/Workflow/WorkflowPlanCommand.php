@@ -8,6 +8,8 @@ use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
 use Throwable;
+use voku\AgentKanban\Domain\CardId;
+use voku\AgentKanban\Repository\BoardContextResolver;
 use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
 use voku\AgentLoop\GitWorkTree;
@@ -268,6 +270,7 @@ final readonly class WorkflowPlanCommand
             ...ContractValidationGuidance::outputLines($guidance),
             ...array_map(static fn (string $warning): string => preg_replace('/\A\[WARN\] /', '', $warning) ?? $warning, $approvalPolicy['warnings'] ?? []),
             ...$this->sharedCheckoutExportWarnings($contract),
+            ...$this->missingCardWarnings($contract),
         ];
         if ($contract->hasCarriedApproval()) {
             return $this->renderCarriedApproval($taskId->value, $contract, $action, $warnings, $options['format']);
@@ -432,6 +435,30 @@ final readonly class WorkflowPlanCommand
         }
 
         return ['next_action' => $policy->nextAction, 'human_decision' => $decision];
+    }
+
+    /**
+     * Enter stops at a task whose board has no card for it. That is known here, before anybody approves the Contract.
+     *
+     * @return list<string>
+     */
+    private function missingCardWarnings(TaskContract $contract): array
+    {
+        $cardId = CardId::tryFromString($contract->taskId);
+        if ($cardId === null) {
+            return [];
+        }
+        try {
+            foreach ((new BoardContextResolver())->resolveAll((new ProjectLayout($this->rootPath))->boardRoot()) as $board) {
+                if ($board->config->projectPrefix === $cardId->prefix && !$board->repository->exists($cardId) && $board->repository->findArchived($cardId) === null) {
+                    return [sprintf('The board has no card %1$s, and enter stops until it has one: agent-loop board card create %1$s --title=<title>%2$s', $cardId->toString(), TaskValidity::boardSelector($this->rootPath, $contract->taskId))];
+                }
+            }
+        } catch (Throwable) {
+            // Enter reports a board that cannot be read.
+        }
+
+        return [];
     }
 
     /**

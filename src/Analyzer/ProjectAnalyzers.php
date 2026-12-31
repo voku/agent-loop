@@ -30,6 +30,7 @@ final readonly class ProjectAnalyzers
         'ruff' => ['files' => ['ruff.toml', '.ruff.toml', 'pyproject.toml'], 'holds' => '~^\[tool\.ruff[\].]~m', 'in' => self::PYTHON, 'command' => ['ruff', 'check', '--no-fix', '--output-format=concise', '.'], 'format' => AnalyzerFormat::Lines],
         'mypy' => ['files' => ['mypy.ini', '.mypy.ini', 'pyproject.toml', 'setup.cfg'], 'holds' => '~^\[(?:tool\.)?mypy\]~m', 'in' => self::PYTHON, 'command' => ['mypy', '--no-pretty', '.'], 'format' => AnalyzerFormat::Lines],
         'go-vet' => ['files' => ['go.mod'], 'in' => [''], 'command' => ['go', 'vet', './...'], 'format' => AnalyzerFormat::Lines],
+        'golangci-lint' => ['files' => ['.golangci.yml', '.golangci.yaml', '.golangci.toml', '.golangci.json'], 'in' => [''], 'command' => ['golangci-lint', 'run', '--fix=false'], 'format' => AnalyzerFormat::Lines],
         'cargo' => ['files' => ['Cargo.toml'], 'in' => [''], 'command' => ['cargo', 'check', '--all-targets', '--message-format=short'], 'format' => AnalyzerFormat::Lines],
         'blood' => ['files' => ['workspace.blood', 'package.blood'], 'in' => [''], 'command' => ['blood', 'check', '--all-errors', '--format=compact'], 'format' => AnalyzerFormat::Lines],
     ];

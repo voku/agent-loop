@@ -278,4 +278,37 @@ final class ValidationDiagnosticTest extends TestCase
     {
         return ValidationDiagnostic::fromExecution('GH-1172', 1, 'php -l src/Late.php', 2, $output);
     }
+
+    public function testAGoFailureNamesTheTestItsPackageAndWhereItPanicked(): void
+    {
+        $frames = "\ngoroutine 6 [running]:\npanic({0x6cb4a0?})\n\t/go/src/runtime/panic.go:859 +0x125\nshop/sub.Third(...)\n\t/w/sub/price.go:3\nshop.TestBoom(0x2c?)\n\t/w/boom_test.go:9 +0xa\ntesting.tRunner(0x2c)\n\t/go/src/testing/testing.go:2195 +0xea\n";
+        $output = "=== RUN   TestBoom\n--- FAIL: TestBoom (0.00s)\npanic: index out of range [2] [recovered, repanicked]\n" . $frames . "FAIL\tshop\t0.007s\n"
+            . "=== RUN   TestNote\n    price_test.go:5: only a note\n--- PASS: TestNote (0.00s)\n--- FAIL: TestTotal (0.00s)\n    --- FAIL: TestTotal/empty (0.00s)\n        price_test.go:9: total = 1,\n            want 0\n    price_test.go:11: rounding\nFAIL\nFAIL\tshop/sub\t0.004s\n"
+            . "# shop/api\napi/get.go:4:2: undefined: io\nFAIL\tshop/api [build failed]\nFAIL\n";
+
+        self::assertSame([
+            ['file' => '/w/sub/price.go', 'line' => 3, 'message' => 'TestBoom (shop): panic: index out of range [2]'],
+            ['file' => 'price_test.go', 'line' => 9, 'message' => "TestTotal/empty (shop/sub): total = 1,\nwant 0"],
+            ['file' => 'price_test.go', 'line' => 11, 'message' => 'TestTotal (shop/sub): rounding'],
+            ['file' => 'api/get.go', 'line' => 4, 'message' => 'undefined: io'],
+        ], ValidationDiagnostic::fromExecution('T', 1, 'go test ./...', 1, $output)->errors);
+    }
+
+    /** @param list<array<string, int|string>> $errors */
+    #[\PHPUnit\Framework\Attributes\DataProvider('reasonsOfOtherTools')]
+    public function testTheReasonOfAFailureStays(string $output, array $errors): void
+    {
+        self::assertSame($errors, ValidationDiagnostic::fromExecution('T', 1, 'make check', 1, $output)->errors);
+    }
+
+    /** @return iterable<string, array{string, list<array<string, int|string>>}> */
+    public static function reasonsOfOtherTools(): iterable
+    {
+        yield 'Windows line ends' => ["not ok 1 - adds\r\n  ---\r\n  location: '/w/a.test.js:3:1'\r\n  error: 'bad result'\r\n  ...\r\n", [['file' => '/w/a.test.js', 'line' => 3, 'message' => 'adds: bad result']]];
+        yield 'a run that stopped' => ["1..573\nnot ok 1 - database handle\nBail out! Could not connect to database.\n", [['message' => 'Bail out! Could not connect to database.'], ['message' => 'database handle']]];
+        yield 'an expected failure' => ["not ok 2 - later # todo\nnot ok 3 - reads \\# todo lists\n1..3\n", [['message' => 'reads \\# todo lists']]];
+        yield 'a reason under another key' => ["not ok 1 - resolves address\n  ---\n  message: 'hostname is unknown'\n  severity: fail\n  ...\n", [['message' => 'resolves address: hostname is unknown']]];
+        yield 'an error without a file' => ["src/a.rs:1:2: error: unused variable\nerror: cannot read config.toml\n", [['file' => 'src/a.rs', 'line' => 1, 'message' => 'unused variable'], ['message' => 'error: cannot read config.toml']]];
+        yield 'a crash after a problem' => ["main.go:7:2: unused result\npanic: no such rule\n", [['file' => 'main.go', 'line' => 7, 'message' => 'unused result'], ['message' => 'panic: no such rule']]];
+    }
 }

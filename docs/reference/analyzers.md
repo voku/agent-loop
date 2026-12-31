@@ -25,6 +25,7 @@ agent-loop uses the tools whose own configuration it finds, in the project and i
 | `html-validate` | an html-validate configuration file | `html-validate .` |
 | `ruff`, `mypy` | their configuration file, or their section in `pyproject.toml` | `ruff check --no-fix .`, `mypy .` |
 | `go-vet` | `go.mod` | `go vet ./...` |
+| `golangci-lint` | a `.golangci` configuration file | `golangci-lint run --fix=false` |
 | `cargo` | `Cargo.toml` | `cargo check --all-targets` |
 | `blood` | `workspace.blood` or `package.blood` | `blood check` |
 

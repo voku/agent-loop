@@ -10,6 +10,7 @@ use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
 use voku\AgentMap\Discovery\ImpactAnalyzer;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\IndexReader;
+use voku\AgentMap\IO\SourceLanguage;
 
 /**
  * Which files outside the scope of a Contract can notice a change inside it.
@@ -34,8 +35,9 @@ final readonly class ContractReach
 
     /**
      * `map` is `current`, `stale` (files changed since it was built), `missing` or `unreadable`. Only the first two have
-     * entries. `mapped` counts the files the map covers; no other file can be named. An entry with `files: 0` is a path the
-     * map does not know, which does not mean that nothing depends on it.
+     * entries. `mapped` counts the files the map covers; no other file can be named. `files` counts those the map can answer
+     * for: who uses a file it holds only for PHP and when built with types, of others who extends or implements a type in it.
+     * With `files: 0` nothing is known about the path. An answer for some files of a path only is `uncertain`.
      *
      * @param list<string> $scope
      *
@@ -73,37 +75,39 @@ final readonly class ContractReach
     {
         $approved = ApprovedScope::fromEntries($scope);
         $analyzer = new ImpactAnalyzer();
+        $typed = !str_ends_with($index->backend, '+structural-only');
         $left = self::MAXIMUM_FILES;
         $entries = [];
         foreach ($scope as $path) {
             $own = ApprovedScope::fromEntries([$path]);
-            $files = [];
+            $answers = [];
             foreach ($index->files as $file) {
                 if ($own->contains($file->path)) {
-                    $files[] = $file->path;
+                    $answers[$file->path] = $typed && $file->language === SourceLanguage::PHP;
                 }
             }
-            $analysed = array_slice($files, 0, $left);
-            $left -= count($analysed);
+            $looked = array_slice($answers, 0, $left, true);
+            $left -= count($looked);
             $reached = [];
-            $uncertain = false;
-            $truncated = count($analysed) < count($files);
-            foreach ($analysed as $file) {
+            $uncertain = in_array(false, $answers, true);
+            $truncated = count($looked) < count($answers);
+            foreach (array_keys($looked) as $file) {
                 $report = $analyzer->forFile($index, $file, self::DEPTH, self::MAXIMUM_NODES);
                 $truncated = $truncated || $report->truncated;
                 foreach ($report->impacts as $impact) {
                     $reached[] = $impact->node->file;
                     $uncertain = $uncertain || $impact->uncertain;
+                    $answers[$file] = true;
                 }
             }
             $parts = $approved->partition(self::sorted($reached));
             $entries[] = [
                 'path' => $path,
-                'files' => count($files),
-                'analysed' => count($analysed),
+                'files' => count(array_filter($answers)),
+                'analysed' => count(array_filter(array_intersect_key($answers, $looked))),
                 'inside' => count($parts['inside']),
                 'outside' => $parts['outside'],
-                'uncertain' => $uncertain,
+                'uncertain' => $uncertain && in_array(true, $answers, true),
                 'truncated' => $truncated,
             ];
         }

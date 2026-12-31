@@ -34,23 +34,6 @@ Raw Finding (observed, evidence-backed defect/discovery)
 | Targeted Skill | `resources/skills/<skill-name>/SKILL.md` | Domain heuristic or workflow decision boundaries (e.g. `agent-loop-investigate` for adaptive PHP navigation) |
 | Durable Memory | `.agent-loop/learning/` or `MEMORY.md` | General reviewable precedent needing human validation |
 
-### Bad vs Good Promotion
-
-### Bad
-Promoting a vague memory rule for a statically checkable bug:
-```text
-# Memory note: Remember to check if method arguments match in all calls.
-```
-
-### Good
-Promoting to executable PHPStan rule or typed runtime check:
-```php
-// Custom PHPStan rule: enforce exact parameter count or fail at static analysis
-if (count($methodCall->getArgs()) < $requiredCount) {
-    return [RuleErrorBuilder::message('Parameter count mismatch')->build()];
-}
-```
-
 ## Historical Context (`ctx`)
 
 ```bash
