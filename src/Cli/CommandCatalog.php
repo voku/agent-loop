@@ -61,6 +61,20 @@ final class CommandCatalog
                 usage: 'agent-loop pipeline <status|stage|run|submit|recover|remote-validation> <task-id> [options]',
             ),
             new CommandDescriptor(
+                id: CommandId::LineNotes,
+                group: CommandGroup::Workflow,
+                owner: CommandOwner::Loop,
+                summary: 'Notes a developer writes on lines of code for the agent.',
+                usage: 'agent-loop line-notes <list|add|done|remove> [options]',
+            ),
+            new CommandDescriptor(
+                id: CommandId::Analyzers,
+                group: CommandGroup::Workflow,
+                owner: CommandOwner::Loop,
+                summary: "Runs the project's own analyzers of every language, and shows their problems on the lines they are about.",
+                usage: 'agent-loop analyzers <list|run> [<name> ...] [options]',
+            ),
+            new CommandDescriptor(
                 id: CommandId::Edit,
                 group: CommandGroup::Workflow,
                 owner: CommandOwner::Loop,

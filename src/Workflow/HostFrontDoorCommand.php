@@ -35,6 +35,7 @@ use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Init\RepositoryActivation;
 use voku\AgentLoop\Init\RepositorySetupService;
+use voku\AgentLoop\LineNotes\LineNoteStore;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Presentation\TerminalText;
@@ -510,6 +511,7 @@ final readonly class HostFrontDoorCommand
         if ($policy->mutationAllowed) {
             array_push($warnings, ...$this->withheldNoteWarnings('enter', $taskId->value));
         }
+        array_push($warnings, ...$this->openLineNoteWarnings('enter', $taskId->value));
         array_push($warnings, ...$this->hostSetupDriftWarnings('enter'));
 
         $hookResults = [];
@@ -1464,6 +1466,10 @@ final readonly class HostFrontDoorCommand
         if ($developerHints !== []) {
             $payload['developer_hints'] = $developerHints;
         }
+        $warnings = $this->openLineNoteWarnings('finish', $taskId->value);
+        if ($warnings !== []) {
+            $payload['warnings'] = $warnings;
+        }
         $learningMaintenance = $this->learningMaintenance($taskId->value);
         if ($complete) {
             array_push($learningMaintenance, ...$this->notesMadeStale($taskId->value, $isolatedResult !== null));
@@ -1569,6 +1575,9 @@ final readonly class HostFrontDoorCommand
                 // as a required step, and agents dutifully answered it with Findings
                 // that almost never became guidance.
                 echo "\n" . self::terminalLines($this->findingLines($taskId->value, $catalog));
+            }
+            foreach ($warnings as $warning) {
+                echo '[WARN] ' . $warning['message'] . "\n";
             }
             foreach ($learningMaintenance as $item) {
                 echo "\n" . $catalog->text('Learning maintenance (advisory): ') . $item['message'] . "\n  " . $item['review_command'] . "\n";
@@ -1753,6 +1762,27 @@ final readonly class HostFrontDoorCommand
             'code' => $command . '.learning_note_withheld',
             'owner' => 'agent-learning',
             'message' => 'Recall withholds LearningNotes that match this task, because their evidence needs a review: ' . implode('; ', array_slice($notes, 0, 5)) . ($more > 0 ? '; and ' . $more . ' more' : '') . '. They are no guidance for this task until then.',
+        ]];
+    }
+
+    /**
+     * Tells the agent that the developer wrote on lines of this task's change. It blocks nothing. Notes that cannot be
+     * read are reported too, because the developer expects an answer to them.
+     *
+     * @return list<array{code: string, owner: string, message: string}>
+     */
+    private function openLineNoteWarnings(string $command, string $taskId): array
+    {
+        try {
+            $open = count((new LineNoteStore($this->rootPath))->openForTask($taskId));
+        } catch (Throwable $exception) {
+            return [['code' => $command . '.line_notes_unreadable', 'owner' => 'agent-loop', 'message' => 'The line notes of the developer cannot be read: ' . $exception->getMessage()]];
+        }
+
+        return $open === 0 ? [] : [[
+            'code' => $command . '.line_notes_open',
+            'owner' => 'agent-loop',
+            'message' => sprintf('The developer left %d open note(s) on lines of this change. Read them with `agent-loop line-notes list --task %s` and mark each one done when it is dealt with.', $open, $taskId),
         ]];
     }
 

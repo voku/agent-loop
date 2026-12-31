@@ -145,7 +145,7 @@ setup         repository setup and managed agent assets
 ```
 
 Front-door commands sit beside those namespaces: `quick`, `enter`, `finish`,
-`repair`, `pipeline`, `commands`, and `help`. Use `vendor/bin/agent-loop enter --help`
+`repair`, `pipeline`, `line-notes`, `analyzers`, `commands`, and `help`. Use `vendor/bin/agent-loop enter --help`
 or `vendor/bin/agent-loop finish --help` for the executable details.
 
 ## Documentation
@@ -161,6 +161,7 @@ or `vendor/bin/agent-loop finish --help` for the executable details.
 | See the commands, or record a human Finding | [CLI overview](docs/cli.md) |
 | Understand the commit rules in Git hooks | [Git hooks](docs/reference/git-hooks.md) |
 | Connect a checker or validate a mixed-language project | [Project commands](docs/reference/project-commands.md) |
+| See what PHPStan, TypeScript, ESLint, Ruff, Cargo and others say, on its lines | [Analyzers](docs/reference/analyzers.md) |
 | Use it in a TypeScript/JavaScript project | [Non-PHP projects](docs/reference/non-php-projects.md) |
 | Run it without local PHP | [Standalone distribution](docs/standalone.md) or [Docker setup](docs/docker.md) |
 | Know what becomes durable memory | [Learning and durable-memory boundary](docs/workflow/learning-boundary.md) |

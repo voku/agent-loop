@@ -14,6 +14,8 @@ enum CommandId: string
     case Finish = 'finish';
     case Repair = 'repair';
     case Pipeline = 'pipeline';
+    case LineNotes = 'line-notes';
+    case Analyzers = 'analyzers';
     case Edit = 'edit';
     case Board = 'board';
     case Verify = 'verify';

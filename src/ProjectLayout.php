@@ -145,6 +145,37 @@ final readonly class ProjectLayout
         return $this->stateFile('diagnostics/' . $taskId . ($repairs ? '.repairs.json' : '.json'));
     }
 
+    /** The developer's notes on lines of code. Never committed. */
+    public function lineNotesRoot(): string
+    {
+        return $this->stateDirectory('line-notes');
+    }
+
+    public function lineNotePath(string $id): string
+    {
+        if (preg_match('/\A[a-z0-9][a-z0-9-]*\z/', $id) !== 1) {
+            throw new RuntimeException('Invalid line note id.');
+        }
+
+        return $this->stateFile('line-notes/' . $id . '.json');
+    }
+
+    /** The last result of each analyzer in each checkout. Never committed. */
+    public function analyzersRoot(): string
+    {
+        return $this->stateDirectory('analyzers');
+    }
+
+    /** $key is a digest of what the result is for. */
+    public function analyzerResultPath(string $key): string
+    {
+        if (preg_match('/\A[a-f0-9]{16}\z/', $key) !== 1) {
+            throw new RuntimeException('Invalid key of an analyzer result.');
+        }
+
+        return $this->stateFile('analyzers/' . $key . '.json');
+    }
+
     /** The task's saved decision explanation: presentation only, never workflow authority. */
     public function decisionExplanationPath(string $taskId): string
     {
@@ -601,6 +632,8 @@ final readonly class ProjectLayout
             'contracts_root' => $this->contractsRoot(),
             'edit_root' => $this->editRoot(),
             'risks_root' => $this->risksRoot(),
+            'line_notes_root' => $this->lineNotesRoot(),
+            'analyzers_root' => $this->analyzersRoot(),
             'map_root' => $this->mapRoot(),
             'map_index' => $this->mapIndex(),
             'map_search_index' => $this->mapSearchIndex(),

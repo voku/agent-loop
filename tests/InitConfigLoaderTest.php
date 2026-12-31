@@ -166,6 +166,34 @@ final class InitConfigLoaderTest extends TestCase
         }
     }
 
+    public function testOneInvalidAnalyzerMakesTheWholeListInvalid(): void
+    {
+        $root = $this->tempDir();
+        mkdir($root . '/.agent-loop', 0o775, true);
+        $loader = new InitConfigLoader($root);
+        $valid = [['name' => 'web/types', 'command' => ['npx', 'tsc'], 'directory' => 'web/app', 'format' => 'lines'], ['name' => 'css', 'command' => ['stylelint']]];
+        file_put_contents($root . '/.agent-loop/init.json', json_encode(['analyzers' => $valid], JSON_THROW_ON_ERROR));
+        $config = $loader->load('.agent-loop/init.json');
+        self::assertSame([$valid, []], [$config['analyzers'], $config['warnings']]);
+
+        foreach ([
+            'must be a non-empty list' => [],
+            'every entry of analyzers must be an object' => [$valid[0], 'tsc'],
+            'needs a name' => [['name' => '../x', 'command' => ['tsc']]],
+            'two entries of analyzers are named css' => [$valid[1], $valid[1]],
+            'css has an unknown setting paths' => [$valid[1] + ['paths' => ['web']]],
+            'css.command must be a list' => [['name' => 'css', 'command' => ['stylelint', 1]]],
+            'css.directory must be a plain' => [$valid[1] + ['directory' => 'web/../..']],
+            'css.format must be one of lines, phpstan-json, eslint-json, checkstyle' => [$valid[1] + ['format' => 'xml']],
+        ] as $why => $invalid) {
+            file_put_contents($root . '/.agent-loop/init.json', json_encode(['analyzers' => $invalid], JSON_THROW_ON_ERROR));
+            $config = $loader->load('.agent-loop/init.json');
+            self::assertNull($config['analyzers'], $why);
+            self::assertCount(1, $config['warnings']);
+            self::assertStringContainsString($why, $config['warnings'][0]);
+        }
+    }
+
     public function testHostPolicyReasonDropsFormatCharactersAndIsCapped(): void
     {
         $root = $this->tempDir();
