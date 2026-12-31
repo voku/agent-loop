@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.26.10] - 2026-12-31
+
 ### Fixed
 
 - `THIRD_PARTY_NOTICES.md` of the standalone distribution has the licences of the code that PHP and the toolchain bring along: PCRE2 with sljit, libmagic, libmbfl, timelib, the other parts PHP names in its `README.REDIST.BINS`, and for Linux LLVM's libc++, libc++abi, libunwind and compiler-rt. They were missing before. The build stops when one of them is not found.
