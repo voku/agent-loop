@@ -10,6 +10,7 @@ use UnexpectedValueException;
 use Throwable;
 use voku\AgentLearning\FindingStatus;
 use voku\AgentLearning\LearningCatalog;
+use voku\AgentLoop\Init\RepositoryActivation;
 use voku\AgentLoop\PackageResources;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\WorkflowDreamAutoRun;
@@ -215,6 +216,12 @@ final readonly class AgentDisciplineHook
             . "Autonomous mode continues authorized implementation, verification, review and in-scope repair. Collaborative mode discusses meaningful choices. Neither changes authority or gates.\n\n";
     }
 
+    /** The command that runs in this project: a project without Composer has no vendor/bin/agent-loop. */
+    private function cliPath(): string
+    {
+        return (new RepositoryActivation($this->repositoryRoot))->cliPath();
+    }
+
     /** @return array<string, mixed> */
     private function decodePayload(string $rawPayload): array
     {
@@ -334,7 +341,7 @@ final readonly class AgentDisciplineHook
             // surface. Bootstrap context still must not fail, so it is reported.
             return $this->learningObservation([
                 '- the Learning owner could not project its attention state: ' . $exception->getMessage(),
-                '- `vendor/bin/agent-loop learn validate` reports this authoritatively.',
+                '- `' . $this->cliPath() . ' learn validate` reports this authoritatively.',
             ]);
         }
         if ($candidates === [] && $unconsolidated === []) {
@@ -353,7 +360,7 @@ final readonly class AgentDisciplineHook
                 '- observed: %d validated finding(s) need downstream Learning handling.',
                 count($unconsolidated),
             );
-            $lines[] = '- `vendor/bin/agent-loop learn backlog` lists validated downstream work; consolidation stays an explicit decision.';
+            $lines[] = '- `' . $this->cliPath() . ' learn backlog` lists validated downstream work; consolidation stays an explicit decision.';
         }
 
         return $this->learningObservation($lines);
@@ -389,7 +396,7 @@ final readonly class AgentDisciplineHook
                 '## Agent Loop Dream',
                 '',
                 '- the automatic Dream preview failed: ' . $exception->getMessage(),
-                '- `vendor/bin/agent-loop learn dream --dry-run` reproduces it.',
+                '- `' . $this->cliPath() . ' learn dream --dry-run` reproduces it.',
                 '',
                 '',
             ]);
@@ -434,8 +441,9 @@ final readonly class AgentDisciplineHook
         }
         if ($digest['reviewDecisions'] > 0) {
             $lines[] = sprintf(
-                '- %d Dream review decision(s) are candidates, not decisions: `vendor/bin/agent-loop learn dream --dry-run` shows them, a named human decides.',
+                '- %d Dream review decision(s) are candidates, not decisions: `%s learn dream --dry-run` shows them, a named human decides.',
                 $digest['reviewDecisions'],
+                $this->cliPath(),
             );
         }
 
@@ -509,12 +517,13 @@ final readonly class AgentDisciplineHook
         if (count($unfinished) === 1) {
             $taskId = $unfinished[0]['task_id'];
             $lines[] = sprintf(
-                '- before any governed mutation: `vendor/bin/agent-loop workflow status %s --format=toon`.',
+                '- before any governed mutation: `%s workflow status %s --format=toon`.',
+                $this->cliPath(),
                 $taskId,
             );
         } else {
             $lines[] = '- multiple unfinished tasks exist. Resolve the task from the current request/repository context; do not guess.';
-            $lines[] = '- before any governed mutation, run `vendor/bin/agent-loop workflow status <task-id> --format=toon` for the resolved task.';
+            $lines[] = '- before any governed mutation, run `' . $this->cliPath() . ' workflow status <task-id> --format=toon` for the resolved task.';
         }
 
         $lines[] = '- do not infer approval, validation, review, learning, intent, or a next command from this hint.';

@@ -9,6 +9,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\Init\InitRecommendCommand;
+use voku\AgentLoop\Init\InitWizardCommand;
 
 /** @internal */
 final class InitRecommendCommandTest extends TestCase
@@ -70,6 +71,21 @@ final class InitRecommendCommandTest extends TestCase
         self::assertSame(0, $exit);
         self::assertSame($report, json_decode($output, true, 512, JSON_THROW_ON_ERROR));
         self::assertDirectoryDoesNotExist($this->root . '/.agent-loop');
+    }
+
+    public function testCommandsNameTheCliThisProjectHas(): void
+    {
+        mkdir($this->root . '/src', 0o775, true);
+        file_put_contents($this->root . '/src/A.php', "<?php\n");
+        mkdir($this->root . '/tools/loop/vendor/bin', 0o775, true);
+        file_put_contents($this->root . '/tools/loop/vendor/bin/agent-loop', '');
+
+        $report = (new InitRecommendCommand($this->root))->inspect();
+        self::assertSame('tools/loop/vendor/bin/agent-loop setup sync-tools --dry-run', $report['next_actions'][0]);
+
+        $wizard = (new InitWizardCommand($this->root))->inspect(['map.paths' => ['src']]);
+        self::assertStringStartsWith('tools/loop/vendor/bin/agent-loop map build ', $wizard['next_actions'][0]['command']);
+        self::assertStringNotContainsString('"vendor/bin/agent-loop', json_encode($wizard, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }
 
     public function testReviewBudgetIsReportedFromTheCommittedConfigNotTheWorkingTree(): void
