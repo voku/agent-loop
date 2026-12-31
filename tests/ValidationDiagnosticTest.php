@@ -278,4 +278,19 @@ final class ValidationDiagnosticTest extends TestCase
     {
         return ValidationDiagnostic::fromExecution('GH-1172', 1, 'php -l src/Late.php', 2, $output);
     }
+
+    public function testAGoFailureNamesTheTestItsPackageAndWhereItPanicked(): void
+    {
+        $frames = "\ngoroutine 6 [running]:\npanic({0x6cb4a0?})\n\t/go/src/runtime/panic.go:859 +0x125\nshop/sub.Third(...)\n\t/w/sub/price.go:3\nshop.TestBoom(0x2c?)\n\t/w/boom_test.go:9 +0xa\ntesting.tRunner(0x2c)\n\t/go/src/testing/testing.go:2195 +0xea\n";
+        $output = "=== RUN   TestBoom\n--- FAIL: TestBoom (0.00s)\npanic: index out of range [2] [recovered, repanicked]\n" . $frames . "FAIL\tshop\t0.007s\n"
+            . "=== RUN   TestNote\n    price_test.go:5: only a note\n--- PASS: TestNote (0.00s)\n--- FAIL: TestTotal (0.00s)\n    --- FAIL: TestTotal/empty (0.00s)\n        price_test.go:9: total = 1,\n            want 0\n    price_test.go:11: rounding\nFAIL\nFAIL\tshop/sub\t0.004s\n"
+            . "# shop/api\napi/get.go:4:2: undefined: io\nFAIL\tshop/api [build failed]\nFAIL\n";
+
+        self::assertSame([
+            ['file' => '/w/sub/price.go', 'line' => 3, 'message' => 'TestBoom (shop): panic: index out of range [2]'],
+            ['file' => 'price_test.go', 'line' => 9, 'message' => "TestTotal/empty (shop/sub): total = 1,\nwant 0"],
+            ['file' => 'price_test.go', 'line' => 11, 'message' => 'TestTotal (shop/sub): rounding'],
+            ['file' => 'api/get.go', 'line' => 4, 'message' => 'undefined: io'],
+        ], ValidationDiagnostic::fromExecution('T', 1, 'go test ./...', 1, $output)->errors);
+    }
 }

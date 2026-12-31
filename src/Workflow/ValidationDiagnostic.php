@@ -321,7 +321,7 @@ final readonly class ValidationDiagnostic
             if (preg_match('/^(?:PHP )?((?:Fatal|Parse) error:)\s*(\S.*?) in (\S.*?)(?::| on line )(\d+)\s*$/m', $output, $matches) === 1) {
                 $errors[] = ['file' => $matches[3], 'line' => (int) $matches[4], 'message' => $matches[1] . ' ' . $matches[2]];
             }
-            $found = $errors === [] ? (self::failedTests($output) ?: self::problems($output, $exitCode)) : [];
+            $found = $errors === [] ? (self::failedTests($output) ?: self::goTests($output) ?: self::problems($output, $exitCode)) : [];
             if (isset($found[Problem::ERROR])) {
                 return $found[Problem::ERROR];
             }
@@ -362,6 +362,47 @@ final readonly class ValidationDiagnostic
         }
 
         return $found;
+    }
+
+    /**
+     * What `go test` says. It names a file without its directory, so the test and its package have to say which one it is.
+     *
+     * @return array<string, non-empty-list<array{file?: string, line?: int, message: string}>> as errors
+     */
+    private static function goTests(string $output): array
+    {
+        $goRoot = preg_match('~^\t(.+/src/)testing/testing\.go:~m', $output, $path) === 1 ? $path[1] : '/pkg/mod/';
+        $errors = $tests = $failed = $notes = $places = [];
+        $last = '';
+        foreach (preg_match('/^(?:FAIL|ok  )\t/m', $output) === 1 ? explode("\n", $output) : [] as $line) {
+            $depth = strspn($line, ' ');
+            if (preg_match('/^ *(?:=== (?:RUN|NAME|CONT)|--- (FAIL|PASS|SKIP):) +(\S+)/', $line, $is) === 1) {
+                $tests[$depth] = $last = $is[2];
+                $failed[$last] = $is[1] === 'FAIL';
+            } elseif (preg_match('/^(?:vet: )?(\S+\.go):(\d+):\d+: (.+)/', $line, $is) === 1) {
+                $errors[] = ['file' => $is[1], 'line' => (int) $is[2], 'message' => $is[3]];
+            } elseif (preg_match('/^ +(\S+\.go):(\d+): (.*)/', $line, $is) === 1 && isset($tests[$depth - 4])) {
+                $notes[] = [$tests[$depth - 4], $is[3], ''];
+                $places[array_key_last($notes)] = ['file' => $is[1], 'line' => (int) $is[2]];
+            } elseif (preg_match('/^panic: (.+?)(?: \[recovered.*)?$/', $line) === 1) {
+                $failed[$last] = true;
+                $notes[] = [$last, (string) preg_replace('/ \[recovered.*/', '', $line), ''];
+            } elseif (preg_match('/^\t(\S+\.go):(\d+)/', $line, $is) === 1 && $notes !== []) {
+                // The first call of the project's own code is where it panicked.
+                if (!str_starts_with($is[1], $goRoot) && !str_contains($is[1], '/pkg/mod/')) {
+                    $places[array_key_last($notes)] ??= ['file' => $is[1], 'line' => (int) $is[2]];
+                }
+            } elseif (preg_match('/^(?:FAIL|ok  )\t(\S+)/', $line, $is) === 1) {
+                foreach (array_filter($notes, static fn (array $note): bool => $failed[$note[0]] ?? false) as $index => [$test, $text, $more]) {
+                    $errors[] = ($places[$index] ?? []) + ['message' => $test . ' (' . $is[1] . '): ' . $text . self::boundedDetails($more, self::DETAIL_LINES)];
+                }
+                $tests = $failed = $notes = $places = [];
+            } elseif ($depth >= 8 && $notes !== []) {
+                $notes[array_key_last($notes)][2] .= "\n" . trim($line);
+            }
+        }
+
+        return $errors === [] ? [] : [Problem::ERROR => $errors];
     }
 
     /**
