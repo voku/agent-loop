@@ -11,9 +11,9 @@ vendor/bin/agent-loop setup wizard --format=json                                
 
 The wizard turns the existing [project-aware setup evidence](project-aware-init.md) into a versioned question contract. All four forms use the same questions, the same validation and the same result. It never writes a file (`setup apply --answers` does, after a preview; see [Applying the answers](#applying-the-answers)), never runs a project script and never calls a model, so it is safe to run again at any time. The same evidence, answers, project config and user preferences give byte-identical output.
 
-## Question contract (`agent-loop.setup-wizard`, version 14)
+## Question contract (`agent-loop.setup-wizard`, version 15)
 
-Every run asks the core questions in this order. The two check questions and `agent_skills.optional` are asked only when their evidence exists; otherwise they appear under `skipped` with a reason and keep their position number.
+Every run asks the core questions in this order. The three check questions and `agent_skills.optional` are asked only when their evidence exists; otherwise they appear under `skipped` with a reason and keep their position number.
 
 | Order | ID | Applies to | Kind | Asked when |
 | --- | --- | --- | --- | --- |
@@ -21,36 +21,37 @@ Every run asks the core questions in this order. The two check questions and `ag
 | 2 | `map.paths` | project | `path_list` | always |
 | 3 | `checks.composer_scripts` | project | `multi_choice` | `composer.json` declares validation-like scripts |
 | 4 | `checks.package_scripts` | project | `multi_choice` | `package.json` declares validation-like scripts |
-| 5 | `prompting.language` | project | `bcp47` | always |
-| 6 | `personal.language` | personal (your default for every host session) | `bcp47` or `inherit` | always |
-| 7 | `agent_skills.optional` | project | `multi_choice` | the installed `voku/agent-skills` package has skills beyond the default exports |
-| 8 | `review.attention_every_changes_required` | project | `integer_range` (1 to 10) | always |
-| 9 | `review.reviewers` | project | `reviewer_sequence` (ordered reviewer ids, or `preset`) | always |
-| 10 | `review.required_reviewers` | project | `reviewer_set` (reviewer ids, `[]` for none) | always; optional unless the review section is invalid |
-| 11 | `interaction.human_explanations` | project | `single_choice` (`ask`, `always`, `never`) | always; optional |
-| 12 | `interaction.decision_presentation` | project | `single_choice` (`cli`, `html`) | always; optional |
-| 13 | `git_actions.commit` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
-| 14 | `git_actions.push` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
-| 15 | `git_actions.pull_request` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
-| 16 | `git_actions.merge` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
-| 17 | `planning.prose_review_profile` | project | `single_choice` (`project_default`, `manual`, `surgical`, `standard`) | optional. The review profile the planner proposes for confirmed pure prose. `manual` is offered only when no reviewer is required. |
-| 18 | `planning.blindspot_policy` | project | `single_choice` (`project_default`, `when_evidence`) | optional. `when_evidence`: propose the correctness review alone, and add the blind-spot reviewer when concrete evidence calls for it. |
-| 19 | `prompting.blindspots.tone` | project | `single_choice` (`measured`, `direct`, `unflinching`) | optional, defaults to `measured`. Merge the reviewed tone into `prompting.blindspots` and preserve sibling settings. |
-| 20 | `workflow.future_work.mode` | project | `single_choice` (`focus`, `discover`, `invest`) | optional. Stop, report opportunities or prepare candidates after completion. No execution grant. |
-| 21 | `contract.interview` | project | `single_choice` (`off`, `required`) | optional. A committed requirement makes a human answer or waive interview questions before approval. |
-| 22 | `contract.workspace` | project | `single_choice` (`shared`, `isolated`) | optional. Keep the current checkout or prepare a separate Git worktree per Run. |
-| 23 | `contract.validation` | project | `validation_json` | optional. Enter one JSON object or skip to preserve all settings. |
-| 24 | `workflow.future_work.max_follow_up_slices` | project | `integer_range` | optional. Only `invest` uses this limit (1–10, default 1). |
-| 25 | `contract.interview_context` | project | `contract_paths` | optional. Markdown files or directories for interview evidence. |
-| 26 | `contract.focused_test_paths` | project | `contract_paths` | optional. Test globs eligible for scope extensions. |
-| 27 | `runtime.container` | project | `container_json` | optional. Select a Compose service or running image, absolute container workdir and user. |
-| 28 | `project.advanced` | project | `advanced_json` | optional. Review paths, host aliases, package assets, extra skill roots, Recall manifests, PHPStan input, control plane, publication policy and validation reuse. |
-| 29 | `contract.approval` | project | `single_choice` (`human`, `delegated`) | optional. Who approves a task's first Contract revision. The default and the recommendation are always `human`, whatever the working tree says; the question also shows the value committed at HEAD. |
+| 5 | `checks.project_checks` | project | `multi_choice` | the project has another tool, another language or a manifest one directory down |
+| 6 | `prompting.language` | project | `bcp47` | always |
+| 7 | `personal.language` | personal (your default for every host session) | `bcp47` or `inherit` | always |
+| 8 | `agent_skills.optional` | project | `multi_choice` | the installed `voku/agent-skills` package has skills beyond the default exports |
+| 9 | `review.attention_every_changes_required` | project | `integer_range` (1 to 10) | always |
+| 10 | `review.reviewers` | project | `reviewer_sequence` (ordered reviewer ids, or `preset`) | always |
+| 11 | `review.required_reviewers` | project | `reviewer_set` (reviewer ids, `[]` for none) | always; optional unless the review section is invalid |
+| 12 | `interaction.human_explanations` | project | `single_choice` (`ask`, `always`, `never`) | always; optional |
+| 13 | `interaction.decision_presentation` | project | `single_choice` (`cli`, `html`) | always; optional |
+| 14 | `git_actions.commit` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
+| 15 | `git_actions.push` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
+| 16 | `git_actions.pull_request` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
+| 17 | `git_actions.merge` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
+| 18 | `planning.prose_review_profile` | project | `single_choice` (`project_default`, `manual`, `surgical`, `standard`) | optional. The review profile the planner proposes for confirmed pure prose. `manual` is offered only when no reviewer is required. |
+| 19 | `planning.blindspot_policy` | project | `single_choice` (`project_default`, `when_evidence`) | optional. `when_evidence`: propose the correctness review alone, and add the blind-spot reviewer when concrete evidence calls for it. |
+| 20 | `prompting.blindspots.tone` | project | `single_choice` (`measured`, `direct`, `unflinching`) | optional, defaults to `measured`. Merge the reviewed tone into `prompting.blindspots` and preserve sibling settings. |
+| 21 | `workflow.future_work.mode` | project | `single_choice` (`focus`, `discover`, `invest`) | optional. Stop, report opportunities or prepare candidates after completion. No execution grant. |
+| 22 | `contract.interview` | project | `single_choice` (`off`, `required`) | optional. A committed requirement makes a human answer or waive interview questions before approval. |
+| 23 | `contract.workspace` | project | `single_choice` (`shared`, `isolated`) | optional. Keep the current checkout or prepare a separate Git worktree per Run. |
+| 24 | `contract.validation` | project | `validation_json` | optional. Enter one JSON object or skip to preserve all settings. |
+| 25 | `workflow.future_work.max_follow_up_slices` | project | `integer_range` | optional. Only `invest` uses this limit (1–10, default 1). |
+| 26 | `contract.interview_context` | project | `contract_paths` | optional. Markdown files or directories for interview evidence. |
+| 27 | `contract.focused_test_paths` | project | `contract_paths` | optional. Test globs eligible for scope extensions. |
+| 28 | `runtime.container` | project | `container_json` | optional. Select a Compose service or running image, absolute container workdir and user. |
+| 29 | `project.advanced` | project | `advanced_json` | optional. Review paths, host aliases, package assets, extra skill roots, Recall manifests, PHPStan input, control plane, publication policy and validation reuse. |
+| 30 | `contract.approval` | project | `single_choice` (`human`, `delegated`) | optional. Who approves a task's first Contract revision. The default and the recommendation are always `human`, whatever the working tree says; the question also shows the value committed at HEAD. |
 
 Each question says in `consequence` what its setting does, for a host that shows all of them at once. It has `default` and `default_source` (the evidence the default comes from), plus `current` and `current_source` (what is in effect now and where it comes from). `allowed_actions` lists the answer actions the question accepts, in the order `keep`, `recommended`, `change`, `skip`: `keep` only with a current value, `recommended` unless the question is required and its default is empty, `change` always, and `skip` only for an optional question. Any other action is refused with the same message as before. The list says which actions exist, not whether a value or the resulting section is valid: a `change` value is still checked, and answers can still fail together (see [Review policy](#review-policy)). The `--next` step's `actions` are the same list with each action's value and effect.
 
 An answer given as a value (or as `change`) is the developer's own choice and is proposed even when it equals the value in force, as long as only a default supplies that value (`current_source` is a default such as `agent-loop default`, `not_configured` or `host_policy.publication=projected`, not `.agent-loop/init.json`). This covers `map.languages`, `prompting.language`, the interaction questions and `git_actions.*`; `personal.language: inherit` is the absence of a personal default and proposes nothing, and the review questions keep their own rules below. Storing it keeps the choice when a later release changes the default. `keep` and `recommended` on such a default propose nothing and keep following it; their effect says so. A value already stored in `init.json` proposes nothing when given again. A pinned `prompting.language` comes as a `manual_review` fragment, because `setup apply` sees no difference from the default it would write. The interactive mode's `answers_document` records `keep` and `recommended` as actions, so it reproduces the run.
- Check questions offer only script names that are actually declared, and default to none. `agent_skills.optional` offers the skills of the installed `voku/agent-skills` package minus the ones `install-assets` always projects (`FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS`); a new skill in a newer package release appears without a Loop change. It defaults to none, because every projected skill lands in each host session's skill list. A declared script name is not proof that the script is safe to run. `evidence_sha256` is the `setup plan` evidence digest.
+ Check questions offer only what the project's own files declare, and default to none. `checks.project_checks` offers whole commands: the scripts of a `composer.json` or `package.json` one directory down, the tests of PHP, Python, Go, Rust, Java, Kotlin and Blood, and the [analyzers](analyzers.md) no script calls; `option_details` names the language and the file each comes from. `agent_skills.optional` offers the skills of the installed `voku/agent-skills` package minus the ones `install-assets` always projects (`FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS`); a new skill in a newer package release appears without a Loop change. It defaults to none, because every projected skill lands in each host session's skill list. A declared script name is not proof that the script is safe to run. `evidence_sha256` is the `setup plan` evidence digest.
 
 The future-work and interview questions recommend keeping valid working-tree values. Unset projects follow `focus` and `off`. An invalid interview value recommends `required` to preserve the fail-closed policy. Explicit choices produce manual review fragments. Merge only the named keys and preserve siblings. Editing the working tree does not change an existing Contract base.
 
@@ -62,7 +63,7 @@ In the terminal, enter a single line such as `{"prepare":["npm ci"],"pre_review"
 
 Focused pre-review commands catch mistakes early. Full acceptance still requires local verification or trusted CI on the exact candidate. For `remote_acceptance`, inspect the workflow before supplying its provider, workflow path, events and command-to-job-and-step coverage. The wizard checks the shape only. It applies to Contracts whose acceptance commands are exactly the covered ones; any other Contract verifies locally. To leave a check to CI without a task waiting for it, enter `{"external_ci":{"composer ci":".github/workflows/ci.yml"}}` ([External CI](project-aware-init.md#external-ci)). The question carries `external_ci`: the GitHub or GitLab CI `files` HEAD tracks and an `advice` sentence that names them, or says that none was found and recommends no handoff. It names no command. This field is additive, so the schema version is unchanged. The wizard cannot run commands, authorize CI or change a frozen plan.
 
-Questions 24–26 keep valid working-tree values by default. Enter a JSON array in either interface for each path list. For example, `["AGENTS.md","docs/adr"]` replaces the interview sources and `["tests/*Test.php"]` proposes a focused test pattern. An explicit `[]` clears the corresponding list. Skip to leave the setting untouched. Review test globs carefully because matching files may join approved scope without another approval. The wizard only proposes fragments for manual review.
+Questions 25–27 keep valid working-tree values by default. Enter a JSON array in either interface for each path list. For example, `["AGENTS.md","docs/adr"]` replaces the interview sources and `["tests/*Test.php"]` proposes a focused test pattern. An explicit `[]` clears the corresponding list. Skip to leave the setting untouched. Review test globs carefully because matching files may join approved scope without another approval. The wizard only proposes fragments for manual review.
 
 ### Container runtime
 
@@ -70,7 +71,7 @@ For a project with a Compose service named `app`, enter `{"service":"app","workd
 
 For advanced settings, use dotted keys from the [coverage table](configuration-coverage.md). For example, enter `{"package_skills":true,"interaction.control_plane.port":8090}` or pass that object as the `value` of a `change` answer. An explicit default pins the value. Keep, skip and the recommended empty patch leave the file alone. The special key `agents` replaces the alias map, e.g. `{"agents":{"old":{"status":"legacy_alias","maps_to":"codex"}}}`. The question shows stored overrides and defaults separately. Review and merge only the named settings. Paths need a migration plan. Verify all new inputs and local endpoints. Only a human can authorize a publication waiver with a reason or declare checks independent of Git. The committed reuse list at HEAD is shown separately because a Run uses its approved base.
 
-Adding, removing or reordering a question, or changing what one means, requires a new schema version. Version 2 changed `personal.language` from the current host session's language to your default language for every session. Version 3 adds a reviewed `map.paths` fragment for `.agent-loop/init.json` when the selected scope differs from the current setting. Version 4 adds `agent_skills.optional`. Version 5 appends the three review questions. Version 6 appends the two interaction questions. Version 7 appends the four git action questions. Version 8 includes the blind-spot tone and adds future work and Contract interviews. Version 9 adds workspace and validation. Version 10 adds the follow-up limit, interview context and focused test globs. Version 11 adds an optional container runtime question. Version 12 adds the optional advanced project settings. Version 13 appends `contract.approval`. Version 14 adds the two planning questions before the blind-spot tone. Versions 1–13 remain readable. Conditional questions depend only on recorded evidence.
+Adding, removing or reordering a question, or changing what one means, requires a new schema version. Version 2 changed `personal.language` from the current host session's language to your default language for every session. Version 3 adds a reviewed `map.paths` fragment for `.agent-loop/init.json` when the selected scope differs from the current setting. Version 4 adds `agent_skills.optional`. Version 5 appends the three review questions. Version 6 appends the two interaction questions. Version 7 appends the four git action questions. Version 8 includes the blind-spot tone and adds future work and Contract interviews. Version 9 adds workspace and validation. Version 10 adds the follow-up limit, interview context and focused test globs. Version 11 adds an optional container runtime question. Version 12 adds the optional advanced project settings. Version 13 appends `contract.approval`. Version 14 adds the two planning questions before the blind-spot tone. Version 15 adds `checks.project_checks`, the checks of every language. Versions 1–14 remain readable. Conditional questions depend only on recorded evidence.
 
 ## Human interaction
 

@@ -39,11 +39,11 @@ use voku\AgentMap\IO\SourceLanguage;
 final readonly class InitWizardCommand
 {
     public const string SCHEMA = 'agent-loop.setup-wizard';
-    /** Version 11 adds the container runtime (#1632); version 13 adds contract.approval; version 14 the planning choices (#1974). */
-    public const int VERSION = 14;
+    /** Version 11 adds the container runtime (#1632); version 13 adds contract.approval; version 14 the planning choices (#1974); version 15 the checks of every language (#1868). */
+    public const int VERSION = 15;
 
     /** Answers files of every version share one shape. */
-    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
     /** What answering a question touches; nothing runs without confirmation. */
     private const array CONSEQUENCES = [
@@ -51,6 +51,7 @@ final readonly class InitWizardCommand
         'map.paths' => 'Sets map.paths: the directories map build indexes. The map is built only after confirmation.',
         'checks.composer_scripts' => 'Lists the scripts as Contract validation candidates; nothing is executed.',
         'checks.package_scripts' => 'Lists the scripts as Contract validation candidates; nothing is executed.',
+        'checks.project_checks' => 'Lists the commands as Contract validation candidates; nothing is executed.',
         'prompting.language' => 'Changes prompting.language in .agent-loop/init.json through setup apply after confirmation; it applies to everyone working on this project.',
         'personal.language' => 'Changes only your own default language in your user state directory through workflow interaction --default-language after confirmation; never tracked project config.',
         'agent_skills.optional' => 'Sets agent_skills; setup install-assets then projects the selected skills, after confirmation.',
@@ -121,6 +122,7 @@ final readonly class InitWizardCommand
         'map.paths',
         'checks.composer_scripts',
         'checks.package_scripts',
+        'checks.project_checks',
         'prompting.language',
         'personal.language',
         'agent_skills.optional',
@@ -478,6 +480,7 @@ final readonly class InitWizardCommand
             ]),
             $this->scriptQuestion('checks.composer_scripts', $composerScripts, $evidence['quality']['source'], 'composer.json'),
             $this->scriptQuestion('checks.package_scripts', $packageScripts, $evidence['quality']['package_source'] ?? null, 'package.json'),
+            $this->projectCheckQuestion($evidence['quality']['project_checks']),
             $this->question('prompting.language', 'project', 'bcp47', true, 'Which language should this project use by default for agent explanations?', [
                 'default' => $evidence['prompting']['language'],
                 'default_source' => $evidence['prompting']['source'],
@@ -600,6 +603,32 @@ final readonly class InitWizardCommand
             'current_source' => 'not_recorded',
             'evidence_source' => $source,
             'note' => 'Script names only; bodies are unverified and nothing is executed.',
+        ]);
+    }
+
+    /**
+     * The checks of every language that no question about a root script covers.
+     *
+     * @param list<array{command: string, source: string, languages: list<string>}> $checks
+     * @return array<string, mixed>
+     */
+    private function projectCheckQuestion(array $checks): array
+    {
+        if ($checks === []) {
+            return ['id' => 'checks.project_checks', 'skipped_because' => 'no further checks found'];
+        }
+
+        return $this->question('checks.project_checks', 'project', 'multi_choice', false, 'Which checks of the other tools and directories should be offered as Contract validation candidates?', [
+            'options' => array_column($checks, 'command'),
+            'option_details' => array_map(static fn (array $check): array => [
+                'focus' => implode(', ', [...array_map(InitProjectLanguages::title(...), $check['languages']), $check['source']]),
+            ], array_column($checks, null, 'command')),
+            // Opt-in: a file that names a tool does not say that the tool runs here.
+            'default' => [],
+            'default_source' => 'opt_in',
+            'current' => null,
+            'current_source' => 'not_recorded',
+            'note' => 'Derived from the project\'s own files; nothing was executed.',
         ]);
     }
 
@@ -1164,6 +1193,9 @@ final readonly class InitWizardCommand
             foreach ($answers[$id] ?? [] as $script) {
                 $candidates[] = ['id' => $id, 'owner' => $owner, 'script' => $script, 'execution' => 'not_authorized', 'prerequisite' => 'Inspect the script body before naming it as Contract validation.'];
             }
+        }
+        foreach ($answers['checks.project_checks'] ?? [] as $command) {
+            $candidates[] = ['id' => 'checks.project_checks', 'owner' => 'project', 'command' => $command, 'execution' => 'not_authorized', 'prerequisite' => 'Read what the command runs in this project before naming it as Contract validation.'];
         }
         // An invalid stored tag is replaced by the built-in default, so even an answer equal to
         // that default is a repair of init.json, as for an invalid map.languages declaration.

@@ -87,9 +87,10 @@ final readonly class InitRecommendCommand
      *   schema_version: int,
      *   sources: array{phpstan: string|null, php_cs_fixer: string|null, composer: string|null, slop: string|null, agent_loop: string|null, package_json?: string, tsconfig?: string|null},
      *   map: array{paths: list<string>, source: string|null, command: string|null, requires_confirmation: true, current_paths: list<string>|null, current_paths_source: string, languages?: list<string>, languages_source?: string|null, typescript_paths?: list<string>, typescript_paths_source?: string|null, init_config?: array{map: array{paths?: list<string>, languages?: list<string>}}, current_languages?: list<string>},
-     *   quality: array{source: string|null, composer_scripts: list<string>, requires_confirmation: true, note: string, package_source?: string, package_scripts?: list<string>, package_note?: string},
+     *   quality: array{source: string|null, composer_scripts: list<string>, requires_confirmation: true, note: string, project_checks: list<array{command: string, source: string, languages: list<string>}>, package_source?: string, package_scripts?: list<string>, package_note?: string},
      *   exclusions: array{phpstan: list<string>, slop: list<string>, note: string},
      *   slop_policy: array{source: string|null, path_filters: list<string>, rule_ids: list<string>, override_count: int|null, ignore_error_count: int|null, requires_confirmation: true, note: string},
+     *   languages: list<array{language: string, directories: list<string>}>,
      *   prompting: array{language: string, source: string},
      *   review: array{human_attention_every_changes_required: int|null, configurable_by_setup: true, key: string, source: string, allowed: array{min: int, max: int}, default: int, applies_to_profiles: list<string>, reviewers: list<string>|null, reviewers_key: string, reviewers_source: string, reviewers_apply_to_profiles: list<string>, required_reviewers: list<string>|null, required_reviewers_key: string, required_reviewers_source: string, required_reviewers_apply_to_profiles: list<string>, available_reviewers: list<string>, commit: string|null, error: string|null, note: string},
      *   next_actions: list<string>,
@@ -139,6 +140,8 @@ final readonly class InitRecommendCommand
             $actions[] = $mapCommand;
         }
 
+        $project = (new InitProjectLanguages($root))->inspect();
+
         $report = [
             'schema_version' => 1,
             'sources' => [
@@ -163,6 +166,7 @@ final readonly class InitRecommendCommand
                 'composer_scripts' => $composer === null ? [] : (new InitComposerQualityEvidence())->scriptNames($composer),
                 'requires_confirmation' => true,
                 'note' => 'Composer script names are declarations, not verified safe commands. Inspect script bodies and CI before executing them; never run scripts during discovery.',
+                'project_checks' => $project['checks'],
             ],
             'exclusions' => [
                 'phpstan' => $phpstanExcludes,
@@ -178,6 +182,7 @@ final readonly class InitRecommendCommand
                 'requires_confirmation' => true,
                 'note' => 'Existing Slop Scan policy is evidence, not permission to change it. Inspect the owner config for rule bodies and exceptions. Path filters and ignores are not interchangeable with PHPStan or Agent Map scope.',
             ],
+            'languages' => $project['languages'],
             'prompting' => [
                 'language' => $language,
                 'source' => $initPath === null ? 'default' : $initPath,
@@ -196,6 +201,10 @@ final readonly class InitRecommendCommand
         $mapFragment = $paths === [] ? [] : ['paths' => $paths];
         if ($mapFragment !== []) {
             $report['map']['init_config'] = ['map' => $mapFragment];
+        }
+
+        if ($project['unchecked'] !== []) {
+            $report['questions'][] = 'No check was found for ' . implode(', ', array_map(InitProjectLanguages::title(...), $project['unchecked'])) . '. Ask how the project checks these files before a Contract names its validation commands.';
         }
 
         if ($node === null) {

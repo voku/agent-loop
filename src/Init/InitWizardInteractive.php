@@ -119,7 +119,7 @@ final readonly class InitWizardInteractive
                 $question['kind'] === 'integer_range' => preg_match('/^[0-9]{1,2}$/', $line) === 1 ? (int) $line : $line,
                 $question['kind'] === 'reviewer_sequence' && $line === InitWizardCommand::PRESET => $line,
                 $question['kind'] === 'reviewer_set' && $line === 'none' => [],
-                self::isList($question) => array_values(array_filter(array_map('trim', explode(',', $line)), static fn (string $part): bool => $part !== '')),
+                self::isList($question) => self::split($line, $question['options'] ?? []),
                 default => $line,
             },
         };
@@ -165,7 +165,7 @@ final readonly class InitWizardInteractive
             foreach ($question['option_details'] as $id => $detail) {
                 // The first sentence of the catalog focus: enough to tell the lenses apart. A sentence ends at a period
                 // followed by whitespace, so a version number does not cut it short, nor does an abbreviation like `e.g.`.
-                $text .= sprintf("    %s%s: %s\n", $id, $detail['requirable'] ? '' : ' ' . $this->t('(advisory, never required)'), self::firstSentence($detail['focus']));
+                $text .= sprintf("    %s%s: %s\n", $id, $detail['requirable'] ?? true ? '' : ' ' . $this->t('(advisory, never required)'), self::firstSentence($detail['focus']));
             }
         } elseif (isset($question['options'])) {
             $text .= '  ' . $this->t('options:     ') . implode(', ', $question['options']) . "\n";
@@ -277,6 +277,25 @@ final readonly class InitWizardInteractive
         };
 
         return ($parts === [] ? $this->t('Type a value') : implode(', ', $parts) . $this->t(', or type a value')) . $list . '.' . ($question['required'] ? ' ' . $this->t('Required.') : '');
+    }
+
+    /**
+     * The answers between the commas. An option that holds a comma itself, as a command may, stays whole.
+     *
+     * @param list<string> $options
+     *
+     * @return list<string>
+     */
+    private static function split(string $line, array $options): array
+    {
+        $parts = explode(',', $line);
+        $answers = [];
+        for ($from = 0; $from < count($parts); $from += $length) {
+            for ($length = count($parts) - $from; $length > 1 && !in_array(trim(implode(',', array_slice($parts, $from, $length))), $options, true); --$length);
+            $answers[] = trim(implode(',', array_slice($parts, $from, $length)));
+        }
+
+        return array_values(array_filter($answers, static fn (string $answer): bool => $answer !== ''));
     }
 
     /** @param array<string, mixed> $question */

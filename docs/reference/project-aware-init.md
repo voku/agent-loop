@@ -22,6 +22,20 @@ The JSON document reports:
 - **review**: the review budget, the number of `changes_required` results after which a Run stops for human Attention. `human_attention_every_changes_required` is the effective value (3 by default; `null` when the committed value is invalid), `source` is `default` or `committed_config`, `allowed` is the range 1-10, and `applies_to_profiles` lists the profiles with review stages (manual has none). The value comes from `review.attention_every_changes_required` in `.agent-loop/init.json` as committed (HEAD here, the Contract base commit for a Run); recommend reads it and changes nothing. It is not a reviewer count, and exhausting it always needs a human decision, never an automatic pass. `reviewers` is the ordered selection from `review.reviewers` (`null`: each profile keeps its own reviewers), with `reviewers_source`, `reviewers_apply_to_profiles` (surgical and standard; hardened keeps its fixed chain) and `available_reviewers`. An empty, unknown, duplicate or not yet executable reviewer is reported in `error`; `required_reviewers` is the list from `review.required_reviewers` (`null`: none mandatory), with `required_reviewers_key`, `required_reviewers_source` and `required_reviewers_apply_to_profiles` (surgical, standard and hardened). A required reviewer always reviews the final candidate: it is appended before verify where a profile lacks it, and while any is set the manual profile and a `review.reviewers` list or task `--reviewers` selection that omits one are refused.
 - **next_actions/questions**: safe preview commands and unresolved decisions for a human or an LLM. Commands use the Composer-installed `vendor/bin/agent-loop` executable, without requiring a globally installed CLI on `PATH`.
 
+## Languages and their checks
+
+A project usually has several languages, each with its own tools, and often in a directory of its own.
+
+- **languages**: which of PHP, TypeScript/JavaScript, HTML, CSS, Python, Go, Rust, Java, Kotlin and Blood the project has, with the directories in the root that hold them. It comes from the file list of Git, so ignored files do not count. Without Git the list is empty.
+- **quality.project_checks**: commands to run from the root of the checkout, with the `source` file each comes from and its `languages`. The root and the directories right below it are read:
+  - scripts of a `composer.json` or `package.json` in a directory, called with the package manager of its `packageManager` field or lock file, for example `cd web && pnpm run test`. A script that changes files or never ends, such as `lint:fix` or `test:watch`, is left out. The scripts of the root stay in `composer_scripts` and `package_scripts`;
+  - tests that no script of the same directory calls: PHPUnit or Pest, pytest, `go test`, `cargo test`, Maven, Gradle and `blood test`, with the wrapper of the project where it has one. A Blood workspace names its packages, without those Git ignores;
+  - the [analyzers](analyzers.md) that no script of the same directory calls. A command does not say where the tool is installed (`npx --no-install tsc`, `uv run ruff`), so it is the same in every checkout. Analyzers named in `.agent-loop/init.json` are listed as they are named there.
+- A language without any check is named in `questions`. A script counts for the languages of the tools it calls.
+- Directories that Git ignores are left out.
+
+Nothing is executed. A file that names a tool does not say that the tool is installed or that the command passes.
+
 ## Node projects (`package.json`)
 
 When a `package.json` exists, the same document also reports Node evidence. The current map scope is reported even for projects without `package.json`.
