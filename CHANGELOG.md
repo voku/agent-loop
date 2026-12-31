@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-31
+
 ### Changed
 
 - The `agent-loop-task-start` skill is a tenth shorter and says once what it said twice: how to restore a fresh checkout, how to find affected tests, and when an added file needs a new approval. After the update, run `setup install-assets --agent=<agent>`.
@@ -7,7 +9,7 @@
 ### Fixed
 
 - A task that began without a board goes on when the project gets a board later. Before, `enter` and `finish` stopped with `board.task_card_missing` and asked a person about a card that had never existed. Agent-loop now records per task whether it saw a card (`.agent-loop/contracts/<task-id>/board-link.json`). A card that was there and was deleted still asks a person, and so does a task that an older version planned.
-- A task whose card was on a board does not go on when that board is not configured any more. Before, `enter`, `finish` and every other writing command treated it as a task without a board. They now stop with `board.unreadable` until the board is back.
+- A task whose card was on a board does not go on when that board is not configured any more. Before, agent-loop treated it as a task without a board. `enter`, `finish`, the review, Learning and pipeline steps and the close now stop with `board.unreadable` until the board is back. A person can still give the task up with `workflow retire`.
 
 ## [0.29.0] - 2026-12-31
 

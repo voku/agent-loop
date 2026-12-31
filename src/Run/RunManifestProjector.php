@@ -792,8 +792,12 @@ final class RunManifestProjector
         if ($contract === null) {
             return;
         }
-        $gone = TaskValidity::linkedBoardGone($this->rootPath, $taskId);
-        // The task's Run and history are read only for a card that is gone.
+        try {
+            $gone = TaskValidity::linkedBoardGone($this->rootPath, $taskId);
+        } catch (RuntimeException $exception) {
+            $gone = $exception->getMessage();
+        }
+        // The task's Run and history are read only when there is something to report, and a closed task reports nothing.
         if ($gone !== null && TaskValidity::askedWithOpenRun($this->rootPath, $contract, $run) !== null) {
             throw new RuntimeException($gone);
         }

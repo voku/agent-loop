@@ -134,8 +134,9 @@ final class TaskContractStore
                 $preReviewValidation,
                 $surfaces,
             );
-            $this->write($contract);
+            // Before the Contract exists, so that no other command can see the card and have its record replaced.
             (new BoardCardLinkStore($this->rootPath))->recordStart($taskId);
+            $this->write($contract);
 
             return $contract;
         });
