@@ -15,6 +15,23 @@
 - `workflow plan` warns when the board has no card for the task and names the command that creates it. Before, only `enter` stopped there, after the approval.
 - `workflow scope` no longer says that no file outside the scope notices a change when the project map does not hold who uses the file. That is so for every language but PHP, and for a map built without types. Such a path has `files: 0`, which means unknown, unless the map names a type that extends or implements one in it.
 
+## [0.26.12] - 2026-12-31
+
+### Added
+
+- `setup recommend` and the setup wizard see every language of a project, not only PHP and a `package.json` in the root. They name the languages, and offer the checks the project's own files declare: scripts of a `composer.json` or `package.json` one directory down, tests that no script calls, for PHP, Python, Go, Rust, Java, Kotlin and Blood, and the analyzers no script calls. A language without a check is asked about. The new question `checks.project_checks` makes the wizard version 15; older answers files stay valid.
+
+### Changed
+
+- The evidence digest of `setup plan` no longer covers `questions`, which only restate the other evidence. Review a saved plan again after the update.
+
+### Fixed
+
+- `analyzers` runs `go vet` in every Go module one directory down, also when the root is a module, and reads the mypy settings of a `setup.cfg`.
+- `setup recommend` and the setup wizard propose the map for the languages the project has. A web part in a directory of its own is proposed with `typescript`, and a project without PHP and TypeScript/JavaScript is no longer asked for directories to map, which it could not answer.
+- A directory whose name is not UTF-8 no longer ends `analyzers` with an error.
+- The terminal setup wizard accepts an option that holds a comma.
+
 ## [0.26.11] - 2026-12-31
 
 ### Added
