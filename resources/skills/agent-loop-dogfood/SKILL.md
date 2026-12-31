@@ -36,22 +36,6 @@ Record only verifiable values; reject counterfactual claims or unmonitored "toke
 - Actual generated Recall briefing consumed (yes/no/not-observable).
 - Local Git hooks executed (yes/no/not-observable).
 
-### Bad vs Good Dogfood Evaluation
-
-### Bad
-```text
-# Subjective / unverified claim
-"The new skill made the agent 40% faster and saved ~500 reasoning tokens through better architectural clarity."
-```
-
-### Good
-```text
-# Observable artifact evidence
-- Baseline: 14 file reads (8 irrelevant), 3 test runs, 42 lines changed across 3 files.
-- Candidate: 2 map queries (`map scope`), 1 file read, 1 test run, 6 lines changed in 1 file.
-- Correctness: `composer ci` exit 0 on both.
-```
-
 ## Acceptance Gate
 
 Merge candidate guidance only when:

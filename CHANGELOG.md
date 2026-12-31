@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Changed
+
+- Guidance corrections from an audit of the shipped skills. The task-start skill names `--verify` for `quick`, without which a PHP file is only syntax-checked. The dream skill names its table columns in English instead of German, and the investigate skill drops references to this repository's issue numbers.
+- Six shipped skills drop their examples of good and bad behaviour; each rule an example showed is still stated in the skill's text or, for the ban on invented approvals, in the project instructions. To keep those rules, the l2-context skill now says that generated artifacts are not hand-edited, except the outcome draft that is meant to be completed, and that a task which requires an L2 execution contract is not implemented before it is `ready`, which does not replace Contract approval. The task-progress skill now says when "Ready for review" may be recorded, and the review-close skill states at the close step that a manual `workflow close --accept-risk` does not replace `finish`.
+
 ## [0.26.10] - 2026-12-31
 
 ### Fixed
