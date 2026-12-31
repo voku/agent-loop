@@ -130,6 +130,7 @@ final readonly class WorkflowCoordinationProjector
             $taskId = (string) $taskId;
             $entry = [
                 'task_id' => $taskId,
+                'title' => isset($cards[$taskId]) ? self::text($cards[$taskId]->title) : null,
                 'run_id' => null,
                 'contract_revision' => null,
                 'board' => $this->board($cards[$taskId] ?? null),
@@ -158,6 +159,8 @@ final readonly class WorkflowCoordinationProjector
             $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
             $group = self::group($policy);
             $contract = $manifest->references['contract'] ?? null;
+            // A task without a card on the board, such as an archived one, is still named by what it was to do.
+            $entry['title'] ??= is_array($contract) && is_string($contract['goal'] ?? null) ? self::text($contract['goal']) : null;
             $entry['run_id'] = $manifest->runId;
             $entry['contract_revision'] = is_array($contract) && is_int($contract['revision'] ?? null) ? $contract['revision'] : null;
             $entry['state'] = $policy->state;

@@ -1314,7 +1314,8 @@ group, from the same policy that `workflow status <task-id>` reports:
 - `unknown`: any other state, or a task that could not be projected; the entry
   carries `error`.
 
-Each entry also shows the board card (lane, revision), its claim (actor, claimed
+Each entry also shows a `title` (the card's, or the goal of the Contract when no
+card is on a board; JSON only), the board card (lane, revision), its claim (actor, claimed
 and expiry time, `expired`) and the task's Sessions. Claims and Sessions are
 facts, not authority: the view never claims, takes over, retires or approves
 anything, and a pending decision on one task does not hold back the others.

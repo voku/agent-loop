@@ -179,6 +179,8 @@ final class WorkflowStatusAllCommandTest extends TestCase
         self::assertContains('approve', array_column($decision['card']['choices'], 'id'));
         self::assertSame(1, $decision['subject']['contract_revision'], 'The decision subject is shown, not only its commands.');
         self::assertSame(1, $entries['KAN-1']['contract_revision']);
+        self::assertSame('Coordinate KAN-1.', $entries['KAN-1']['title'], 'Without a card the goal of the Contract names the task.');
+        self::assertSame(['Coordinate', 'Coordinate', null], [$entries['KAN-3']['title'], $entries['KAN-4']['title'], $entries['bad id']['title']]);
 
         self::assertSame(['card_id' => 'KAN-3', 'lane' => 'READY'], array_intersect_key($entries['KAN-3']['board'], ['card_id' => 1, 'lane' => 1]));
         self::assertSame(['agent-a', true], [$entries['KAN-3']['claim']['actor'], $entries['KAN-3']['claim']['expired']]);
