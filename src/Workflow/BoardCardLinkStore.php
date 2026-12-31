@@ -135,6 +135,10 @@ final readonly class BoardCardLinkStore
     private function write(string $taskId, string $state): void
     {
         $path = $this->path($taskId);
+        $directory = dirname($path);
+        if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
+            throw new RuntimeException('Unable to create Contract directory: ' . $directory);
+        }
         $tmp = $path . '.tmp.' . bin2hex(random_bytes(6));
         $contents = CanonicalJson::pretty(['schema_version' => self::SCHEMA_VERSION, 'kind' => 'board_card_link', 'task_id' => $taskId, 'state' => $state]);
         if (file_put_contents($tmp, $contents) === false || !rename($tmp, $path)) {

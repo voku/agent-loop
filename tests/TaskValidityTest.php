@@ -1100,6 +1100,25 @@ final class TaskValidityTest extends TestCase
         self::assertSame([], (new RunManifestProjector($this->root))->project(self::TASK)->disagreements);
     }
 
+    public function testAClosedTaskStaysCompleteWhenItsBoardIsGone(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $this->writeImplementation('Hello ', '!');
+        $this->frontDoor('finish');
+        $this->frontDoor('finish', ['--reviewed-report-sha256', $this->reviewSha256(), '--by', 'lars']);
+        self::assertTrue($this->frontDoor('finish', ['--learning', 'no_durable_learning', '--learning-reason', 'none', '--by', 'lars'])[1]['complete']);
+        rename($this->root . '/.agent-loop/todo', $this->root . '/todo-away');
+
+        foreach (['the record names the card' => null, 'the record is damaged' => '{'] as $label => $record) {
+            if ($record !== null) {
+                file_put_contents($this->root . '/.agent-loop/contracts/' . self::TASK . '/board-link.json', $record);
+            }
+            $manifest = (new RunManifestProjector($this->root))->project(self::TASK);
+            self::assertSame('complete', $manifest->state, $label);
+            self::assertSame([], $manifest->disagreements, $label);
+        }
+    }
+
     public function testADroppedCardOfAClosedRunIsNotQuestioned(): void
     {
         self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
