@@ -293,4 +293,21 @@ final class ValidationDiagnosticTest extends TestCase
             ['file' => 'api/get.go', 'line' => 4, 'message' => 'undefined: io'],
         ], ValidationDiagnostic::fromExecution('T', 1, 'go test ./...', 1, $output)->errors);
     }
+
+    /** @param list<array<string, int|string>> $errors */
+    #[\PHPUnit\Framework\Attributes\DataProvider('reasonsOfOtherTools')]
+    public function testTheReasonOfAFailureStays(string $output, array $errors): void
+    {
+        self::assertSame($errors, ValidationDiagnostic::fromExecution('T', 1, 'make check', 1, $output)->errors);
+    }
+
+    /** @return iterable<string, array{string, list<array<string, int|string>>}> */
+    public static function reasonsOfOtherTools(): iterable
+    {
+        yield 'Windows line ends' => ["not ok 1 - adds\r\n  ---\r\n  location: '/w/a.test.js:3:1'\r\n  error: 'bad result'\r\n  ...\r\n", [['file' => '/w/a.test.js', 'line' => 3, 'message' => 'adds: bad result']]];
+        yield 'a run that stopped' => ["1..573\nnot ok 1 - database handle\nBail out! Could not connect to database.\n", [['message' => 'Bail out! Could not connect to database.'], ['message' => 'database handle']]];
+        yield 'an expected failure' => ["not ok 2 - later # todo\nnot ok 3 - reads \\# todo lists\n1..3\n", [['message' => 'reads \\# todo lists']]];
+        yield 'a reason under another key' => ["not ok 1 - resolves address\n  ---\n  message: 'hostname is unknown'\n  severity: fail\n  ...\n", [['message' => 'resolves address: hostname is unknown']]];
+        yield 'an error without a file' => ["src/a.rs:1:2: error: unused variable\nerror: cannot read config.toml\n", [['file' => 'src/a.rs', 'line' => 1, 'message' => 'unused variable'], ['message' => 'error: cannot read config.toml']]];
+    }
 }

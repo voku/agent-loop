@@ -13,7 +13,7 @@
 ### Fixed
 
 - `repair` and `finish` name the file and line of a failed check in every language `agent-loop analyzers` can read, for example `tsc`, `go vet` or ESLint. Before, only PHP tools had a place, and others got the last lines of their output.
-- `repair` and `finish` name the tests that failed under `node --test` or another tool that prints TAP, with place and message. Before, they gave the counters at the end of the output.
+- `repair` and `finish` name the tests that failed under `node --test` or another tool that prints TAP, with place and message, and why a run stopped early. Before, they gave the counters at the end of the output.
 - When a check of the pipeline fails with a long output, the build stage gets the failed tests or lines before the end of that output. It got only the last 2000 bytes, which often show nothing but the tests that passed after the failed one.
 - A failed `go test` names the test and its package, and for a panic the line of the project that caused it. Before, a panic was not mentioned.
 - `agent-loop analyzers` runs `golangci-lint` in a project that has a configuration for it, and leaves the line of code that it shows out of the message.

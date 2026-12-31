@@ -321,6 +321,7 @@ final readonly class ValidationDiagnostic
             if (preg_match('/^(?:PHP )?((?:Fatal|Parse) error:)\s*(\S.*?) in (\S.*?)(?::| on line )(\d+)\s*$/m', $output, $matches) === 1) {
                 $errors[] = ['file' => $matches[3], 'line' => (int) $matches[4], 'message' => $matches[1] . ' ' . $matches[2]];
             }
+            $output = str_replace("\r\n", "\n", $output);
             $found = $errors === [] ? (self::failedTests($output) ?: self::goTests($output) ?: self::problems($output, $exitCode)) : [];
             if (isset($found[Problem::ERROR])) {
                 return $found[Problem::ERROR];
@@ -344,17 +345,23 @@ final readonly class ValidationDiagnostic
         $tap = '^( *)not ok \d+ (?:- )?(?<name>.+)(?:\R\1  ---\R(?<yaml>(?:\1  (?!\.\.\.).*\R)*))?';
         $list = '^test at (?<file>.+):(?<line>\d+):\d+\R✖ (?<name>.+?) \([\d.]+ms\)(?<todo>.*)\R(?<text>(?:(?!test at | +at ).*\R)*)';
         preg_match_all('/' . (str_contains($output, "\ntest at ") ? $list : $tap) . '/mu', $output, $tests, PREG_SET_ORDER);
-        $found = [];
+        // Why no further test ran stands above the tests that failed before.
+        preg_match_all('/^Bail out!.*\S/m', $output, $stopped);
+        $found = $stopped[0] === [] ? [] : [Problem::ERROR => array_map(static fn (string $line): array => ['message' => $line], $stopped[0])];
         foreach ($tests as $index => $test) {
             $yaml = $test['yaml'] ?? '';
             // A group only repeats that a test in it failed.
-            if (str_contains($test['name'] . ($test['todo'] ?? ''), '# TODO') || str_contains($yaml, "'subtestsFailed'")) {
+            if (preg_match('/(?<!\\\\)#\s*TODO\b/i', $test['name'] . ($test['todo'] ?? '')) === 1 || str_contains($yaml, "'subtestsFailed'")) {
                 continue;
             }
             if (!isset($test['file']) && preg_match('/^ *location: \'(?<file>.+):(?<line>\d+):\d+\'$/m', $yaml, $place) === 1) {
                 $test += $place;
             }
-            preg_match('/^( *)error: (?|\|-?\R((?:\1  .*\R)+)|\'(.*)\'$|"(.*)"$|([^|\s].*))/m', $yaml, $error);
+            foreach (['error', 'message'] as $key) {
+                if (preg_match('/^( *)' . $key . ': (?|\|-?\R((?:\1  .*\R)+)|\'(.*)\'$|"(.*)"$|([^|\s].*))/m', $yaml, $error) === 1) {
+                    break;
+                }
+            }
             $text = trim($test['text'] ?? $error[2] ?? '', "\r\n");
             $lines = explode("\n", (string) preg_replace('/^ {' . strspn($text, ' ') . '}/m', '', $text), 2);
             $found[Problem::ERROR][] = (isset($test['file'], $test['line']) ? ['file' => $test['file'], 'line' => (int) $test['line']] : [])
@@ -420,6 +427,10 @@ final readonly class ValidationDiagnostic
                 $found[$problem->severity][] = ['file' => $problem->file]
                     + ($problem->line === null ? [] : ['line' => $problem->line])
                     + ['message' => $problem->text . ($problem->rule === null ? '' : ' [' . $problem->rule . ']') . ($problem->tip === null ? '' : "\n" . $problem->tip)];
+            }
+            // An error of the whole run belongs to no file, and can be the reason for the others.
+            foreach ($report->general ?? [] as $message) {
+                $found[Problem::ERROR][] = ['message' => $message];
             }
         }
 
