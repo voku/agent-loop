@@ -232,7 +232,7 @@ jobs:
             for library in libcxx libcxxabi libunwind; do
               cp "$(dirname "$zig")/lib/$library/LICENSE.TXT" "$out/llvm-${library}_LICENSE.txt"
             done
-            cp source/llvm-compiler-rt/LICENSE.TXT "$out/llvm-compiler-rt_LICENSE.txt"
+            cp source/llvm-compiler-rt/compiler-rt/LICENSE.TXT "$out/llvm-compiler-rt_LICENSE.txt"
           fi
           ls "$out"
           missing=""
