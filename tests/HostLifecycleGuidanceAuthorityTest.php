@@ -222,7 +222,7 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
             ['**Answer the "What?".**', '**Show the decision visual'],
             ['**Add after your version', '**On the answer.**'],
             ['**On the answer.**', '**Optional decision explanation.**'],
-            ['**Review acknowledgement and Learning disposition', '## Prompt Controls'],
+            ['**Review acknowledgement and Learning disposition', '## Reflection, Future Work'],
         ] as [$from, $to]) {
             $start = strpos($workflow, $from);
             self::assertIsInt($start, $from);
@@ -237,6 +237,7 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
         foreach ([
             'resources/instructions/project-instructions.md',
             'resources/skills/agent-loop-workflow/SKILL.md',
+            'resources/skills/agent-loop-workflow/references/developer-interview.md',
             'resources/skills/agent-loop-discipline/SKILL.md',
             'resources/skills/agent-loop-review-close/SKILL.md',
             'resources/skills/agent-loop-task-start/SKILL.md',

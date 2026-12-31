@@ -59,9 +59,12 @@ final class PremiseCheckGuidanceTest extends TestCase
 
     public function testWorkflowSkillKeepsPromptControlsRoutable(): void
     {
-        $workflow = file_get_contents(dirname(__DIR__) . '/resources/skills/agent-loop-workflow/SKILL.md');
+        $skill = file_get_contents(dirname(__DIR__) . '/resources/skills/agent-loop-workflow/SKILL.md');
+        $workflow = file_get_contents(dirname(__DIR__) . '/resources/skills/agent-loop-workflow/references/reflection-and-handoff.md');
 
+        self::assertIsString($skill);
         self::assertIsString($workflow);
+        self::assertStringContainsString('Read `references/reflection-and-handoff.md` next to this skill before you use `workflow reflect`', $skill);
         self::assertStringContainsString('checkpoint-autonomy', $workflow);
         self::assertStringContainsString('momentum', $workflow);
         self::assertStringContainsString('Reflection is deliberately **not** another lifecycle phase.', $workflow);
