@@ -549,7 +549,7 @@ final class MermaidSubsetValidator
             return null;
         }
         if (preg_match($forbidden, $label) === 1) {
-            $this->error($number, 'label "' . self::excerpt($label) . '" contains brackets, quotes or "|"; quote the label ("...") or rephrase it');
+            $this->error($number, 'label "' . self::excerpt($label) . '" ' . ($bracketed ? 'contains brackets, quotes or "|"; quote the label ("...") or rephrase it' : 'contains a quote or "|"; write it without'));
 
             return null;
         }
