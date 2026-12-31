@@ -8,6 +8,7 @@
 
 - **Breaking:** The JSON of `workflow status --all` names a pending decision only by its `type` and `brief.question`, and is no longer indented. For two waiting tasks that is 2.5 KB instead of 81 KB. Before you ask a person, read the brief with `workflow status <task-id>`. An app that shows every decision adds `--details`, which returns what came before.
 - **Breaking:** The short JSON of `enter`, `finish`, `quick`, `workflow plan` and `workflow status <task-id>` has the text of a decision once, as `human_decision.brief.markdown`, with the question as `brief.question`. A Contract approval repeated it three times. `lines`, `human`, `render` and `width` come with `--details`. After the update, run `setup sync-instructions` and `setup install-assets --agent=<agent>`, so that the agent reads the new fields.
+- The `agent-loop-workflow` skill is a quarter shorter. What only some tasks need, the required developer interview and reflection, future work and handoff, stands in `references/` next to it, and the skill says when to read it.
 - The before/after diagram of a Contract approval shows the logic of the code that changes: its functions, conditions and calls, today and after, with their places. The agent leaves it out only when no logic changes. Before, it was left out of most approvals. After the update, run `setup install-assets --agent=<agent>` and start a new agent session, so that the agent gets the new skill.
 
 ### Fixed

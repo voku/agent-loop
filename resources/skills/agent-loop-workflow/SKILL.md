@@ -49,24 +49,11 @@ When that specialist is useful:
 
 The specialist clarifies intent only. It must not claim or move the card, approve the Contract, mutate source, perform implementation, or invent lifecycle state. Selecting it is specialist routing, not a new lifecycle phase, and it does not replace deterministic repository evidence such as the bounded discovery work owned separately by `agent-map`.
 
-### Required developer interview (`contract.interview`)
+### Required developer interview
 
-A project can opt in to a developer interview before every Contract approval by committing `"contract": {"interview": "required"}` in `.agent-loop/init.json`. The setting is read as committed at the Contract base commit, so changing the working tree does not switch it off. While it is required, `workflow plan` and `enter` route to the round instead of the approval:
+Read `references/developer-interview.md` next to this skill before you act when the result routes to `workflow interview`, or when a developer asked you a question in that round.
 
-1. Read the evidence pack: `agent-loop workflow interview <task-id> --format=json`. It contains:
-   - the Contract's gaps (`gap:<code>`);
-   - passages of the project's rule documents such as MEMORY.md, AGENTS.md and ADRs (`path:line`), with the documents it skipped;
-   - the answers already recorded in this round (`recorded_interview`);
-   - the Map/Search leads.
-
-   Every source is language-neutral. A recorded human answer settles its rule. A skipped document is unknown evidence, not missing evidence. How the code behaves now is not an intended business rule.
-2. Compose the questions with the Recall recipe the pack renders under `clarification_prompt` (`developer-interview`, L2), inside its envelope. Ask about the business rules that no accepted evidence states, and about contradictions. Ask one decision per question, and give each question its `why` and the evidence it rests on. Do not ask what the evidence already settles. Record them with the returned `command_template`: `agent-loop workflow interview <task-id> --questions-file <file> --by <actor>`. If the evidence settles every rule, record no filler question. Instead, present the developer with the decision to waive the round, naming the VERIFIED anchors: `agent-loop workflow interview <task-id> --waive all --reason <reason> --by <named-actor>`. Never waive it on your own; once the developer chooses the waiver, run it as any decision (see Decision & Review Presentation).
-3. The developer answers each question, or waives it with a reason, through the `decision_required` card. Present it as any human decision. Never answer or waive for the developer.
-4. Approval opens once every question is answered or waived. The answers are recorded with the Contract, shown on the approval card and included in `workflow context`. Only what the approved Contract states binds: an answer becomes binding when a revised revision states it, for example as an `--acceptance` criterion derived from it, and the developer approves that revision. An answer the Contract leaves out stays non-binding and does not reach the execution or review briefing; leaving it out is not necessarily a deliberate exclusion. Before you explain the approval, compare the answers with the proposed goal, scope and acceptance criteria; each consequential answer the Contract does not state is a required note (Decision & Review Presentation). Never adopt, exclude or approve for the developer.
-
-The round reports documentation gaps but writes no Learning proposal and no document. An interview record that exists but cannot be read blocks approval under any policy: repair it as the returned `host_work` says. If `workflow interview` reports `run_projection.status: failed`, your interview change is still recorded. Repair the Run as the returned `host_work` says, and do not record the change again.
-
-The developer may ask you too, with or without the policy (`--ask-agent`). While one of their questions is open, the run policy routes to `agent-loop workflow interview <task-id> --respond <id> --text <response> --evidence <evidence-ref> --by <actor>`, and approval waits. Answer from what you actually read, and repeat `--evidence` once for each `path:line`, `gap:<code>` or scope path. When nothing you read settles the question, say so and name `unknown`. Never guess a business rule. Your response is evidence, not a decision.
+## Close-out
 
 When host-native mutation is complete, reconcile deterministic close-out through:
 ```bash
@@ -135,69 +122,9 @@ When presenting a Contract explanation, retain the generated choice commands fro
 
 **Review acknowledgement and Learning disposition are your work** unless the result says `decision_required` or the developer asked to decide them. Read `review_presentation` in the `finish` result (findings, `summary`); fix real findings first. Record under your own actor name; use the developer's only for a step they explicitly decided in this conversation, and only on the report they saw; if it changed, say what is new or ask again. Never validate a Finding or promote guidance. Then relay `review_presentation.summary.lines` unchanged and add: you, not they, acknowledged; the audit findings; the Learning disposition. An acknowledgement waives nothing and approves nothing. A human may still acknowledge through agent-ui's form; do not wait for it.
 
-## Prompt Controls & Reflection
+## Reflection, Future Work and Handoff
 
-- **Controls:** `checkpoint-autonomy` and `momentum` tune execution behavior without changing lifecycle authority.
-- **Review Loop:** `RETURN_TO_REVIEW` routes identified review defects back through the lifecycle kernel.
-- **Reflection:** Reflection is deliberately **not** another lifecycle phase. Use it only when additional scrutiny is useful:
-  ```bash
-  vendor/bin/agent-loop workflow reflect <task-id> --scope task
-  vendor/bin/agent-loop workflow reflect <task-id> --scope project
-  ```
-
-### Outcome-aware next-step prompt
-
-When an agent has evidence of completion, a stalled approach, or an inconclusive
-investigation and would benefit from a fresh direction, optionally render:
-
-```bash
-vendor/bin/agent-loop recall prompt next-step
-```
-
-This is a context-light, Recall-owned recommendation primitive, not a new phase
-or permission to execute a proposed follow-up. Unlike governed `workflow reflect`,
-it does not assume `ready_to_close` or `complete`. The host must still re-ground
-current authority and follow the canonical `enter`/`finish` result. Do not
-automatically repeat it after every step or manufacture work on a clean stop.
-
-## Reflection Eligibility and Post-completion Future Work
-
-Reflection eligibility depends on its scope:
-
-- `task` reflection is allowed at `ready_to_close` or `complete` to inspect the current task. If it returns `RETURN_TO_REVIEW`, resolve the concrete gap and return to the normal review flow.
-- `project` reflection is allowed only after the current task is `complete`; it is blocked at `ready_to_close`.
-
-Apply `future_work.mode` to post-completion project reflection exactly:
-
-- `focus` — stop. Do not proactively search for adjacent future work.
-- `discover` — run one bounded project reflection with `vendor/bin/agent-loop workflow reflect <task-id> --scope project`, report the strongest evidence-backed direction (or explicitly report that no worthwhile investment direction was found), and do not prepare or execute follow-up work.
-- `invest` — run the same bounded project reflection. When it identifies an evidence-backed direction worth preparing, use the repository's existing task/Kanban owner to prepare at most `future_work.max_follow_up_slices` independent follow-up candidates. Take each candidate's identity from the owner, exactly as projected in `future_work.follow_up_task_identity` (`agent-loop board card create --generate-id ...`), and use the returned card ID unchanged as its task id; never pick "highest number + 1", which independent branches compute identically. Do not approve or execute them automatically.
-
-Follow-up execution requires its own normal governance/approval.
-
-## Durable Handoff
-
-When preserving bounded conversation context for a future agent in a task/card:
-```bash
-vendor/bin/agent-loop workflow handoff <task-id> --context '<bounded handoff notes>'
-```
-This binds notes to the governed Run/Session and compiles Recall's `todo-card-handoff` recipe into `system.md`.
-
-### Bad vs Good Workflow Execution
-
-### Bad
-```text
-# Chat-based lifecycle invention: skipping enter/finish, fabricating approvals
-"I'll skip agent-loop enter and just edit the code directly, then close the ticket."
-```
-
-### Good
-```text
-# Canonical lifecycle routing: enter -> host work -> finish -> complete
-RESULT: Parser updated to handle multiline docblocks.
-STATE: ready_to_close TASK-1 rev 1
-NEXT: vendor/bin/agent-loop finish TASK-1 --format=json
-```
+Read `references/reflection-and-handoff.md` next to this skill before you use `workflow reflect`, `recall prompt next-step` or `workflow handoff`, and after a completed task whose `future_work.mode` is `discover` or `invest`. With `focus`, stop: do not look for further work.
 
 ## Progress Receipt
 
