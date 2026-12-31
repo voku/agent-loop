@@ -284,6 +284,15 @@ final readonly class GitWorkTree
         return $remotes;
     }
 
+    /** Whether both are the same directory of one repository, in one or two of its worktrees. */
+    public static function sameDirectoryInWorktrees(string $directory, string $other): bool
+    {
+        $command = ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir', '--show-prefix'];
+        $shared = self::ask($directory, $command, true);
+
+        return $shared !== null && $shared !== '' && $shared === self::ask($other, $command, true);
+    }
+
     /** The directory of the repository that holds the existing $path (links followed), or null when none does. */
     public static function repositoryDirectory(string $path): ?string
     {
