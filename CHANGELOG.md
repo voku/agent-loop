@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-31
+
 ### Added
 
 - `workflow explain <task-id> --saved --format json` returns the explanation that the agent saved for a decision, checked against the decision that is pending now. It writes nothing, so an app can show the explanation beside the decision.
