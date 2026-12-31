@@ -9,7 +9,7 @@ use RuntimeException;
 use stdClass;
 
 /**
- * Narrow, locked, atomic writer for an explicitly accepted language setting.
+ * Narrow, locked, atomic writer for explicitly accepted settings of `.agent-loop/init.json`.
  * Never writes to unrelated project files or executes project-owned code.
  */
 final readonly class InitLanguageConfigWriter
@@ -44,16 +44,47 @@ final readonly class InitLanguageConfigWriter
             if (!hash_equals($expectedEvidenceSha256, $actual)) {
                 throw new RuntimeException('Setup config changed before write; refresh the reviewed plan.');
             }
-            $object = $this->decodeConfig($original);
+            $object = $this->decode($original);
             $object->planning ??= new stdClass();
             if (!$object->planning instanceof stdClass) {
                 throw new RuntimeException('Existing planning config is not an object.');
             }
             $object->planning->{$key} = $value;
-            $updated = json_encode($object, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+            $updated = $this->encode($object, $original);
             $this->publishAtomic($directory, $target, $original, $updated);
             return 'applied';
         });
+    }
+
+    /**
+     * Publishes the reviewed result of a wizard's answers, or refuses when the file or that result changed since.
+     *
+     * @return 'applied'|'unchanged'
+     */
+    public function applyAnswers(string $answersFile, string $expectedEvidenceSha256): string
+    {
+        return $this->locked(function (string $root, string $directory) use ($answersFile, $expectedEvidenceSha256): string {
+            $plan = (new InitAnswersPlan($root))->inspect($answersFile);
+            if (!hash_equals($plan['evidence_sha256'], $expectedEvidenceSha256)) {
+                throw new RuntimeException('The setup config, the answers or the result changed since review; run the preview again.');
+            }
+            if ($plan['updated'] === null || $plan['updated'] === $plan['original']) {
+                return 'unchanged';
+            }
+            $this->publishAtomic($directory, $directory . '/init.json', $plan['original'], $plan['updated']);
+
+            return 'applied';
+        });
+    }
+
+    /** The current bytes of the project's init.json, or null without one. Refuses what no setup command may replace. */
+    public function read(): ?string
+    {
+        $root = realpath($this->rootPath);
+        $directory = $root . '/.agent-loop';
+        $this->assertSafeDirectory($directory);
+
+        return $this->readTarget($directory . '/init.json');
     }
 
     /** @param callable(string, string): ('applied'|'unchanged') $action
@@ -120,7 +151,7 @@ final readonly class InitLanguageConfigWriter
 
     private function withLanguage(?string $original, string $language): string
     {
-        $object = $this->decodeConfig($original);
+        $object = $this->decode($original);
         if (!property_exists($object, 'prompting')) {
             $object->prompting = new stdClass();
         }
@@ -129,7 +160,7 @@ final readonly class InitLanguageConfigWriter
         }
         $object->prompting->language = strtolower($language);
 
-        return json_encode($object, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+        return $this->encode($object, $original);
     }
 
     private function publishAtomic(string $directory, string $target, ?string $original, string $updated): void
@@ -203,7 +234,22 @@ final readonly class InitLanguageConfigWriter
         return $content;
     }
 
-    private function decodeConfig(?string $raw): stdClass
+    /** Keeps the indentation and the characters of the file, so that a commit shows only the changed settings. */
+    public function encode(stdClass $config, ?string $original): string
+    {
+        $json = json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR) . "\n";
+        if ($original === null || preg_match('/\A\{\r?\n( {2}|\t)"/', $original, $match) !== 1) {
+            return $json;
+        }
+
+        return (string) preg_replace_callback(
+            '/^(?: {4})+/m',
+            static fn (array $spaces): string => str_repeat($match[1], intdiv(strlen($spaces[0]), 4)),
+            $json,
+        );
+    }
+
+    public function decode(?string $raw): stdClass
     {
         if ($raw === null) {
             return (object) ['version' => 1];

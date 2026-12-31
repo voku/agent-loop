@@ -66,6 +66,9 @@ final class InitWizardCommandTest extends TestCase
         $payload = json_decode($first, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(InitWizardCommand::SCHEMA, $payload['schema']);
         self::assertSame(14, $payload['version']);
+        foreach ($payload['questions'] as $question) {
+            self::assertNotSame('', $question['consequence']);
+        }
         $order = array_merge(array_column($payload['questions'], 'order', 'id'), array_column($payload['skipped'], 'order', 'id'));
         asort($order);
         self::assertSame(InitWizardCommand::QUESTION_IDS, array_keys($order), 'Asked and skipped questions keep their fixed positions.');
