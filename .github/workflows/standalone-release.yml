@@ -210,18 +210,39 @@ jobs:
             [ -f "source/$component/LICENSE" ] && cp "source/$component/LICENSE" "$out/${component}_LICENSE.txt"
           done
           [ -d source/sqlite ] && printf '%s\n' 'SQLite is in the public domain (https://sqlite.org/copyright.html).' >"$out/sqlite_PUBLIC_DOMAIN.txt"
-          # Linux builds link musl and zig's compiler-rt; spc does not dump the toolchain's licences.
+          # PHP compiles other projects' code into itself; spc dumps only PHP's own licence. Take every licence file
+          # in its source except those of parts SPC_EXTENSIONS and the CLI do not build, so a new one is not missed.
+          php_src=source/php-src
+          cp "$php_src/README.REDIST.BINS" "$out/php-src_README.REDIST.BINS.txt"
+          for file in $(cd "$php_src" && find Zend TSRM main ext sapi \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) -type f \
+              -not -path '*/tests/*' -not -path 'ext/bcmath/*' -not -path 'ext/dom/*' -not -path 'ext/opcache/*' -not -path 'sapi/fpm/*' | sort); do
+            name=$(dirname "$file" | tr / -)
+            cp "$php_src/$file" "$out/php-src_${name}_$(basename "${file%.*}").txt"
+          done
+          # These two have their licence only in the header of the source file.
+          sed '/\*\//q' "$php_src/ext/pcre/pcre2lib/sljit/sljitLir.c" >"$out/php-src_ext-pcre-sljit_LICENSE.txt"
+          sed '/\*\//q' "$php_src/ext/hash/hash_sha_ni.c" >"$out/php-src_ext-hash-libcperciva_LICENSE.txt"
+          # Linux builds link musl, LLVM's C++ runtime and compiler-rt; spc does not dump the toolchain's licences.
           if [ "$(uname -s)" = Linux ]; then
             musl=$(find . -path '*/libc/musl/COPYRIGHT' -print -quit)
             zig=$(find . -name LICENSE -path '*zig*' -maxdepth 4 -print -quit)
             [ -n "$musl" ] && [ -n "$zig" ] || { echo "musl or zig licence not found" >&2; exit 1; }
             cp "$musl" "$out/musl_COPYRIGHT.txt"
             cp "$zig" "$out/zig_LICENSE.txt"
+            for library in libcxx libcxxabi libunwind; do
+              cp "$(dirname "$zig")/lib/$library/LICENSE.TXT" "$out/llvm-${library}_LICENSE.txt"
+            done
+            cp source/llvm-compiler-rt/compiler-rt/LICENSE.TXT "$out/llvm-compiler-rt_LICENSE.txt"
           fi
           ls "$out"
           missing=""
-          for component in php-src openssl libiconv icu zlib sqlite; do
+          for component in php-src_LICENSE php-src_ext-fileinfo-libmagic php-src_ext-mbstring-libmbfl php-src_ext-date-lib \
+              php-src_Zend-asm php-src_ext-standard-libavifinfo openssl libiconv icu zlib sqlite; do
             ls "$out" | grep -q "^$component" || missing="$missing $component"
+          done
+          grep -q '^PCRE2 LICENCE' "$out/php-src_README.REDIST.BINS.txt" || missing="$missing pcre2"
+          for file in "$out"/php-src_ext-pcre-sljit_LICENSE.txt "$out"/php-src_ext-hash-libcperciva_LICENSE.txt; do
+            grep -q 'Redistribution and use' "$file" || missing="$missing $(basename "$file")"
           done
           if [ -n "$missing" ]; then
             echo "No licence for:$missing" >&2
