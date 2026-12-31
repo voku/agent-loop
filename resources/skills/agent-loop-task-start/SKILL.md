@@ -11,11 +11,9 @@ metadata:
 
 ## Pre-Lifecycle Workspace Bootstrap
 
-A fresh or isolated coding host may receive a checkout that cannot yet execute the repository's declared workflow. Restore only the minimum reversible environment needed to make that workflow runnable before interpreting its absence as a workflow failure. Typical bootstrap work includes inspecting the current worktree/remotes, fetching or reconstructing the obvious public repository remote, installing already-declared Composer dependencies, obtaining required public sibling checkouts for cross-package work, discovering available host/GitHub capabilities without printing credentials, and establishing an isolated branch or worktree before implementation.
+A fresh or isolated checkout may lack `vendor/`, the public remote, a sibling checkout, `gh`, push credentials or a preferred PR helper. None of these alone blocks a task. Restore only what the repository's declared workflow needs to run: inspect the worktree and remotes, fetch or add the public repository remote, install the already-declared Composer dependencies, get required public sibling checkouts, find out which host/GitHub capabilities there are without printing credentials, and create an isolated branch or worktree.
 
-This bootstrap is outside the governed product-mutation boundary: it does not create or approve a Contract, Session, Recall, Finding, proposal, or other owner state, and it does not authorize product-code changes. Once the lifecycle CLI is runnable and an isolated implementation workspace exists, return immediately to the governed front door below.
-
-Do not declare a task blocked merely because `vendor/`, an expected public remote, `gh`, push credentials, or one preferred PR helper is missing. Recover safe local bootstrap first. If remote mutation remains unavailable, continue all useful local inspection, implementation, validation, commits, and dogfood preparation that current authority permits.
+This bootstrap creates or approves no owner state (Contract, Session, Recall, Finding, proposal) and authorizes no product-code change. As soon as the lifecycle CLI runs and an isolated workspace exists, continue with the front door below. When remote mutation stays unavailable, continue all local inspection, implementation, validation and commits that current authority permits.
 
 ## Start Through The Front Door
 
@@ -65,40 +63,23 @@ A PLAN must carry enough durable intent that future agents do not need the chat 
 - **Scope (`--file` / `--scope`):** Smallest stable boundary containing the change (single file or cohesive component directory plus tests; never the entire repo root).
 Before requesting Contract approval, identify the behavior being changed and inspect existing tests that assert it, including CLI inputs, persisted fields, outputs and error cases. Include affected test files and directly required companion files, such as the translation catalog for changed user-facing text, in the proposed scope. Inspect the owning integration rather than waiting for a test failure to reveal an obvious companion. Treat filename matches and search hits as leads, not proof of affected behavior.
 
-With `enter TASK --request '<task description>' --format=json`, inspect the available ranked Map candidates, bounded structural slices and blind spots before proposing scope. When the *separate, optional developer tool* `itp-context-source-hints` is installed, run it against relevant exact PHP files from those Map results (for example `vendor/bin/itp-context-source-hints --root=. --file=src/Ui/View.php`). It returns bounded, syntax-only `#[Rule]` identifiers and source digests, without loading project rule definitions. Do not infer absent dependencies from unavailable or stale Map evidence, absent ITP tooling, or a rule-free file.
+With `enter TASK --request '<task description>' --format=json`, inspect the ranked Map candidates, structural slices and blind spots before proposing scope. Also inspect behavior assertions, CLI, browser, JavaScript/TypeScript, build, deployment and runtime integration when relevant. Only grounded dependencies belong in the proposed scope.
 
-Read the referenced rule enum source to verify `verifiedBy` tests, `refs` (including ADRs) and `changeGuidance`. Also inspect behavior assertions, CLI, browser, JavaScript/TypeScript, build, deployment and runtime integration when relevant. Only grounded dependencies belong in the proposed scope. After approval, the host may run the same ITP developer tool against exact PHP files from the approved Contract and use the results as low-authority context. Loop production code must not call ITP or depend on dev-only metadata; the developer tool remains optional and cannot change Contract authority. JavaScript/TypeScript does not yet have equivalent native ITP attributes.
+Before planning, name the callers and tests that the change affects, and any other reader of a persisted field it changes, and read those tests' assertions before choosing scope. Choose the tool as `agent-loop-investigate` says. With a current Map, one way is `vendor/bin/agent-loop enter <task-id> --target '<Class>::$property' --target '<Class>::method' --format=json`: it returns the declaring file and the test/source files that reference it under `references.target_evidence` (authority `none`, bounded, never scope). Name the persisted field or method whose behavior changes, not only the class.
 
-Before planning, name the callers and tests that the change affects, and any other reader of a persisted field it changes, and read those tests' assertions before choosing scope. Choose the tool as `agent-loop-investigate` says. With a current Map, one way is `vendor/bin/agent-loop enter <task-id> --target '<Class>::$property' --target '<Class>::method' --format=json`: it returns the declaring file and the test/source files whose resolved relations reference it under `references.target_evidence` (authority `none`, bounded, never scope). Name the persisted field or method whose behavior changes, not only the class, and treat an abstention or an empty list as missing evidence, not as "no affected tests". A row with `references: not_indexed_for_language` (for example TypeScript) means the Map has no reference index for that language, a capability gap rather than evidence: search the repository by hand (for example `git grep` for the symbol) and read the matching tests before choosing scope. For listed PHP files, the optional `itp-context-source-hints` developer tool above reports any `#[Rule]` identifiers to verify.
-For a required **scope-only** expansion after approval, batch paths with
-`workflow plan TASK --by ACTOR --supersede --add-scope PATH` (repeat
-`--add-scope` for each path). This preserves the Goal, validation,
-acceptance and other Contract intent. A revision that needs a new approval
-drops any active working Session; a carried revision (below) keeps the Session
-of an open Run.
-When a review or a clarification shows that one acceptance criterion claims
-more than was meant, supersede with that criterion reworded and nothing else
-changed. It is a new revision that needs its own approval, never a new reading
-of the approved one.
-When every added path is a file matching the project's
-`contract.focused_test_paths` globs, as committed at the Contract base commit,
-the new revision carries the current approval only when the Run lifecycle
-allows it: the approved revision uses the `standard` execution profile and its
-Run was not retired or closed. Decide from the `workflow plan` result, not
-from the file names. A carried revision reports `approval.state: "carried"`
-with `approval.carried_from_revision` (text: "approval carried from revision N")
-and routes to `enter`, with no new human approval recorded; `enter` then
-continues the open Run at its current stage (`"run_transition": "continued"`).
-A Run whose Session is done or dropped is replaced instead. Any other result
-routes to `decision_required`: it is an unapproved revision, so present the
-revised scope for named human approval before resuming. A `[WARN]` line names
-the reason when owner state could not be read, the committed
-`focused_test_paths` config has a problem, or the current Run refuses the carry
-(for example a recorded Learning decision or an unapplied Attention resolution);
-a retired or closed Run, a
-non-standard profile or a path that does not match is refused without one.
-Never exempt scripts, documentation or tests from scope authority
-automatically.
+Stale or unavailable Map evidence, an abstention, an empty list or `references: not_indexed_for_language` (for example TypeScript) is missing evidence, not "no affected tests". Then search the repository by hand (for example `git grep` for the symbol) and read the matching tests before choosing scope.
+
+When the optional developer tool `itp-context-source-hints` is installed, run it on the relevant PHP files, before the plan and, when useful, on the files of the approved Contract (`vendor/bin/itp-context-source-hints --root=. --file=src/Ui/View.php`). It prints `#[Rule]` identifiers and source digests. Read the source of the rule enum for `verifiedBy` tests, `refs` (including ADRs) and `changeGuidance`. This is low-authority context: it never changes Contract authority, and a missing tool or a file without rules proves nothing.
+
+For a required **scope-only** expansion after approval, add all paths in one command:
+`workflow plan TASK --by ACTOR --supersede --add-scope PATH` (repeat `--add-scope` for each path). Goal, validation, acceptance and other Contract intent stay. When a review or a clarification shows that one acceptance criterion claims more than was meant, supersede with that criterion reworded and nothing else changed. It is a new revision that needs its own approval, never a new reading of the approved one.
+
+When every added path matches the project's `contract.focused_test_paths`, the new revision carries the current approval as long as the approved revision and its Run allow it. Decide from the `workflow plan` result, not from the file names:
+
+- `approval.state: "carried"`: no new human approval is needed. Continue with `enter`, which continues the open Run.
+- Any other result routes to `decision_required`: it is an unapproved revision and drops the active working Session. Present the revised scope for named human approval before resuming. A `[WARN]` line, when there is one, says why the approval was not carried.
+
+Never exempt scripts, documentation or tests from scope authority automatically.
 
 - **Validation (`--validation`):** Real executable command (`composer ci` or focused test), one command per flag. `finish` needs passing evidence for each entry on its own, so a `;`, `&&` or `||` chain is a single all-or-nothing obligation that tends to fail late and force a new Contract revision with a new approval; `workflow plan` warns about it.
 - **Acceptance:** Specific outcome criteria that must hold. With the PLAN template, `enter` returns Recall's `acceptance-criteria` recipe under `references.acceptance_criteria_prompt` (text output prints it): apply it to every criterion before `workflow plan`.
