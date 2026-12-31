@@ -9,6 +9,7 @@ use LogicException;
 use Throwable;
 use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\CardId;
+use voku\AgentKanban\Domain\CardMove;
 use voku\AgentLoop\Execution\AttentionKind;
 use voku\AgentLoop\Execution\AttentionRequest;
 use voku\AgentLoop\Execution\ExecutionGateway;
@@ -488,7 +489,7 @@ final readonly class WorkflowHumanDecisionProjector
      * governed_run, contract_revision and contract_status select the give-up commands the card offers.
      *
      * @param list<array{code: string, owner: string, message: string}> $blockers
-     * @return array{code: string, card_id: string, reason: string, archive_disposition: string|null, board_selector: string, governed_run: bool, governed_run_id: string|null, contract_revision: int|null, contract_status: string|null, resume_command: string|null, resume: array{lane: string, card_revision: string, board: string|null}|null}|null
+     * @return array{code: string, card_id: string, reason: string, archive_disposition: string|null, board_selector: string, governed_run: bool, governed_run_id: string|null, contract_revision: int|null, contract_status: string|null, resume_command: string|null, resume: array{lane: string, card_revision: string, board: string|null}|null, moved: array{by: string, from: string, to: string}|null}|null
      */
     private function taskValidity(string $taskId, array $blockers): ?array
     {
@@ -523,11 +524,30 @@ final readonly class WorkflowHumanDecisionProjector
                     // #1406: the move that continues a card a named human paused, in a named human's name.
                     'resume_command' => $reason === 'card_paused' ? $this->resumeCommand($taskId) : null,
                     'resume' => $reason === 'card_paused' ? $this->resume($taskId) : null,
+                    'moved' => $reason === 'card_paused' ? $this->moved($taskId) : null,
                 ];
             }
         }
 
         return null;
+    }
+
+    /**
+     * Who moved the card out of work, and between which lanes; null when the card does not say it.
+     *
+     * @return array{by: string, from: string, to: string}|null
+     */
+    private function moved(string $taskId): ?array
+    {
+        $card = BoardRunSync::listedCard($this->rootPath, $taskId, $this->board)['card'] ?? null;
+        $by = $card === null ? null : BoardRunSync::pausedBy($card);
+        $from = $card === null ? null : CardMove::movedFrom($card);
+
+        return $card === null || $by === null || $from === null ? null : [
+            'by' => InitConfigLoader::untrustedValue($by),
+            'from' => $from->toString(),
+            'to' => $card->lane->toString(),
+        ];
     }
 
     /**

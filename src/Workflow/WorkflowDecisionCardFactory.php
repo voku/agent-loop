@@ -658,11 +658,21 @@ final readonly class WorkflowDecisionCardFactory
                     $whyNow = ['kind' => 'task_validity', 'summary' => match ($reason) {
                         'card_dropped' => sprintf($this->t('Board card %s is archived with disposition `dropped`.'), $cardId),
                         'card_missing' => sprintf($this->t('Board card %s is neither on its board nor archived.'), $cardId),
-                        'card_paused' => sprintf($this->t('A named human moved board card %s out of work while its governed Run is open; agent-loop does not move it back.'), $cardId),
+                        'card_paused' => is_array($validity['moved'] ?? null)
+                            ? sprintf($this->t('%s moved board card %s from %s to %s while its governed Run is open; agent-loop does not move it back.'), $validity['moved']['by'], $cardId, $validity['moved']['from'], $validity['moved']['to'])
+                            : sprintf($this->t('A named human moved board card %s out of work while its governed Run is open; agent-loop does not move it back.'), $cardId),
                         'card_archived_unattributed' => sprintf($this->t('Board card %s is archived without the name of the human who archived it, or without a disposition, while its governed Run is open; agent-loop ends a Run on the board\'s word only for a named archive.'), $cardId),
                         'issue_provider_failed' => sprintf($this->t('The external issue provider failed to report whether the issue of board card %s is still active.'), $cardId),
                         default => sprintf($this->t('The external issue of board card %s is no longer active.'), $cardId),
                     }, 'changes' => $blockers];
+                    if (is_array($validity['moved'] ?? null)) {
+                        // The summary says who moved the card where, and each choice what it does and its command.
+                        $paused = $this->blockerMessages(array_filter(
+                            is_array($subject['blockers'] ?? null) ? $subject['blockers'] : [],
+                            static fn (mixed $blocker): bool => is_array($blocker) && ($blocker['code'] ?? null) === TaskValidity::CARD_PAUSED,
+                        ));
+                        $whyNow['restated'] = array_keys(array_intersect($blockers, $paused));
+                    }
                     $authorizes = $this->t('Nothing is approved here: continuing needs the board to want the task again; giving it up is recorded through agent-loop.');
                     $outOfScope = [$this->t('Any implementation, validation or close while the board does not want the task.')];
                     $choices = [$this->choice('human_authority', 'restore_card', $this->t('Continue the task'), match ($reason) {

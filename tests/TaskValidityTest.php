@@ -137,6 +137,7 @@ final class TaskValidityTest extends TestCase
             'contract_status' => 'approved',
             'resume_command' => null,
             'resume' => null,
+            'moved' => null,
         ], $decision['subject']['task_validity']);
         self::assertSame(['restore_card', 'supersede', 'stop'], array_column($decision['card']['choices'], 'id'));
         $giveUp = TaskValidity::giveUpCommands(self::TASK, null, 1, 'approved');
@@ -721,6 +722,12 @@ final class TaskValidityTest extends TestCase
         $resume = 'agent-loop board card move ' . self::TASK . ' --to=DOING --actor=<named-human>';
         self::assertSame('card_paused', $payload['human_decision']['subject']['task_validity']['reason']);
         self::assertSame($resume, $payload['human_decision']['subject']['task_validity']['resume_command']);
+        // The short text says who moved the card where. The commands stand with their choices, not in it.
+        $brief = implode("\n", $payload['human_decision']['brief']['lines']);
+        self::assertStringContainsString('lars moved board card ' . self::TASK . ' from DOING to READY while its governed Run is open', $brief);
+        self::assertStringNotContainsString('Blockers', $brief);
+        self::assertStringNotContainsString($runId, $brief);
+        self::assertStringContainsString($runId, $payload['human_decision']['card']['why_now']['changes'][0]);
         $choices = array_column($payload['human_decision']['card']['choices'], 'command', 'id');
         self::assertSame(['restore_card', 'retire_run', 'stop'], array_keys($choices));
         self::assertSame($resume, $choices['restore_card']);
