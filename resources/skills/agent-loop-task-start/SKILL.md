@@ -72,11 +72,11 @@ Stale or unavailable Map evidence, an abstention, an empty list or `references: 
 When the optional developer tool `itp-context-source-hints` is installed, run it on the relevant PHP files, before the plan and, when useful, on the files of the approved Contract (`vendor/bin/itp-context-source-hints --root=. --file=src/Ui/View.php`). It prints `#[Rule]` identifiers and source digests. Read the source of the rule enum for `verifiedBy` tests, `refs` (including ADRs) and `changeGuidance`. This is low-authority context: it never changes Contract authority, and a missing tool or a file without rules proves nothing.
 
 For a required **scope-only** expansion after approval, add all paths in one command:
-`workflow plan TASK --by ACTOR --supersede --add-scope PATH` (repeat `--add-scope` for each path). Goal, validation, acceptance and other Contract intent stay. When a review or a clarification shows that one acceptance criterion claims more than was meant, supersede with that criterion reworded and nothing else changed. It is a new revision that needs its own approval, never a new reading of the approved one.
+`vendor/bin/agent-loop workflow plan TASK --by ACTOR --supersede --add-scope PATH --format=json` (repeat `--add-scope` for each path). Goal, validation, acceptance and other Contract intent stay. When a review or a clarification shows that one acceptance criterion claims more than was meant, supersede with that criterion reworded and nothing else changed. It is a new revision that needs its own approval, never a new reading of the approved one.
 
 When every added path matches the project's `contract.focused_test_paths`, the new revision carries the current approval as long as the approved revision and its Run allow it. Decide from the `workflow plan` result, not from the file names:
 
-- `approval.state: "carried"`: no new human approval is needed. Continue with `enter`, which continues the open Run.
+- `approval.state: "carried"`: no new human approval is needed. Continue with `enter`: `run_transition` says whether it continues the open Run at its current stage or replaces it, for example because its Session was dropped.
 - Any other result routes to `decision_required`: it is an unapproved revision and drops the active working Session. Present the revised scope for named human approval before resuming. A `[WARN]` line, when there is one, says why the approval was not carried.
 
 Never exempt scripts, documentation or tests from scope authority automatically.
