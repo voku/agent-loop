@@ -169,6 +169,7 @@ return [
     'Decision required: the task\'s external issue is no longer active' => 'Entscheidung erforderlich: das externe Ticket der Aufgabe ist nicht mehr aktiv',
     'Board card %s is archived with disposition `dropped`.' => 'Die Board-Karte %s ist mit der Disposition `dropped` archiviert.',
     'Board card %s is neither on its board nor archived.' => 'Die Board-Karte %s ist weder auf ihrem Board noch archiviert.',
+    '%s moved board card %s from %s to %s while its governed Run is open; agent-loop does not move it back.' => '%s hat die Board-Karte %s von %s nach %s verschoben, während ihr governed Run offen ist; agent-loop schiebt sie nicht zurück.',
     'A named human moved board card %s out of work while its governed Run is open; agent-loop does not move it back.' => 'Ein Mensch hat die Board-Karte %s namentlich aus der Arbeit genommen, während ihr governed Run offen ist; agent-loop schiebt sie nicht zurück.',
     'Board card %s is archived without the name of the human who archived it, or without a disposition, while its governed Run is open; agent-loop ends a Run on the board\'s word only for a named archive.' => 'Die Board-Karte %s ist ohne den Namen des archivierenden Menschen oder ohne Disposition archiviert, während ihr governed Run offen ist; agent-loop beendet einen Run nur bei einem namentlichen Archiv auf Wort des Boards.',
     'The external issue provider failed to report whether the issue of board card %s is still active.' => 'Der Ticket-Provider konnte nicht melden, ob das Ticket der Board-Karte %s noch aktiv ist.',

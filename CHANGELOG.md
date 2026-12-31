@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Changed
+
+- When a person moved the card of an open Run out of work, the short text of the decision says who moved it, and from which lane to which. It no longer repeats that with the id of the Run and the commands of the choices; the full card still has them. `task_validity.moved` holds the same facts.
+
 ## [0.27.1] - 2026-12-31
 
 ### Added

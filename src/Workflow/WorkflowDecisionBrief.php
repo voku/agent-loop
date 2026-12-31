@@ -741,7 +741,9 @@ final readonly class WorkflowDecisionBrief
             default => $this->t('Blockers'),
         };
         // A deterministic stage's own check lines name commands: kept whole.
-        $this->entry($section, $label, $card->whyNow['changes'], $card->type === 'execution_attention');
+        // What the card states elsewhere is not said twice; the full card has it.
+        $changes = array_values(array_diff_key($card->whyNow['changes'], array_flip($card->whyNow['restated'] ?? [])));
+        $this->entry($section, $label, $changes, $card->type === 'execution_attention');
     }
 
     /**

@@ -42,6 +42,7 @@ use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\TaskValidity;
+use voku\AgentLoop\Workflow\WorkflowDecisionBrief;
 use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjection;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
@@ -137,6 +138,7 @@ final class TaskValidityTest extends TestCase
             'contract_status' => 'approved',
             'resume_command' => null,
             'resume' => null,
+            'moved' => null,
         ], $decision['subject']['task_validity']);
         self::assertSame(['restore_card', 'supersede', 'stop'], array_column($decision['card']['choices'], 'id'));
         $giveUp = TaskValidity::giveUpCommands(self::TASK, null, 1, 'approved');
@@ -721,6 +723,12 @@ final class TaskValidityTest extends TestCase
         $resume = 'agent-loop board card move ' . self::TASK . ' --to=DOING --actor=<named-human>';
         self::assertSame('card_paused', $payload['human_decision']['subject']['task_validity']['reason']);
         self::assertSame($resume, $payload['human_decision']['subject']['task_validity']['resume_command']);
+        // The short text says who moved the card where. The commands stand with their choices, not in it.
+        $brief = implode("\n", $payload['human_decision']['brief']['lines']);
+        self::assertStringContainsString('lars moved board card ' . self::TASK . ' from DOING to READY while its governed Run is open', $brief);
+        self::assertStringNotContainsString('Blockers', $brief);
+        self::assertStringNotContainsString($runId, $brief);
+        self::assertStringContainsString($runId, $payload['human_decision']['card']['why_now']['changes'][0]);
         $choices = array_column($payload['human_decision']['card']['choices'], 'command', 'id');
         self::assertSame(['restore_card', 'retire_run', 'stop'], array_keys($choices));
         self::assertSame($resume, $choices['restore_card']);
@@ -734,6 +742,36 @@ final class TaskValidityTest extends TestCase
         self::assertSame('lars', CardMove::movedBy($this->card()));
         self::assertNotContains(TaskValidity::CARD_PAUSED, array_column($payload['blockers'] ?? [], 'code'));
         self::assertSame($runId, (new GovernedRunStore($this->root))->find(self::TASK)?->runId, 'the task continues its Run');
+    }
+
+    /** Only the blocker says that the board needs a change first, so the short text keeps it when no move back exists. */
+    public function testTheShortTextOfAPausedTaskKeepsWhatNothingElseSays(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $path = $this->root . '/.agent-loop/todo/kanban.config.json';
+        $config = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($config);
+        $config['boards']['main']['transitions']['BLOCKED'] = [];
+        file_put_contents($path, json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+        $this->board(['move', self::TASK, '--to=BLOCKED', '--actor=lars']);
+
+        $decision = $this->frontDoor('enter')[1]['human_decision'];
+
+        self::assertSame(['by' => 'lars', 'from' => 'DOING', 'to' => 'BLOCKED'], $decision['subject']['task_validity']['moved']);
+        self::assertNull($decision['subject']['task_validity']['resume_command']);
+        self::assertStringContainsString('continuing needs the board changed first', preg_replace('/\s+/', ' ', implode("\n", $decision['brief']['lines'])) ?? '');
+
+        // Another blocker beside a pause that is told elsewhere stays, too.
+        $subject = $decision['subject'];
+        $subject['task_validity']['resume_command'] = 'agent-loop board card move ' . self::TASK . ' --to=DOING --actor=<named-human>';
+        $subject['blockers'] = [
+            ['code' => 'other.blocker', 'owner' => 'agent-loop', 'message' => 'The index is locked.'],
+            ['code' => TaskValidity::CARD_PAUSED, 'owner' => 'agent-loop', 'message' => 'The board paused the task.'],
+        ];
+        $card = WorkflowDecisionCardFactory::forRoot($this->root)->forDecision('human_authority', self::TASK, 'Board card paused.', $subject);
+        $brief = implode("\n", WorkflowDecisionBrief::forCard($card, $subject)['lines']);
+        self::assertStringContainsString('The index is locked.', $brief);
+        self::assertStringNotContainsString('The board paused the task.', $brief);
     }
 
     /**
