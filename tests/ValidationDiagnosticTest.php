@@ -309,5 +309,6 @@ final class ValidationDiagnosticTest extends TestCase
         yield 'an expected failure' => ["not ok 2 - later # todo\nnot ok 3 - reads \\# todo lists\n1..3\n", [['message' => 'reads \\# todo lists']]];
         yield 'a reason under another key' => ["not ok 1 - resolves address\n  ---\n  message: 'hostname is unknown'\n  severity: fail\n  ...\n", [['message' => 'resolves address: hostname is unknown']]];
         yield 'an error without a file' => ["src/a.rs:1:2: error: unused variable\nerror: cannot read config.toml\n", [['file' => 'src/a.rs', 'line' => 1, 'message' => 'unused variable'], ['message' => 'error: cannot read config.toml']]];
+        yield 'a crash after a problem' => ["main.go:7:2: unused result\npanic: no such rule\n", [['file' => 'main.go', 'line' => 7, 'message' => 'unused result'], ['message' => 'panic: no such rule']]];
     }
 }

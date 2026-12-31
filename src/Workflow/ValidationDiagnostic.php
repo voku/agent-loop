@@ -428,8 +428,8 @@ final readonly class ValidationDiagnostic
                     + ($problem->line === null ? [] : ['line' => $problem->line])
                     + ['message' => $problem->text . ($problem->rule === null ? '' : ' [' . $problem->rule . ']') . ($problem->tip === null ? '' : "\n" . $problem->tip)];
             }
-            // An error of the whole run belongs to no file, and can be the reason for the others.
-            foreach ($report->general ?? [] as $message) {
+            // An error of the whole run or a crash belongs to no file, and can be the reason for the others.
+            foreach (array_unique([...$report->general ?? [], ...array_filter([$report?->incomplete])]) as $message) {
                 $found[Problem::ERROR][] = ['message' => $message];
             }
         }
