@@ -40,7 +40,7 @@ final class ContractApprovalPolicyTest extends TestCase
      * `plan_text` changed when the brief began to say how to ask for a diagram of the change.
      */
     private const array GOLDEN = [
-        'plan' => 'f3c245e424b8179ec8a522ddc171ada783db973d9c16a7ad4e447e122c028c5e',
+        'plan' => 'd77a65b9d8c9002faec4cdbbd2f1dd41a91004f3ce27356e8c1ad047105ba710',
         'plan_text' => 'e8c9284b5866013c254019d804592feb88fcf64cf10ecdedb04121b27ba279be',
         'enter' => 'c5ba67d43cceac1865338fe408fdda65e27c644f6930b984389b3943b3c6dcdc',
         'approve' => 'afbb4e7dfa63929aa9d635afb699085729298a907f1fc7041cd47ca5f360abd1',

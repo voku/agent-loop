@@ -369,8 +369,26 @@ final class DecisionBriefTextOutputTest extends TestCase
         self::assertSame([], array_diff_key($short, $full), '--details adds only');
         self::assertArrayNotHasKey('card', $short['human_decision']);
         self::assertArrayHasKey('card', $full['human_decision']);
-        unset($full['human_decision']['card'], $full['human_decision']['brief']['blocks'], $full['human_decision']['brief']['human']['blocks'], $full['human_decision']['brief']['human']['lines']);
-        self::assertSame($full['human_decision'], $short['human_decision']);
+        self::assertSame($this->shortDecision($full['human_decision']), $short['human_decision']);
+    }
+
+    /**
+     * What the short answer keeps of a decision: everything but the card, with the text for the developer once.
+     *
+     * @param array<string, mixed> $decision the decision with --details
+     * @return array<string, mixed>
+     */
+    private function shortDecision(array $decision): array
+    {
+        $brief = $decision['brief'];
+        self::assertIsArray($brief);
+        self::assertIsArray($brief['human']);
+        self::assertNotSame('', $brief['human']['markdown']);
+        $brief['markdown'] = $brief['human']['markdown'];
+        unset($decision['card'], $brief['width'], $brief['lines'], $brief['render'], $brief['blocks'], $brief['human']);
+        $decision['brief'] = $brief;
+
+        return $decision;
     }
 
     /** @return iterable<string, array{string, list<string>}> */
@@ -411,7 +429,7 @@ final class DecisionBriefTextOutputTest extends TestCase
                 $short = json_decode(str_replace($other, '<root>', $this->plan('DEMO-2', [...self::PLAN, '--format=json'], $other)), true, 512, JSON_THROW_ON_ERROR);
                 $full = json_decode(str_replace($third, '<root>', $this->plan('DEMO-2', [...self::PLAN, '--format=json', '--details'], $third)), true, 512, JSON_THROW_ON_ERROR);
                 self::assertArrayHasKey('card', $full['human_decision']);
-                unset($full['human_decision']['card'], $full['human_decision']['brief']['blocks'], $full['human_decision']['brief']['human']['blocks'], $full['human_decision']['brief']['human']['lines']);
+                $full['human_decision'] = $this->shortDecision($full['human_decision']);
                 self::assertSame($full, $short);
             } finally {
                 exec('rm -rf ' . escapeshellarg($third));
