@@ -13,6 +13,7 @@
 ### Fixed
 
 - `repair` and `finish` name the file and line of a failed check in every language `agent-loop analyzers` can read, for example `tsc`, `go vet` or ESLint. Before, only PHP tools had a place, and others got the last lines of their output.
+- `repair` and `finish` name the tests that failed under `node --test` or another tool that prints TAP, with place and message. Before, they gave the counters at the end of the output.
 
 ## [0.26.10] - 2026-12-31
 

@@ -155,6 +155,12 @@ final class WorkflowFinishValidationTest extends TestCase
         yield 'a compiler behind npm' => ["\n> app@1.0.0 check\n> tsc --noEmit\n\n" . $tsc, "details: src/a.ts:49 - Type 'string' is not assignable to type 'number'. [TS2322]"];
         yield 'an error below a warning' => ["src/b.ts:4:1: warning: unused\n" . $tsc . "in/b.go:3:25: undefined: x\n", "details: src/a.ts:49 - Type 'string' is not assignable to type 'number'. [TS2322] (agent-loop repair FINISH-OUT shows more)"];
         yield 'a report in JSON' => ['[{"filePath":"/app/a.js","messages":[{"ruleId":"no-undef","severity":2,"message":"x is not defined.","line":3}]}]', 'details: /app/a.js:3 - x is not defined. [no-undef]'];
+        $group = "# Subtest: a group\n    not ok 1 - adds\n      ---\n      location: '/app/a.test.ts:3:29'\n      error: |-\n        not equal:\n        \n        2 !== 3\n      code: 'ERR_ASSERTION'\n      ...\n"
+            . "not ok 1 - a group\n  ---\n  location: '/app/a.test.ts:2:1'\n  failureType: 'subtestsFailed'\n  ...\nnot ok 2 - later # TODO\n";
+        yield 'node --test, captured' => ["TAP version 13\nnot ok 3 - says \"no\"\n  ---\n  location: '/app/b.test.ts:7:1'\n  error: \"no: such 'thing'\"\n  ...\n# fail 1\n", "details: /app/b.test.ts:7 - says \"no\": no: such 'thing'"];
+        yield 'a failed test in a group' => [$group . "# fail 1\n", 'details: /app/a.test.ts:3 - adds: not equal: (agent-loop repair FINISH-OUT shows more)'];
+        yield 'node --test as a list' => ["✖ adds (1.1ms)\n\n✖ failing tests:\n\ntest at a.test.ts:2:1\n✖ adds (1.1ms)\n  Error: 2 is not 3\n      at Test.run (node:internal:1:2) {\n    code: 'X'\n  }\n", 'details: a.test.ts:2 - adds: Error: 2 is not 3'];
+        yield 'any other TAP' => ["1..2\nok 1 adds\nnot ok 2 divides\n# 1 of 2 failed\n", 'details: divides'];
         // A warning need not be why it failed.
         yield 'only a warning' => ["src/b.ts:4:1: warning: unused\n0 of 3 bundles written\n", 'details: src/b.ts:4:1: warning: unused | 0 of 3 bundles written'];
     }
