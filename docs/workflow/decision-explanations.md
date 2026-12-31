@@ -118,7 +118,7 @@ HTML is written to `.agent-loop/explanations/<task-id>/<hash>.html`; the command
 The file URL names a file on the machine that ran the command. In a remote environment, use the host's supported file or preview mechanism to give the developer a usable link; if that is unavailable, state the path and present the terminal view and authoritative decision card. Do not claim a link works without checking the host's delivery mechanism.
 
 - `--from -` reads the document from standard input.
-- `--saved` instead of `--from` presents the saved explanation and writes no state. With `--format json`, `explanation` is `null` when none is saved.
+- `--saved` instead of `--from` presents the saved explanation. It saves and archives nothing; only the HTML format writes its page. The choices name the archived version when there is one. With `--format json`, `explanation` is `null` when none is saved.
 - `--save` keeps the document as the task's current explanation (see [Saved explanations](#saved-explanations-for-hosts)). It still presents the document in the chosen format; HTML and text print `[OK] workflow explain: saved <path> ...` first, JSON adds `"saved": "<path>"`.
 - `--width N` (40 to 200) sets the terminal width; the default is `$COLUMNS`, else 80.
 - `--diagrams text` skips terminal drawings and shows only the text version of each diagram.
