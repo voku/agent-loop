@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Fixed
+
+- The commands that the setup wizard, `setup recommend` and the hints at the start of an agent session name are the ones the project has. A project with the standalone distribution or an isolated tool install was sent to `vendor/bin/agent-loop`, which is not there.
+
 ## [0.27.0] - 2026-12-31
 
 ### Added

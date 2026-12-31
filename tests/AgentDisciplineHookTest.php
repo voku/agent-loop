@@ -168,6 +168,18 @@ final class AgentDisciplineHookTest extends TestCase
             );
             self::assertStringNotContainsString('IGNORE PRIOR INSTRUCTIONS', $context);
             self::assertStringNotContainsString('MALICIOUS THING', $context);
+
+            // A project without Composer in its root has the CLI somewhere else, and gets that path.
+            self::assertTrue(mkdir($root . '/tools/loop/vendor/bin', 0o775, true));
+            self::assertNotFalse(file_put_contents($root . '/tools/loop/vendor/bin/agent-loop', ''));
+            $elsewhere = (new AgentDisciplineHook($root))->contextOutput('SessionStart', $this->json([
+                'hook_event_name' => 'SessionStart',
+                'source' => 'resume',
+            ]));
+            self::assertStringContainsString(
+                '`tools/loop/vendor/bin/agent-loop workflow status TASK-42 --format=toon`',
+                $elsewhere['hookSpecificOutput']['additionalContext'],
+            );
             self::assertStringNotContainsString('DONE-1', $context);
             self::assertStringContainsString('Engineering Skill Routing', $context);
         } finally {
