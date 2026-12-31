@@ -8,15 +8,25 @@
 [![PHP Version Require](https://poser.pugx.org/voku/agent-loop/require/php)](https://packagist.org/packages/voku/agent-loop)
 [![GitHub Stars](https://img.shields.io/github/stars/voku/agent-loop?style=flat-square)](https://github.com/voku/agent-loop/stargazers)
 
-**Agent Loop is an AI coding workflow for existing PHP projects.** Keep the
+**Agent Loop is an AI coding workflow for existing projects.** Keep the
 agent and tools you already use. Give the agent an approved Contract, let it
 follow one explicit next action, and require evidence before it says “done”.
 
-PHP is the focus for 1.0, including legacy projects. Start with the project's
-Composer scripts, tests and static analysis where configured. Configured
-commands for other languages still work; a first-class setup for every
-language is not a 1.0 goal. Follow the
-[PHP task walkthrough](docs/quick-start.md#existing-composer-project-one-governed-task-end-to-end).
+The workflow is the same for every language: a Contract, a Run, a review, and
+any command as a check. How much more Agent Loop knows depends on the language:
+
+| | Errors of a checker, on their lines | Declarations in the map |
+| --- | --- | --- |
+| PHP | yes | yes, with callers when built with PHPStan |
+| TypeScript, JavaScript | yes | yes, without callers |
+| HTML, CSS | yes | no, connected files are named |
+| Python, Go, Rust, Blood | yes | no |
+| Java, Kotlin | yes, after you name the command | no |
+
+[Analyzers](docs/reference/analyzers.md) lists the checkers. Planned refactorings
+(`agent-loop edit`) are for PHP only. Start with the
+[PHP task walkthrough](docs/quick-start.md#existing-composer-project-one-governed-task-end-to-end)
+or with [Non-PHP projects](docs/reference/non-php-projects.md).
 
 You get:
 
