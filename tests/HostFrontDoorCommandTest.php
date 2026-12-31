@@ -357,6 +357,29 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertSame($before, $this->snapshotFiles(), 'enter must not modify governed workflow artifacts.');
     }
 
+    public function testOpenLineNotesOfTheTaskAreNamedAndChangeNothingElse(): void
+    {
+        $this->prepareGovernedRun(withCloseEvidence: true);
+        $plain = $this->json($this->runBinary(['enter', 'ABC-123', '--format=json'])['stdout']);
+        self::assertStringNotContainsString('line_notes', json_encode($plain, JSON_THROW_ON_ERROR));
+        file_put_contents($this->root . '/noted.txt', "one\n");
+        foreach (['ABC-123', 'OTHER-1'] as $task) {
+            self::assertSame(0, $this->runBinary(['line-notes', 'add', '--file=noted.txt', '--line=1', '--text=Why?', '--by=Lars', '--task=' . $task])['exit']);
+        }
+        unlink($this->root . '/noted.txt');
+
+        $enter = $this->json($this->runBinary(['enter', 'ABC-123', '--format=json'])['stdout']);
+        $warnings = array_values(array_filter($enter['warnings'], static fn (array $warning): bool => $warning['code'] === 'enter.line_notes_open'));
+        self::assertCount(1, $warnings);
+        self::assertStringContainsString('1 open note(s)', $warnings[0]['message']);
+        self::assertSame($plain['next_action'], $enter['next_action']);
+
+        $finish = $this->json($this->runBinary(['finish', 'ABC-123', '--format=json'])['stdout']);
+        self::assertTrue($finish['complete']);
+        self::assertSame(['finish.line_notes_open'], array_column($finish['warnings'], 'code'));
+        self::assertStringContainsString('[WARN] The developer left 1 open note(s)', $this->runBinary(['finish', 'ABC-123'])['stdout']);
+    }
+
     public function testReadyToCloseCannotReopenMutationAndFinishClosesOrdinaryRun(): void
     {
         [, $session] = $this->prepareGovernedRun(withCloseEvidence: true);
