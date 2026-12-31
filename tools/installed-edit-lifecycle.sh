@@ -133,7 +133,7 @@ else
 fi
 if [ -n "${LOOP_REPO:-}" ]; then
   # Installed-consumer mode: agent-loop (path) and the released agent-map (path) are installed as a consuming project
-  # would; voku/agent-edit resolves from Packagist through agent-loop's own composer.json requirement.
+  # would; voku/agent-edit resolves from Packagist, in the versions that agent-loop's own composer.json does not exclude.
   jq -n \
     --argjson psr4 "{${psr4}}" \
     --arg loop "$LOOP_REPO" \
@@ -142,7 +142,7 @@ if [ -n "${LOOP_REPO:-}" ]; then
     '{
       name: "voku/installed-edit-lifecycle-consumer",
       type: "project",
-      "require-dev": {"phpstan/phpstan": "^2.2", "voku/agent-loop": "dev-main"},
+      "require-dev": {"phpstan/phpstan": "^2.2", "voku/agent-edit": "*", "voku/agent-loop": "dev-main"},
       repositories: [
         {type: "path", url: $loop, options: {symlink: false, versions: {"voku/agent-loop": "dev-main"}}},
         {type: "path", url: $map, options: {symlink: false, versions: {"voku/agent-map": $map_version}}}
@@ -155,7 +155,7 @@ if [ -n "${LOOP_REPO:-}" ]; then
     }' > composer.json
   composer update --no-interaction --prefer-dist --no-progress --no-ansi
   composer show voku/agent-edit --format=json > resolved-agent-edit.json
-  # Composer resolved the version inside Loop's own composer.json constraint; this only proves it came from a tagged release.
+  # Composer resolved the version that Loop's own composer.json allows; this only proves it came from a tagged release.
   # The pattern must not hard-code a minor: it silently failed every installed job when agent-edit went from 0.4.x to 0.5.0.
   jq -e '(.versions | length) == 1 and (.versions[0] | test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' resolved-agent-edit.json >/dev/null
 else

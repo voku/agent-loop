@@ -571,8 +571,8 @@ final class AgentDisciplineHookTest extends TestCase
     /** @return iterable<string, array{string, string}> */
     public static function discouragedShellToolProvider(): iterable
     {
-        yield 'sed in-place short option' => ['sed -i "s/old/new/" src/Foo.php', 'Use agent-loop edit'];
-        yield 'sed in-place long option' => ['sed --in-place=".bak" "s/old/new/" src/Foo.php', 'Use agent-loop edit'];
+        yield 'sed in-place short option' => ['sed -i "s/old/new/" src/Foo.php', 'Apply the verified change with the host edit tool.'];
+        yield 'sed in-place long option' => ['sed --in-place=".bak" "s/old/new/" src/Foo.php', 'Apply the verified change with the host edit tool.'];
     }
 
     #[DataProvider('discouragedShellToolProvider')]

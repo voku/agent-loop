@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "c0dc6041c0efb616890eb39eab68d225",
+    "content-hash": "76dd65e928f7447580eb612c1de36eb8",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -927,71 +927,6 @@
                 }
             ],
             "time": "2024-09-09T11:45:10+00:00"
-        },
-        {
-            "name": "voku/agent-edit",
-            "version": "0.9.0",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/voku/agent-edit.git",
-                "reference": "26bb73290e33c7a2e48e5b78f80df7d4f9c577a8"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-edit/zipball/26bb73290e33c7a2e48e5b78f80df7d4f9c577a8",
-                "reference": "26bb73290e33c7a2e48e5b78f80df7d4f9c577a8",
-                "shasum": ""
-            },
-            "require": {
-                "helgesverre/toon": "^3.1",
-                "nikic/php-parser": "^5.2",
-                "php": "^8.3",
-                "voku/agent-map": "^0.26.15",
-                "voku/simple-php-code-parser": "^0.22.17"
-            },
-            "require-dev": {
-                "phpstan/phpstan": "^2.1",
-                "phpunit/phpunit": "^12.0"
-            },
-            "bin": [
-                "bin/agent-edit"
-            ],
-            "type": "library",
-            "autoload": {
-                "psr-4": {
-                    "voku\\AgentEdit\\": "src/"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "MIT"
-            ],
-            "authors": [
-                {
-                    "name": "Lars Moelleken",
-                    "homepage": "https://github.com/voku"
-                }
-            ],
-            "description": "Deterministic, evidence-backed source mutation for coding agents: validate, apply transactionally and verify agent-map plans.",
-            "homepage": "https://github.com/voku/agent-edit",
-            "keywords": [
-                "Agent",
-                "agent-loop",
-                "agent-map",
-                "ai",
-                "coding-agent",
-                "deterministic",
-                "llm",
-                "php",
-                "refactoring",
-                "source-mutation"
-            ],
-            "support": {
-                "issues": "https://github.com/voku/agent-edit/issues",
-                "source": "https://github.com/voku/agent-edit"
-            },
-            "time": "2026-12-28T00:34:21+00:00",
-            "published-time": "2026-12-28T00:49:40+00:00"
         },
         {
             "name": "voku/agent-graph",
@@ -6272,6 +6207,71 @@
             ],
             "time": "2025-12-08T11:19:18+00:00",
             "published-time": "2025-12-08T11:19:39+00:00"
+        },
+        {
+            "name": "voku/agent-edit",
+            "version": "0.9.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/voku/agent-edit.git",
+                "reference": "26bb73290e33c7a2e48e5b78f80df7d4f9c577a8"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/voku/agent-edit/zipball/26bb73290e33c7a2e48e5b78f80df7d4f9c577a8",
+                "reference": "26bb73290e33c7a2e48e5b78f80df7d4f9c577a8",
+                "shasum": ""
+            },
+            "require": {
+                "helgesverre/toon": "^3.1",
+                "nikic/php-parser": "^5.2",
+                "php": "^8.3",
+                "voku/agent-map": "^0.26.15",
+                "voku/simple-php-code-parser": "^0.22.17"
+            },
+            "require-dev": {
+                "phpstan/phpstan": "^2.1",
+                "phpunit/phpunit": "^12.0"
+            },
+            "bin": [
+                "bin/agent-edit"
+            ],
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "voku\\AgentEdit\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Lars Moelleken",
+                    "homepage": "https://github.com/voku"
+                }
+            ],
+            "description": "Deterministic, evidence-backed source mutation for coding agents: validate, apply transactionally and verify agent-map plans.",
+            "homepage": "https://github.com/voku/agent-edit",
+            "keywords": [
+                "Agent",
+                "agent-loop",
+                "agent-map",
+                "ai",
+                "coding-agent",
+                "deterministic",
+                "llm",
+                "php",
+                "refactoring",
+                "source-mutation"
+            ],
+            "support": {
+                "issues": "https://github.com/voku/agent-edit/issues",
+                "source": "https://github.com/voku/agent-edit"
+            },
+            "time": "2026-12-28T00:34:21+00:00",
+            "published-time": "2026-12-28T00:49:40+00:00"
         },
         {
             "name": "voku/itp-context",

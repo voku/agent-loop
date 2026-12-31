@@ -30,11 +30,11 @@ final class SecurityOwnerReleaseIntegrationTest extends TestCase
         $root = dirname(__DIR__, 2);
         $composer = $this->readJson($root . '/composer.json');
         $lock = $this->readJson($root . '/composer.lock');
-        $requirements = $composer['require'] ?? null;
-        self::assertIsArray($requirements);
+        // voku/agent-edit is optional and stands in require-dev; its conflict keeps the pre-fix releases out of a project.
+        $requirements = [...$composer['require'] ?? [], ...$composer['require-dev'] ?? []];
 
         $lockedVersions = [];
-        foreach ($lock['packages'] ?? [] as $package) {
+        foreach ([...$lock['packages'] ?? [], ...$lock['packages-dev'] ?? []] as $package) {
             if (is_array($package) && is_string($package['name'] ?? null) && is_string($package['version'] ?? null)) {
                 $lockedVersions[$package['name']] = ltrim($package['version'], 'v');
             }

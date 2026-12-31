@@ -10,7 +10,7 @@ For durable tasks, run `{{agent_loop_cli}} enter <task-id> --format=json` before
 
 Before presenting a `decision_required` choice, read the installed `agent-loop-workflow` skill and follow its decision presentation and explanation instructions for `interaction.human_explanations`.
 
-Symbol refactors: before hand-editing a PHP rename, move or removal, run `{{agent_loop_cli}} map plan-capabilities`, build the matching `map <kind>-plan --format json` into a file, then apply it with `{{agent_loop_cli}} edit refactor <plan> --task <id>` (`--dry-run` first), run `map refresh`, then `edit refactor verify --bundle=<path>` with the bundle path apply printed. In a governed task, `<id>` is its task id and its Contract gates the edit; for a refactor the developer asked for directly outside any governed task, `<id>` is a short local label and needs no card or Contract. Never move a governed task's work to a local label. Hand-edit only when no executable plan type fits; never override a `blocked` or `review_required` plan.
+A rename, move or removal of a symbol that the developer asked for directly needs no task or Contract, whatever the language: find every use first, change them all, then run the project's tests and checks. Inside a governed task, its Contract covers the change.
 
 Commit messages:
 

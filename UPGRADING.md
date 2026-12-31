@@ -23,6 +23,24 @@ Do not hardcode `.agent-loop/` anywhere. It is the default, not the contract.
 
 ---
 
+## `agent-loop edit` needs `voku/agent-edit`
+
+agent-loop no longer installs `voku/agent-edit`. If you or your scripts use `agent-loop edit`, `edit refactor` or
+`edit refactor verify`, add it to the project:
+
+```bash
+composer require --dev voku/agent-edit
+```
+
+Without it, these commands stop with exit code 1 before they write anything. All other commands work without it, also
+`edit verify`. The standalone distribution still has the package.
+
+Install it before you finish a task whose `edit refactor` is applied but not verified yet. agent-loop loads the package
+from its own `vendor`: where that is not the one of the project, add it there. The Docker image has no
+`agent-loop edit` any more.
+
+---
+
 ## Files of earlier versions are migrated, no longer read
 
 Finish or close open tasks first, then update and start from a clean working tree:

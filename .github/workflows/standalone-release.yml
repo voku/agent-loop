@@ -76,7 +76,13 @@ jobs:
           key: composer-${{ hashFiles('composer.lock') }}
           restore-keys: composer-
       - name: Production install
-        run: composer install --no-dev --classmap-authoritative --no-progress --no-interaction
+        # `agent-loop edit` needs voku/agent-edit, which is a development package here. The archive gets the locked version.
+        # Tags before that change have it among their normal packages. The notices job installs the same.
+        run: |
+          set -euo pipefail
+          edit=$(jq -r '."packages-dev"[] | select(.name == "voku/agent-edit").version' composer.lock)
+          if [ -n "$edit" ]; then composer require --no-install --no-progress --no-interaction "voku/agent-edit:$edit"; fi
+          composer install --no-dev --classmap-authoritative --no-progress --no-interaction
       - name: Build
         run: |
           set -euo pipefail
@@ -337,8 +343,11 @@ jobs:
           key: composer-${{ hashFiles('composer.lock') }}
           restore-keys: composer-
       - name: Write THIRD_PARTY_NOTICES.md
+        # The same packages as in the phar job, voku/agent-edit included.
         run: |
           set -euo pipefail
+          edit=$(jq -r '."packages-dev"[] | select(.name == "voku/agent-edit").version' composer.lock)
+          if [ -n "$edit" ]; then composer require --no-install --no-progress --no-interaction "voku/agent-edit:$edit"; fi
           composer install --no-dev --classmap-authoritative --no-progress --no-interaction
           mkdir -p "$RUNNER_TEMP/notices"
           php tools/standalone/third-party-notices.php "$PWD" "$RUNNER_TEMP/runtime/licenses" "$RUNNER_TEMP/notices/THIRD_PARTY_NOTICES.md"

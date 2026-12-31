@@ -112,7 +112,7 @@ fail.
 | semantic map and refactoring/removal plans | `agent-map` | read-only typed evidence; mutation remains outside Map |
 | Recall compilation and verification-plan evidence | `agent-recall-compiler` | bounded selected guidance with deterministic provenance |
 | Learning events/findings/proposals | `agent-learning` | durable evidence-backed learning owned outside Session |
-| deterministic plan validation, transactional apply and receipt verification | `agent-edit` | executes already-produced Map plans through a public engine; it never authorizes mutation and does not know Loop |
+| deterministic plan validation, transactional apply and receipt verification | `agent-edit` | executes already-produced Map plans through a public engine; it never authorizes mutation and does not know Loop. Loop does not require it: a project that uses `agent-loop edit` installs it, and the standalone archive holds it |
 | governed lifecycle and mutation authority | `agent-loop` | only Loop accepts governed transitions; `edit refactor` is a governance facade (execution-contract gate, task/bundle paths, workflow evidence) over `agent-edit` |
 | optional external process execution | `agent-loop-runner` | downstream consumer of released typed `agent-loop` execution APIs only |
 

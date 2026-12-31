@@ -25,7 +25,7 @@ final readonly class RefactorEditCommand
 {
     public function __construct(
         private string $projectRoot,
-        private EditEngine $engine = new EditEngine(),
+        private ?EditEngine $engine = null,
         private EditMutationLock $mutationLock = new EditMutationLock(),
     ) {
     }
@@ -48,7 +48,7 @@ final readonly class RefactorEditCommand
         $root = $this->projectRoot;
         $command = new ApplyCommand(
             $root,
-            $this->engine,
+            $this->engine ?? new EditEngine(),
             static function (string $taskId) use ($root): void {
                 (new ExecutionContractStore($root))->assertReadyForMutation($taskId);
             },
@@ -155,6 +155,10 @@ Consumes one safe versioned agent-map refactor plan through agent-loop's governa
 validation, the transactional apply and the receipt are executed by voku/agent-edit
 (`agent-edit capabilities` lists the supported contracts; unknown plan types or contract versions are
 rejected, as are arbitrary edit plans and Rector execution).
+
+`agent-loop map plan-capabilities` lists the plans that `map <kind>-plan --format json` can build. Try a plan
+with --dry-run first. After the apply, run `map refresh` and then `edit refactor verify`.
+Never override a `blocked` or `review_required` plan. Never move a governed task's work to a local label.
 
 Options:
   --task ID            Required. The governed task ID, or a short local label for a refactor outside

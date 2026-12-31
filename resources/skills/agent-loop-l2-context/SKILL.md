@@ -26,7 +26,6 @@ metadata:
 | Exact-symbol Architecture Intent | `<itp-path>/itp-context-summarize <file>` | After repository-appropriate navigation identifies an annotated edit target, summarize it before the first edit |
 | Concept Architecture Search | `<itp-path>/itp-context-query var/itp-context --text='<concepts>'` | Search exported architecture intent when the relevant symbol is not yet known |
 | PHPStan Repair Context | Repository PHPStan command (for example `composer phpstan`) | PHPStan diagnostics; configured Agent Format + ITP integration can add advisory ITP notices for diagnosed annotated files |
-| Scoped Method Edit | `vendor/bin/agent-loop edit '<Class>::<method>' --runner=auto --replace-old='<old>' --replace-new='<new>' -- '<purpose>'` | Deterministic mechanical edit |
 
 Use the repository-appropriate navigation method to identify the likely source
 target; use Map when structural navigation adds value. Before proposing the
