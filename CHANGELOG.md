@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-31
+
 ### Changed
 
 - The `agent-loop-task-start` skill is a tenth shorter and says once what it said twice: how to restore a fresh checkout, how to find affected tests, and when an added file needs a new approval. After the update, run `setup install-assets --agent=<agent>`.
