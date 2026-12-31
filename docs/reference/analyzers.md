@@ -63,6 +63,16 @@ Running an analyzer runs code of the project, as its own `composer`, `npm` or `m
 | `phpstan-json` | `--error-format=json` | PHPStan |
 | `eslint-json` | `--format json`, `--formatter json` | ESLint, Stylelint, html-validate |
 | `checkstyle` | Checkstyle XML | Checkstyle, ktlint, detekt, PHP_CodeSniffer, golangci-lint |
+| `sarif` | [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html), the standard for such results | Semgrep, Gitleaks, Trivy, Ruff, Clippy and ESLint with their SARIF output, and many security scanners |
+
+A security scanner prints its result to the output of the command, not into a file:
+
+```json
+{"name": "semgrep", "command": ["semgrep", "scan", "--config", "semgrep.yml", "--metrics=off", "--sarif", "."], "format": "sarif"},
+{"name": "secrets", "command": ["gitleaks", "dir", ".", "--no-banner", "--redact", "--report-format", "sarif", "--report-path", "-"], "format": "sarif"}
+```
+
+What a SARIF log lists as passed, as suppressed or as gone since an older run is no problem and is left out.
 
 An entry that cannot be read makes the whole setting invalid: nothing runs, and `setup status` shows the warning. So no tool is left out silently.
 
@@ -83,7 +93,7 @@ When a tool runs in a container, its problems have the paths of the container. a
 
 A problem stays on its line while the file changes: `current_line` is where the line stands now, and `place` is `same`, `moved`, `changed`, `missing` or `unknown`. `changed` means that the line itself is another one now, or that nobody can tell which one it is, so the problem may be gone. `unknown` means that the file was saved while the analyzer ran. Run the analyzer again to know.
 
-`analyzers run` exits with 0 when every analyzer gave a result, also when it found problems, and with 1 when one failed. `--workspace <directory>` means another worktree of the repository, for example that of an isolated Run. The setting is always the one of the project. The last results stay in `.agent-loop/analyzers/`, which Git ignores.
+`analyzers run` exits with 0 when every analyzer gave a result, also when it found problems, and with 1 when one failed. `--workspace <directory>` means another worktree of the repository, for example that of an isolated Run. The setting is always the one of the project. The last results stay in `.agent-loop/analyzers/`, which Git ignores. They hold what the tool said and a hash of the lines it is about, not their text.
 
 ## Add a tool
 

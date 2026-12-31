@@ -19,6 +19,8 @@ final readonly class AnalyzerRun
 {
     public const string OK = 'ok';
     public const string FAILED = 'failed';
+    /** 1.0 remembered the text of the lines, 1.1 a hash of each. */
+    public const string SCHEMA_VERSION = '1.1';
 
     private const int TIMEOUT_SECONDS = 1800;
     /** Problems kept of one run. `total` always counts all of them. */
@@ -29,7 +31,7 @@ final readonly class AnalyzerRun
     public static function of(Analyzer $analyzer, string $workspace): array
     {
         [$files, $started] = CheckoutState::before($workspace);
-        $record = ['schema_version' => '1.0', 'workspace' => $workspace, 'at' => gmdate('c'), 'started' => $started, 'files' => $files];
+        $record = ['schema_version' => self::SCHEMA_VERSION, 'workspace' => $workspace, 'at' => gmdate('c'), 'started' => $started, 'files' => $files];
         $result = self::start($analyzer, $workspace);
         if (is_string($result)) {
             return [...$record, 'exit_code' => null, 'status' => self::FAILED, 'message' => $result, 'total' => 0, 'general' => [], 'problems' => []];
@@ -103,7 +105,7 @@ final readonly class AnalyzerRun
                 $general[] = $problem->file . ($problem->line === null ? '' : ':' . $problem->line) . ' ' . $problem->text;
                 continue;
             }
-            $content = $lines->of($workspace, $file);
+            $content = $lines->hashed($workspace, $file);
             // Saved while the analyzer ran: nobody knows which content it read, so no line of it is remembered.
             $changed = (int) filemtime($workspace . '/' . $file) >= $started;
             $anchor = $content === null || $problem->line === null || $changed ? null : LineAnchor::at($content, $problem->line);

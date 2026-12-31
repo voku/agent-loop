@@ -1,3 +1,13 @@
+## [Unreleased]
+
+### Added
+
+- An analyzer in `.agent-loop/init.json` can have the format `sarif`, the standard output of Semgrep, Gitleaks, Trivy and most other security scanners, also of Ruff, Clippy and ESLint. Their problems stand on the lines like those of every other tool. What a log lists as passed, suppressed or gone is left out.
+
+### Changed
+
+- The results in `.agent-loop/analyzers/` no longer hold a copy of the lines that an analyzer named, which may be a password, but a hash of each. A result of an older version counts as not run and is removed when any analyzer runs next.
+
 ## [0.27.2] - 2026-12-31
 
 ### Changed

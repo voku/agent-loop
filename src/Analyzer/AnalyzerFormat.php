@@ -11,6 +11,7 @@ enum AnalyzerFormat: string
     case PhpStanJson = 'phpstan-json';
     case EslintJson = 'eslint-json';
     case Checkstyle = 'checkstyle';
+    case Sarif = 'sarif';
 
     public function output(): AnalyzerOutput
     {
@@ -19,6 +20,7 @@ enum AnalyzerFormat: string
             self::PhpStanJson => new PhpStanJsonOutput(),
             self::EslintJson => new EslintJsonOutput(),
             self::Checkstyle => new CheckstyleOutput(),
+            self::Sarif => new SarifOutput(),
         };
     }
 
