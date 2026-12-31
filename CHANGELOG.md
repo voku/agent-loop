@@ -17,6 +17,7 @@
 - When a check of the pipeline fails with a long output, the build stage gets the failed tests or lines before the end of that output. It got only the last 2000 bytes, which often show nothing but the tests that passed after the failed one.
 - A failed `go test` names the test and its package, and for a panic the line of the project that caused it. Before, a panic was not mentioned.
 - `agent-loop analyzers` runs `golangci-lint` in a project that has a configuration for it, and leaves the line of code that it shows out of the message.
+- `workflow plan` warns when the board has no card for the task and names the command that creates it. Before, only `enter` stopped there, after the approval.
 - `workflow scope` no longer says that no file outside the scope notices a change when the project map does not hold who uses the file. That is so for every language but PHP, and for a map built without types. Such a path has `files: 0`, which means unknown, unless the map names a type that extends or implements one in it.
 
 ## [0.26.10] - 2026-12-31
