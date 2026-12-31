@@ -148,6 +148,20 @@ final class QuickTaskContextTest extends TestCase
         }
     }
 
+    public function testAScriptNamesThePageThatLoadsIt(): void
+    {
+        $this->write('web/index.html', '<script src="app.js"></script>');
+        $this->write('web/app.js', "import './gone.js';");
+        $this->commit();
+
+        [, $short] = $this->context($this->quick('SHOP-1', 'The page must open.', file: 'web/app.js'));
+        self::assertContains('web/app.js is loaded by web/index.html:1', $short);
+        self::assertContains('web/app.js also loads, not resolved: ./gone.js in line 1 (no such file)', $short);
+
+        [$text] = $this->context($this->quick('SHOP-2', 'The page must open.', ['--details'], 'web/app.js'));
+        self::assertStringContainsString("\nConnected files:\n  web/app.js is loaded by web/index.html:1\n", $text);
+    }
+
     public function testASmallBudgetLeavesOutOnlyRulesAndCountsThem(): void
     {
         for ($number = 100; $number < 150; ++$number) {

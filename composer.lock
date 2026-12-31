@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "13b6cb349b0da9779c354d561ee2955e",
+    "content-hash": "a423de87eb3f163d18ffc39663335101",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -52,8 +52,7 @@
                 "issues": "https://github.com/doctrine/deprecations/issues",
                 "source": "https://github.com/doctrine/deprecations/tree/1.2.0"
             },
-            "time": "2026-11-11T10:04:49+00:00",
-            "published-time": "2026-11-11T10:12:24+00:00"
+            "time": "2026-11-11T10:04:49+00:00"
         },
         {
             "name": "fidry/cpu-core-counter",
@@ -115,8 +114,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-02T09:50:32+00:00",
-            "published-time": "2026-12-02T09:53:45+00:00"
+            "time": "2026-12-02T09:50:32+00:00"
         },
         {
             "name": "helgesverre/toon",
@@ -182,8 +180,7 @@
                 "issues": "https://github.com/HelgeSverre/toon-php/issues",
                 "source": "https://github.com/HelgeSverre/toon-php/tree/v3.3.0"
             },
-            "time": "2026-11-06T13:07:31+00:00",
-            "published-time": "2026-11-06T13:08:24+00:00"
+            "time": "2026-11-06T13:07:31+00:00"
         },
         {
             "name": "nikic/php-parser",
@@ -240,8 +237,7 @@
                 "issues": "https://github.com/nikic/PHP-Parser/issues",
                 "source": "https://github.com/nikic/PHP-Parser/tree/v5.10.0"
             },
-            "time": "2026-11-28T17:47:43+00:00",
-            "published-time": "2026-11-28T17:48:41+00:00"
+            "time": "2026-11-28T17:47:43+00:00"
         },
         {
             "name": "phpdocumentor/reflection-common",
@@ -299,8 +295,7 @@
                 "issues": "https://github.com/phpDocumentor/ReflectionCommon/issues",
                 "source": "https://github.com/phpDocumentor/ReflectionCommon/tree/2.2.1"
             },
-            "time": "2025-11-10T21:21:55+00:00",
-            "published-time": "2026-09-27T10:14:49+00:00"
+            "time": "2025-11-10T21:21:55+00:00"
         },
         {
             "name": "phpdocumentor/reflection-docblock",
@@ -365,8 +360,7 @@
                 "issues": "https://github.com/phpDocumentor/ReflectionDocBlock/issues",
                 "source": "https://github.com/phpDocumentor/ReflectionDocBlock/tree/6.0.3"
             },
-            "time": "2026-03-18T20:49:53+00:00",
-            "published-time": "2026-03-18T20:51:16+00:00"
+            "time": "2026-03-18T20:49:53+00:00"
         },
         {
             "name": "phpdocumentor/type-resolver",
@@ -424,8 +418,7 @@
                 "issues": "https://github.com/phpDocumentor/TypeResolver/issues",
                 "source": "https://github.com/phpDocumentor/TypeResolver/tree/2.1.0"
             },
-            "time": "2026-09-27T19:32:54+00:00",
-            "published-time": "2026-09-28T18:39:55+00:00"
+            "time": "2026-09-27T19:32:54+00:00"
         },
         {
             "name": "phpstan/phpdoc-parser",
@@ -472,8 +465,7 @@
                 "issues": "https://github.com/phpstan/phpdoc-parser/issues",
                 "source": "https://github.com/phpstan/phpdoc-parser/tree/2.6.1"
             },
-            "time": "2026-12-03T16:54:54+00:00",
-            "published-time": "2026-12-03T17:01:37+00:00"
+            "time": "2026-12-03T16:54:54+00:00"
         },
         {
             "name": "psr/simple-cache",
@@ -524,8 +516,7 @@
             "support": {
                 "source": "https://github.com/php-fig/simple-cache/tree/3.0.0"
             },
-            "time": "2021-10-29T13:26:27+00:00",
-            "published-time": "2021-10-29T13:27:19+00:00"
+            "time": "2021-10-29T13:26:27+00:00"
         },
         {
             "name": "symfony/polyfill-iconv",
@@ -982,21 +973,20 @@
                 "issues": "https://github.com/voku/agent-graph/issues",
                 "source": "https://github.com/voku/agent-graph"
             },
-            "time": "2026-12-18T11:08:37+00:00",
-            "published-time": "2026-12-18T11:13:55+00:00"
+            "time": "2026-12-18T11:08:37+00:00"
         },
         {
             "name": "voku/agent-kanban",
-            "version": "0.6.3",
+            "version": "0.6.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-kanban.git",
-                "reference": "81902f1c77299e34838e73e4664a2e3961cf6b21"
+                "reference": "337b2e40d25fcba352c58ada5e03fb08ad68c476"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/81902f1c77299e34838e73e4664a2e3961cf6b21",
-                "reference": "81902f1c77299e34838e73e4664a2e3961cf6b21",
+                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/337b2e40d25fcba352c58ada5e03fb08ad68c476",
+                "reference": "337b2e40d25fcba352c58ada5e03fb08ad68c476",
                 "shasum": ""
             },
             "require": {
@@ -1052,8 +1042,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-30T13:22:37+00:00",
-            "published-time": "2026-12-30T13:23:58+00:00"
+            "time": "2026-12-31T10:56:44+00:00"
         },
         {
             "name": "voku/agent-learning",
@@ -1124,21 +1113,20 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-30T15:42:49+00:00",
-            "published-time": "2026-12-30T15:49:31+00:00"
+            "time": "2026-12-30T15:42:49+00:00"
         },
         {
             "name": "voku/agent-map",
-            "version": "0.26.29",
+            "version": "0.26.30",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-map.git",
-                "reference": "fd9ad5a01d816ce0c31acdfe1b98cfad16b41ee4"
+                "reference": "6363962f17cbc6fbd2603204c4e6fe493c563242"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-map/zipball/fd9ad5a01d816ce0c31acdfe1b98cfad16b41ee4",
-                "reference": "fd9ad5a01d816ce0c31acdfe1b98cfad16b41ee4",
+                "url": "https://api.github.com/repos/voku/agent-map/zipball/6363962f17cbc6fbd2603204c4e6fe493c563242",
+                "reference": "6363962f17cbc6fbd2603204c4e6fe493c563242",
                 "shasum": ""
             },
             "require": {
@@ -1202,7 +1190,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-31T08:56:27+00:00"
+            "time": "2026-12-31T10:56:59+00:00"
         },
         {
             "name": "voku/agent-recall-compiler",
@@ -1388,8 +1376,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-27T10:07:16+00:00",
-            "published-time": "2026-12-27T10:15:42+00:00"
+            "time": "2026-12-27T10:07:16+00:00"
         },
         {
             "name": "voku/portable-ascii",
@@ -1744,8 +1731,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-12-18T11:03:31+00:00",
-            "published-time": "2026-12-18T11:08:04+00:00"
+            "time": "2026-12-18T11:03:31+00:00"
         },
         {
             "name": "voku/simple-php-code-parser",
@@ -1816,8 +1802,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-12-22T10:56:11+00:00",
-            "published-time": "2026-12-22T10:57:56+00:00"
+            "time": "2026-12-22T10:56:11+00:00"
         },
         {
             "name": "voku/stop-words",
@@ -1864,8 +1849,7 @@
                 "issues": "https://github.com/voku/stop-words/issues",
                 "source": "https://github.com/voku/stop-words/tree/master"
             },
-            "time": "2018-11-23T01:37:27+00:00",
-            "published-time": "2018-11-23T01:38:10+00:00"
+            "time": "2018-11-23T01:37:27+00:00"
         },
         {
             "name": "webmozart/assert",
@@ -1931,8 +1915,7 @@
                 "issues": "https://github.com/webmozarts/assert/issues",
                 "source": "https://github.com/webmozarts/assert/tree/2.6.0"
             },
-            "time": "2026-12-09T11:00:09+00:00",
-            "published-time": "2026-12-09T11:00:28+00:00"
+            "time": "2026-12-09T11:00:09+00:00"
         }
     ],
     "packages-dev": [
@@ -2657,8 +2640,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2024-03-03T12:33:53+00:00",
-            "published-time": "2024-03-03T12:39:44+00:00"
+            "time": "2024-03-03T12:33:53+00:00"
         },
         {
             "name": "phar-io/version",
@@ -2709,8 +2691,7 @@
                 "issues": "https://github.com/phar-io/version/issues",
                 "source": "https://github.com/phar-io/version/tree/3.2.1"
             },
-            "time": "2022-02-21T01:04:05+00:00",
-            "published-time": "2022-02-21T01:04:30+00:00"
+            "time": "2022-02-21T01:04:05+00:00"
         },
         {
             "name": "phpstan/phpstan",
@@ -2774,8 +2755,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-21T22:18:31+00:00",
-            "published-time": "2026-12-21T22:18:53+00:00"
+            "time": "2026-12-21T22:18:31+00:00"
         },
         {
             "name": "phpunit/php-code-coverage",
@@ -2859,8 +2839,7 @@
                     "type": "thanks_dev"
                 }
             ],
-            "time": "2026-12-29T05:15:00+00:00",
-            "published-time": "2026-12-29T05:20:35+00:00"
+            "time": "2026-12-29T05:15:00+00:00"
         },
         {
             "name": "phpunit/php-file-iterator",
@@ -2933,8 +2912,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-08-25T14:40:53+00:00",
-            "published-time": "2026-08-25T14:41:57+00:00"
+            "time": "2026-08-25T14:40:53+00:00"
         },
         {
             "name": "phpunit/php-invoker",
@@ -2998,8 +2976,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2025-02-07T04:58:58+00:00",
-            "published-time": "2025-02-07T04:59:09+00:00"
+            "time": "2025-02-07T04:58:58+00:00"
         },
         {
             "name": "phpunit/php-text-template",
@@ -3071,8 +3048,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-10-03T04:51:29+00:00",
-            "published-time": "2026-10-03T04:54:39+00:00"
+            "time": "2026-10-03T04:51:29+00:00"
         },
         {
             "name": "phpunit/php-timer",
@@ -3132,8 +3108,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2025-02-07T04:59:38+00:00",
-            "published-time": "2025-02-07T04:59:52+00:00"
+            "time": "2025-02-07T04:59:38+00:00"
         },
         {
             "name": "phpunit/phpunit",
@@ -3222,8 +3197,7 @@
                     "type": "other"
                 }
             ],
-            "time": "2026-12-29T06:16:55+00:00",
-            "published-time": "2026-12-29T06:19:36+00:00"
+            "time": "2026-12-29T06:16:55+00:00"
         },
         {
             "name": "psr/container",
@@ -3971,8 +3945,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-05-17T05:29:34+00:00",
-            "published-time": "2026-05-17T05:30:34+00:00"
+            "time": "2026-05-17T05:29:34+00:00"
         },
         {
             "name": "sebastian/comparator",
@@ -4060,8 +4033,7 @@
                     "type": "thanks_dev"
                 }
             ],
-            "time": "2026-12-14T09:35:54+00:00",
-            "published-time": "2026-12-14T09:40:00+00:00"
+            "time": "2026-12-14T09:35:54+00:00"
         },
         {
             "name": "sebastian/complexity",
@@ -4127,8 +4099,7 @@
                     "type": "thanks_dev"
                 }
             ],
-            "time": "2026-12-15T13:29:35+00:00",
-            "published-time": "2026-12-15T13:30:36+00:00"
+            "time": "2026-12-15T13:29:35+00:00"
         },
         {
             "name": "sebastian/diff",
@@ -4203,8 +4174,7 @@
                     "type": "thanks_dev"
                 }
             ],
-            "time": "2026-12-20T10:14:51+00:00",
-            "published-time": "2026-12-20T10:15:53+00:00"
+            "time": "2026-12-20T10:14:51+00:00"
         },
         {
             "name": "sebastian/environment",
@@ -4280,8 +4250,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-05-25T13:40:20+00:00",
-            "published-time": "2026-05-25T13:40:39+00:00"
+            "time": "2026-05-25T13:40:20+00:00"
         },
         {
             "name": "sebastian/exporter",
@@ -4371,8 +4340,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-05-20T04:37:17+00:00",
-            "published-time": "2026-05-20T04:37:31+00:00"
+            "time": "2026-05-20T04:37:17+00:00"
         },
         {
             "name": "sebastian/global-state",
@@ -4442,8 +4410,7 @@
                     "type": "thanks_dev"
                 }
             ],
-            "time": "2026-12-25T11:12:00+00:00",
-            "published-time": "2026-12-25T11:13:00+00:00"
+            "time": "2026-12-25T11:12:00+00:00"
         },
         {
             "name": "sebastian/lines-of-code",
@@ -4513,8 +4480,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-05-19T16:22:07+00:00",
-            "published-time": "2026-05-19T16:22:47+00:00"
+            "time": "2026-05-19T16:22:07+00:00"
         },
         {
             "name": "sebastian/object-enumerator",
@@ -4572,8 +4538,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2025-02-07T04:57:48+00:00",
-            "published-time": "2025-02-07T04:58:08+00:00"
+            "time": "2025-02-07T04:57:48+00:00"
         },
         {
             "name": "sebastian/object-reflector",
@@ -4629,8 +4594,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2025-02-07T04:58:17+00:00",
-            "published-time": "2025-02-07T04:58:28+00:00"
+            "time": "2025-02-07T04:58:17+00:00"
         },
         {
             "name": "sebastian/recursion-context",
@@ -4706,8 +4670,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2025-08-13T04:44:59+00:00",
-            "published-time": "2025-08-13T04:45:10+00:00"
+            "time": "2025-08-13T04:44:59+00:00"
         },
         {
             "name": "sebastian/type",
@@ -4776,8 +4739,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-05-20T06:45:45+00:00",
-            "published-time": "2026-05-20T06:50:13+00:00"
+            "time": "2026-05-20T06:45:45+00:00"
         },
         {
             "name": "sebastian/version",
@@ -4843,8 +4805,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-09T06:30:55+00:00",
-            "published-time": "2026-11-09T06:31:20+00:00"
+            "time": "2026-11-09T06:30:55+00:00"
         },
         {
             "name": "staabm/side-effects-detector",
@@ -4895,8 +4856,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-21T06:49:43+00:00",
-            "published-time": "2026-12-21T06:50:45+00:00"
+            "time": "2026-12-21T06:49:43+00:00"
         },
         {
             "name": "symfony/console",
@@ -5065,8 +5025,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-06-05T06:23:12+00:00",
-            "published-time": "2026-06-27T21:46:34+00:00"
+            "time": "2026-06-05T06:23:12+00:00"
         },
         {
             "name": "symfony/event-dispatcher",
@@ -5523,8 +5482,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-04-10T16:19:22+00:00",
-            "published-time": "2026-04-26T14:44:50+00:00"
+            "time": "2026-04-10T16:19:22+00:00"
         },
         {
             "name": "symfony/polyfill-php80",
@@ -6153,8 +6111,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-12-29T08:10:43+00:00",
-            "published-time": "2026-12-30T10:57:40+00:00"
+            "time": "2026-12-29T08:10:43+00:00"
         },
         {
             "name": "theseer/tokenizer",
@@ -6204,8 +6161,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2025-12-08T11:19:18+00:00",
-            "published-time": "2025-12-08T11:19:39+00:00"
+            "time": "2025-12-08T11:19:18+00:00"
         },
         {
             "name": "voku/agent-edit",
@@ -6269,8 +6225,7 @@
                 "issues": "https://github.com/voku/agent-edit/issues",
                 "source": "https://github.com/voku/agent-edit"
             },
-            "time": "2026-12-28T00:34:21+00:00",
-            "published-time": "2026-12-28T00:49:40+00:00"
+            "time": "2026-12-28T00:34:21+00:00"
         },
         {
             "name": "voku/itp-context",
@@ -6388,8 +6343,7 @@
                 "issues": "https://github.com/voku/phpstan-agent-format/issues",
                 "source": "https://github.com/voku/phpstan-agent-format/tree/0.8.0"
             },
-            "time": "2026-12-24T12:34:13+00:00",
-            "published-time": "2026-12-24T12:44:44+00:00"
+            "time": "2026-12-24T12:34:13+00:00"
         }
     ],
     "aliases": [],
@@ -6404,5 +6358,5 @@
     "platform-overrides": {
         "php": "8.3.0"
     },
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.6.0"
 }

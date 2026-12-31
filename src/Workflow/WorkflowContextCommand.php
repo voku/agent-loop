@@ -290,6 +290,13 @@ final readonly class WorkflowContextCommand
         if (!$hasBundleNavigation) {
             $this->addMap($budget, $this->stringList($contract['scope'] ?? null));
         }
+        $connected = ConnectedFiles::lines($this->rootPath, $this->stringList($contract['scope'] ?? null));
+        if ($connected !== []) {
+            $budget->section('Connected files');
+            foreach ($connected as $line) {
+                $budget->add('connected file line', '  ' . $line);
+            }
+        }
         $this->addEarlierFindings($budget, $taskId, $contract['revision'] ?? null);
         $budget->section('Required validation');
         foreach ($report['validation'] as $validation) {
