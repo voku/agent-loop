@@ -9,6 +9,7 @@ use voku\AgentKanban\Cli\CliApplication;
 use voku\AgentLearning\Cli as LearningCli;
 use voku\AgentLearning\FindingExporter;
 use voku\AgentMap\Cli\CliApplication as AgentMapCli;
+use voku\AgentLoop\Analyzer\AnalyzersCommand;
 use voku\AgentLoop\Cli\CommandCatalog;
 use voku\AgentLoop\Cli\CommandId;
 use voku\AgentLoop\Cli\CommandsCommand;
@@ -86,6 +87,7 @@ final class Dispatcher
             CommandId::Quick => (new HostFrontDoorApplication($this->rootPath))->run('quick', $rest),
             CommandId::Repair => (new HostFrontDoorApplication($this->rootPath))->run('repair', $rest),
             CommandId::Pipeline => (new HostFrontDoorApplication($this->rootPath))->run('pipeline', $rest),
+            CommandId::Analyzers => (new AnalyzersCommand($this->rootPath))->run($rest),
             CommandId::LineNotes => (new LineNotesCommand($this->rootPath))->run($rest),
             CommandId::Edit => (new EditCommand($this->rootPath))->run($rest),
             CommandId::Board => $this->board($rest)->run($this->subArgv($scriptName, $rest)),

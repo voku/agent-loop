@@ -69,6 +69,7 @@ authority over Loop merely because its control API is stable.
 | Map indexes/search databases | `agent-map` | derived/regenerable | rebuild instead of migrating unless Map explicitly documents otherwise |
 | Runner runtime journal needed for an in-flight attempt | `agent-loop-runner` | runner-private recovery state | preserve enough reconciliation identity to prevent duplicate execution/acceptance |
 | Line notes in `line-notes/` | `agent-loop` | pruneable | a note this version cannot read is an explicit error, never an empty list |
+| Analyzer results in `analyzers/` | `agent-loop` | derived/regenerable | run the analyzers again |
 | Host/UI projections | projection owner | derived | regenerate from current owner state |
 
 ### LearningNote boundary

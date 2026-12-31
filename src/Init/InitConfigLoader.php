@@ -12,6 +12,7 @@ use voku\AgentLoop\ExternalIssue\IssueTransfer;
 use voku\AgentLoop\ProjectLayout;
 
 /**
+ * @phpstan-import-type AnalyzerSetting from InitAnalyzerSettings
  * @phpstan-type InitConfig array{
  *     warnings: list<string>,
  *     paths: array<string, string>,
@@ -24,6 +25,7 @@ use voku\AgentLoop\ProjectLayout;
  *     agent_skills_missing: list<string>,
  *     recall: array{document_manifests: list<string>},
  *     map: array{languages: list<string>|null, languages_error: string|null, paths: list<string>|null, paths_error: string|null, phpstan_config: string|null},
+ *     analyzers: list<AnalyzerSetting>|null,
  *     contract: array{focused_test_paths: list<string>, validation: array{prepare: list<string>, checks: list<string>}},
  *     prompting: array{language: string, blindspots: array{tone: 'measured'|'direct'|'unflinching'}},
  *     interaction: array{
@@ -264,6 +266,8 @@ final readonly class InitConfigLoader
             'agent_skills_missing' => self::missingExportNotices($this->rootPath),
             'recall' => ['document_manifests' => []],
             'map' => ['languages' => null, 'languages_error' => null, 'paths' => null, 'paths_error' => null, 'phpstan_config' => null],
+            // Empty: the tools the project has set up are used. Null: the setting is invalid and none is.
+            'analyzers' => [],
             'contract' => ['focused_test_paths' => [], 'validation' => ['prepare' => [], 'checks' => []]],
             'prompting' => [
                 'language' => 'en',
@@ -333,6 +337,9 @@ final readonly class InitConfigLoader
 
         if (property_exists($decodedShape, 'map')) {
             $result['map'] = (new InitMapSettings($this->rootPath))->read($decodedShape->map, $result['warnings']);
+        }
+        if (property_exists($decodedShape, 'analyzers')) {
+            $result['analyzers'] = InitAnalyzerSettings::read($decodedShape->analyzers, $result['warnings']);
         }
         if (property_exists($decodedShape, 'contract')) {
             $result['contract'] = (new InitContractSettings($this->rootPath))->read($decodedShape->contract, $result['warnings']);
