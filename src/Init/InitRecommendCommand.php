@@ -141,9 +141,10 @@ final readonly class InitRecommendCommand
         }
         $declaresLanguages = $node !== null && $node['languages'] !== [SourceLanguage::PHP];
 
-        $mapCommand = $paths === [] ? null : 'vendor/bin/agent-loop map build --paths=' . implode(',', $paths)
+        $cliPath = (new RepositoryActivation($root))->cliPath();
+        $mapCommand = $paths === [] ? null : $cliPath . ' map build --paths=' . implode(',', $paths)
             . ($declaresLanguages ? ' --languages=' . implode(',', $node['languages']) : '');
-        $actions = ['vendor/bin/agent-loop setup sync-tools --dry-run'];
+        $actions = [$cliPath . ' setup sync-tools --dry-run'];
         if ($mapCommand !== null) {
             $actions[] = $mapCommand;
         }

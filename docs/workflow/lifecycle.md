@@ -821,6 +821,33 @@ its card can wait in BACKLOG, READY, TODO or PLANNED:
   `enter` finds the task paused and asks. Loop moves a card in BLOCKED only when
   it got there without a name.
 
+### Bring the whole board in line
+
+`enter`, `finish` and `workflow close` settle the card of their own task. For
+every task at once, `workflow sync-board` lists where the board and the workflow
+differ, and writes nothing:
+
+```bash
+vendor/bin/agent-loop workflow sync-board [--format text|json]
+vendor/bin/agent-loop workflow sync-board --apply <plan-sha256>
+```
+
+The rules are the ones above. A `step` is a difference nobody has to decide:
+
+- `start`: a card waits while its Run is open and goes to the active lane;
+- `complete`: the Run is closed and its card goes to the board's completed state;
+- `end_run`: a named human archived the card, so its open Run ends as they decided.
+
+Everything else is a `conflict`: a named human moved the card, someone else holds
+it, the board permits no move, or the archive has no name. `summary` says why,
+and `message` also names the commands that settle it. `needs_decision` is true
+where the task waits for a decision. Syncing never touches a conflict. Decide it
+at its task, or move the card.
+
+`--apply` takes the `plan_sha256` that was shown and runs exactly these steps.
+When a card or a Run changed since, it changes nothing and says so. A step the
+board refuses is reported in `results` with exit code 1; the others still run.
+
 For a user interface, `workflow status <task-id> --format=json` reports what a
 human can do without being asked, as `human_actions`:
 

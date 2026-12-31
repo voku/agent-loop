@@ -244,7 +244,7 @@ final readonly class WorkflowCoordinationProjector
      * @param list<string> $taskIds
      * @return array<array-key, RunManifest|string> keyed by task id; a digits-only id becomes an int key
      */
-    private function manifests(array $taskIds): array
+    public function manifests(array $taskIds): array
     {
         $valid = [];
         $results = [];

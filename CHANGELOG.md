@@ -2,7 +2,12 @@
 
 ### Added
 
-- The context of a task (`workflow context`, `quick`) names the files that its pages, stylesheets and scripts load, and the files that load them, for example the page and the stylesheet beside a script. It marks a file that is only possible, and lists every address it could not resolve. `map file-links` answers the same for one file.
+- The context of a task (`workflow context`, `quick`) names the files that its pages, stylesheets and scripts load, and the files that load them, for example the page and the stylesheet beside a script. It marks a file that is only possible, and lists every address it could not resolve. `map file-links` answers the same for one file. This needs `voku/agent-map` 0.26.30, which is required now.
+- `workflow sync-board` lists where the board and the workflow differ, for every task. `--apply <plan-sha256>` settles what nobody has to decide: a waiting card of an open Run, the card a closed Run left behind, and the Run of a card that a person archived. A card that a person moved or holds is listed as a conflict and stays as it is.
+
+### Fixed
+
+- The commands that the setup wizard, `setup recommend` and the hints at the start of an agent session name are the ones the project has. A project with the standalone distribution or an isolated tool install was sent to `vendor/bin/agent-loop`, which is not there.
 
 ## [0.27.0] - 2026-12-31
 
