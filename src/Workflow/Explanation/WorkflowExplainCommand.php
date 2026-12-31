@@ -47,6 +47,10 @@ final readonly class WorkflowExplainCommand
                 return 0;
             }
 
+            if ($options['saved']) {
+                return $this->saved($taskId, $options);
+            }
+
             $pending = $options['card'] ? DecisionBinding::pendingDecision($this->rootPath, $taskId) : null;
             $source = $options['card']
                 ? DecisionCardSnapshot::document($taskId, $pending)
@@ -74,17 +78,51 @@ final readonly class WorkflowExplainCommand
                 }
             }
 
-            return match ($options['format']) {
-                'text' => $this->text($taskId, $explanation, $binding, $options),
-                'json' => $this->json($taskId, $explanation, $binding, $saved, $reference),
-                default => $this->html($taskId, $explanation, $binding, $options['card']),
-            };
+            return $this->present($taskId, $explanation, $binding, $saved, $reference, $options);
         } catch (Throwable $exception) {
             // Messages can quote untrusted input: strip control, escape and bidi characters before they reach the terminal.
             fwrite(STDERR, '[FAIL] workflow explain: ' . TerminalText::line($exception->getMessage()) . "\n");
 
             return 1;
         }
+    }
+
+    /**
+     * The saved explanation against the decision pending now. It saves and archives nothing: a host may ask for it as often as it likes.
+     *
+     * @param array{width: int|null, diagrams: string, card: bool, format: string} $options
+     */
+    private function saved(string $taskId, array $options): int
+    {
+        $store = new DecisionExplanationStore($this->rootPath);
+        $explanation = $store->find($taskId);
+        if ($explanation === null) {
+            if ($options['format'] !== 'json') {
+                throw new RuntimeException('No explanation is saved for ' . $taskId . '.');
+            }
+            echo json_encode(['schema_version' => '1.0', 'command' => 'workflow explain', 'task_id' => $taskId, 'authority' => 'none', 'explanation' => null], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n";
+
+            return 0;
+        }
+
+        $binding = DecisionBinding::resolve($explanation->decision, DecisionBinding::pendingDecision($this->rootPath, $taskId));
+        $reference = ExplanationReference::unverified();
+        if ($binding->isCurrent()) {
+            $reference = $store->archived($taskId, $explanation);
+            $binding = $binding->withReference($reference->digest);
+        }
+
+        return $this->present($taskId, $explanation, $binding, null, $reference, $options);
+    }
+
+    /** @param array{width: int|null, diagrams: string, card: bool, format: string} $options */
+    private function present(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, ?string $saved, ExplanationReference $reference, array $options): int
+    {
+        return match ($options['format']) {
+            'text' => $this->text($taskId, $explanation, $binding, $options),
+            'json' => $this->json($taskId, $explanation, $binding, $saved, $reference),
+            default => $this->html($taskId, $explanation, $binding, $options['card']),
+        };
     }
 
     /** @return array<string, mixed> a fillable document bound to the decision that is pending now */
@@ -125,7 +163,7 @@ final readonly class WorkflowExplainCommand
                     . 'Leave out test files, commands and agent-loop terms. The limits and what an approval covers follow from the Contract: do not restate them. Describe consequences without arguing for a yes; a no to this plan is not a no to the goal. '
                     . 'Keep title and summary to about ten lines of plain text; Markdown is not rendered. '
                     . 'Keep the table when it is known what will change: one row per situation, the behavior today and after this Contract in short cells, at most about five rows. Include what stays the same (write the same text in both cells), what stays open and what gets weaker. When the question is which way to go, compare the ways instead. The approval itself shows a table of at most 3 columns and 8 rows: with more than two ways, give each way a row. '
-                    . 'Keep the before/after diagram when a flow or a structure changes or the developer asks for a picture: draw the code or behavior today and after this Contract, with short labels and a label on every arrow. Delete it otherwise.' : ''),
+                    . 'Draw the before/after diagram unless no logic changes; delete it then. It shows the functions, conditions and calls that this Contract touches, today and after, named as in the code, with an unquoted label on every arrow and their places as path:line in `evidence`. Never draw the steps of agent-loop.' : ''),
             '_policy' => [
                 'human_explanations' => $policy['interaction']['human_explanations'],
                 'meaning' => 'ask: write one with a before/after table for a Contract approval, offer one for other decisions and write it only when the developer wants one; always: write one for each decision; never: do not write one unless asked.',
@@ -268,11 +306,11 @@ final readonly class WorkflowExplainCommand
 
     /**
      * @param list<string> $args
-     * @return array{task: string, template: bool, card: bool, from: string|null, save: bool, format: string, width: int|null, diagrams: string}
+     * @return array{task: string, template: bool, card: bool, saved: bool, from: string|null, save: bool, format: string, width: int|null, diagrams: string}
      */
     private function parse(array $args): array
     {
-        $options = ['task' => '', 'template' => false, 'card' => false, 'from' => null, 'save' => false, 'format' => 'html', 'width' => null, 'diagrams' => 'auto'];
+        $options = ['task' => '', 'template' => false, 'card' => false, 'saved' => false, 'from' => null, 'save' => false, 'format' => 'html', 'width' => null, 'diagrams' => 'auto'];
         $formatGiven = false;
         for ($i = 0; $i < count($args); $i++) {
             $arg = $args[$i];
@@ -297,6 +335,12 @@ final readonly class WorkflowExplainCommand
                         throw new RuntimeException('--card takes no value.');
                     }
                     $options['card'] = true;
+                    break;
+                case '--saved':
+                    if ($value !== null) {
+                        throw new RuntimeException('--saved takes no value.');
+                    }
+                    $options['saved'] = true;
                     break;
                 case '--template':
                     $options['template'] = true;
@@ -326,7 +370,7 @@ final readonly class WorkflowExplainCommand
                     break;
                 default:
                     if (str_starts_with($arg, '-') || $options['task'] !== '') {
-                        throw new RuntimeException('Unknown argument ' . $arg . '. Usage: agent-loop workflow explain <task-id> --card | --template | --from <file|-> [--save] [--format html|text|json] [--width N] [--diagrams auto|text]');
+                        throw new RuntimeException('Unknown argument ' . $arg . '. Usage: agent-loop workflow explain <task-id> --card | --template | --saved | --from <file|-> [--save] [--format html|text|json] [--width N] [--diagrams auto|text]');
                     }
                     $options['task'] = $arg;
             }
@@ -337,11 +381,11 @@ final readonly class WorkflowExplainCommand
         if ($options['card'] && $options['save']) {
             throw new RuntimeException('--card cannot replace a saved explanation.');
         }
-        if (count(array_filter([$options['template'], $options['card'], $options['from'] !== null])) !== 1) {
-            throw new RuntimeException('Choose one of --card, --template (print a document to fill in) or --from <file|-> (present a filled-in document).');
+        if (count(array_filter([$options['template'], $options['card'], $options['saved'], $options['from'] !== null])) !== 1) {
+            throw new RuntimeException('Choose one of --card, --template (print a document to fill in), --saved (present the saved one) or --from <file|-> (present a filled-in document).');
         }
-        if ($options['save'] && $options['template']) {
-            throw new RuntimeException('--save stores a filled-in document; use it with --from, not --template.');
+        if ($options['save'] && ($options['template'] || $options['saved'])) {
+            throw new RuntimeException('--save stores a filled-in document; use it with --from.');
         }
         if ($options['template'] && $formatGiven && $options['format'] !== 'json') {
             throw new RuntimeException('--template prints JSON only.');

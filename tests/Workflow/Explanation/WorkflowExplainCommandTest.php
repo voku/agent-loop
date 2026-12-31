@@ -64,6 +64,52 @@ final class WorkflowExplainCommandTest extends TestCase
         self::assertSame(1, $this->explain($args)[0]);
     }
 
+    public function testTheSavedExplanationIsReadWithoutWritingAnything(): void
+    {
+        [$exit, $out] = $this->explain(['EXPLAIN-1', '--saved', '--format', 'json']);
+        self::assertSame(0, $exit);
+        self::assertSame(['schema_version' => '1.0', 'command' => 'workflow explain', 'task_id' => 'EXPLAIN-1', 'authority' => 'none', 'explanation' => null], json_decode($out, true));
+        self::assertSame(1, $this->explain(['EXPLAIN-1', '--saved', '--format', 'text'])[0], 'There is nothing to present.');
+
+        $given = json_decode($this->explain(['EXPLAIN-1', '--from', $this->explanation($this->boundDecision()), '--save', '--format', 'json'])[1], true, 32, JSON_THROW_ON_ERROR);
+        $files = $this->stateFiles();
+        [$exit, $out] = $this->explain(['EXPLAIN-1', '--saved', '--format', 'json']);
+        $data = json_decode($out, true, 32, JSON_THROW_ON_ERROR);
+        self::assertSame(0, $exit);
+        self::assertSame('current', $data['binding']['status']);
+        self::assertCount(5, $data['choices']);
+        self::assertSame($given['choices'], $data['choices'], 'An approval from here names the archived explanation too.');
+        self::assertStringContainsString('--explanation', json_encode($data['choices'], JSON_THROW_ON_ERROR));
+        self::assertContains('diagram', array_column($data['explanation']['blocks'], 'kind'));
+        self::assertSame($files, $this->stateFiles());
+
+        // What it returns can be changed and saved again.
+        $again = $this->root . '/again.json';
+        file_put_contents($again, json_encode($data['explanation'], JSON_THROW_ON_ERROR));
+        self::assertSame(0, $this->explain(['EXPLAIN-1', '--from', $again, '--save', '--format', 'json'])[0]);
+
+        foreach ([['--card'], ['--template'], ['--save'], ['--from', $again]] as $other) {
+            self::assertSame(1, $this->explain(['EXPLAIN-1', '--saved', ...$other])[0], implode(' ', $other));
+        }
+
+        (new TaskContractStore($this->root))->approve('EXPLAIN-1', 'developer', 1);
+        $data = json_decode($this->explain(['EXPLAIN-1', '--saved', '--format', 'json'])[1], true, 32, JSON_THROW_ON_ERROR);
+        self::assertSame('stale', $data['binding']['status']);
+        self::assertTrue($data['preference_withheld']);
+    }
+
+    /** @return array<string, string> */
+    private function stateFiles(): array
+    {
+        $files = [];
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($this->root . '/.agent-loop', RecursiveDirectoryIterator::SKIP_DOTS)) as $file) {
+            $files[$file->getPathname()] = (string) hash_file('sha256', $file->getPathname());
+        }
+        ksort($files);
+
+        return $files;
+    }
+
     public function testTemplateIsBoundToTheDecisionPendingNow(): void
     {
         [$exit, $out] = $this->explain(['EXPLAIN-1', '--template']);
@@ -87,7 +133,7 @@ final class WorkflowExplainCommandTest extends TestCase
 
         self::assertSame(0, $exit, $out);
         self::assertIsArray($template);
-        self::assertStringContainsString('Keep the before/after diagram', $template['_guide']);
+        self::assertStringContainsString('Draw the before/after diagram unless no logic changes', $template['_guide']);
         $diagrams = array_values(array_filter($template['blocks'], static fn (array $block): bool => $block['kind'] === 'diagram'));
         self::assertCount(1, $diagrams);
         self::assertSame('Vorher und nachher', $diagrams[0]['title']);

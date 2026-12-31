@@ -46,7 +46,7 @@ Name behavior, not files, in at most about five rows. Include what stays the sam
 
 ## Ask for a diagram
 
-A diagram helps when a flow, a dependency or an owner changes. Ask your agent in chat, at any decision and under every setting:
+A Contract approval that changes logic has a diagram of that code without asking. For any other decision, ask your agent in chat, at any decision and under every setting:
 
 > Draw this change as a diagram, before and after.
 
@@ -92,7 +92,7 @@ At a Contract approval, unless the project chose `never`, the view also names wh
 "agent_explanation": {"status": "missing", "table": "before_after", "diagram": "before_after", "command": ["agent-loop", "workflow", "explain", "TASK-1", "--template"]}
 ```
 
-It comes with `not_generated` as well as with `ready`. Asking writes no file and changes no choice command. The brief of the approval (`human_decision.brief.human`), which a terminal prints and an agent explains the decision from, says that the explanation is missing, and once it is saved opens with its title, summary, text, facts, assumptions, unknowns, alternatives and small tables, marked as the agent's own ([humans.md](humans.md#what-a-person-reads-before-a-contract-approval)). The explanation answers what happens today, why that needs a change, what is built, why this way and what stays open. It does not say what an approval covers: agent-loop states that from the Contract. The template for a Contract approval already holds a [before/after table](#before-and-after) and a diagram block with two groups, before and after. The agent fills in the table, draws the diagram when a flow or a structure changes or you ask for one and deletes it otherwise, saves the explanation with `--from <file> --save`, runs `enter` again, and explains the decision from that brief, with the link to its page. Once a current explanation is saved, `agent_explanation` is gone and the choice commands carry its digest. Table and diagram are the agent's reading of the change, not a recorded fact; they approve nothing.
+It comes with `not_generated` as well as with `ready`. Asking writes no file and changes no choice command. The brief of the approval (`human_decision.brief.human`), which a terminal prints and an agent explains the decision from, says that the explanation is missing, and once it is saved opens with its title, summary, text, facts, assumptions, unknowns, alternatives and small tables, marked as the agent's own ([humans.md](humans.md#what-a-person-reads-before-a-contract-approval)). The explanation answers what happens today, why that needs a change, what is built, why this way and what stays open. It does not say what an approval covers: agent-loop states that from the Contract. The template for a Contract approval already holds a [before/after table](#before-and-after) and a diagram block with two groups, before and after. The agent fills in the table, draws the logic of the code that changes, its functions, conditions and calls today and after, and deletes the diagram only when no logic changes, saves the explanation with `--from <file> --save`, runs `enter` again, and explains the decision from that brief, with the link to its page. Once a current explanation is saved, `agent_explanation` is gone and the choice commands carry its digest. Table and diagram are the agent's reading of the change, not a recorded fact; they approve nothing.
 
 No decision means no visual handoff. A page may contain commands and private project details. Keep it local, and explain the decision without a link when the developer cannot open the file. Refresh the installed skills for each host (`--agent=codex` or `--agent=claude`) before starting a new session.
 
@@ -118,6 +118,7 @@ HTML is written to `.agent-loop/explanations/<task-id>/<hash>.html`; the command
 The file URL names a file on the machine that ran the command. In a remote environment, use the host's supported file or preview mechanism to give the developer a usable link; if that is unavailable, state the path and present the terminal view and authoritative decision card. Do not claim a link works without checking the host's delivery mechanism.
 
 - `--from -` reads the document from standard input.
+- `--saved` instead of `--from` presents the saved explanation. It saves and archives nothing; only the HTML format writes its page. The choices name the archived version when there is one. With `--format json`, `explanation` is `null` when none is saved.
 - `--save` keeps the document as the task's current explanation (see [Saved explanations](#saved-explanations-for-hosts)). It still presents the document in the chosen format; HTML and text print `[OK] workflow explain: saved <path> ...` first, JSON adds `"saved": "<path>"`.
 - `--width N` (40 to 200) sets the terminal width; the default is `$COLUMNS`, else 80.
 - `--diagrams text` skips terminal drawings and shows only the text version of each diagram.
@@ -142,7 +143,7 @@ Changing the language of the card does not make an explanation stale. Any change
 
 `--save` validates the document exactly like a plain run, refuses one bound to another task, and then stores it byte for byte at `<state_root>/explanations/<task-id>/current.json` (`.agent-loop/` by default), next to the HTML pages, replacing the earlier one. An invalid document stores nothing and keeps the earlier one. Saving grants no approval and adds no lifecycle gate.
 
-An embedding host reads it through `voku\AgentLoop\Workflow\Explanation\DecisionExplanationSurface`, not through the file:
+A host that runs the command reads it with `workflow explain <task-id> --saved --format json`. A PHP host reads it through `voku\AgentLoop\Workflow\Explanation\DecisionExplanationSurface`, not through the file:
 
 ```php
 $surface = DecisionExplanationSurface::forTask($rootPath, $taskId); // null when nothing is saved

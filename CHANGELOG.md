@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+### Added
+
+- `workflow explain <task-id> --saved --format json` returns the explanation that the agent saved for a decision, checked against the decision that is pending now. It writes nothing, so an app can show the explanation beside the decision.
+
+### Changed
+
+- The before/after diagram of a Contract approval shows the logic of the code that changes: its functions, conditions and calls, today and after, with their places. The agent leaves it out only when no logic changes. Before, it was left out of most approvals. After the update, run `setup install-assets --agent=<agent>` and start a new agent session, so that the agent gets the new skill.
+
+### Fixed
+
+- The error for a quoted label of an arrow in a diagram says to leave the quotes out. It asked for the quotes that it had just refused.
+
 ## [0.28.0] - 2026-12-31
 
 ### Added

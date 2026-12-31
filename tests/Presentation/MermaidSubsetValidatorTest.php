@@ -51,6 +51,7 @@ final class MermaidSubsetValidatorTest extends TestCase
         yield 'bidi override' => ["flowchart LR\n  a[\u{202E}txt] --> b", 'control'];
         yield 'entity-encoded bidi override' => ["flowchart LR\n  a[&#x202E;txt] --> b", ';'];
         yield 'entity-encoded escape' => ["flowchart LR\n  a[&#27;[31mred] --> b", ';'];
+        yield 'quoted label of an arrow' => ["flowchart LR\n  a -->|\"x < 5\"| b", 'contains a quote or "|"; write it without'];
         yield 'long label' => ["flowchart LR\n  a[" . str_repeat('x', 81) . '] --> b', 'longer than 80'];
     }
 
