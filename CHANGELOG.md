@@ -4,6 +4,14 @@
 
 - `analyzers` finds slop-scan by its configuration file: the one for PHP and the one for JavaScript and TypeScript.
 
+## [0.29.8] - 2027-01-01
+
+### Changed
+
+- The map of a project in any language stays current: `map refresh` and every command that reads the map renew it, and so does the Git hook after a pull or checkout that changed a file of a declared language. Before, such a map was renewed only by `enter` or a full `map build`. The hook also works in a project without Composer, with the standalone `agent-loop`. It requires `voku/agent-map` 0.26.37. Run `agent-loop setup sync-githooks` once to take the new hook into a project, with `--hooks-dir` if its hooks stand elsewhere than in `.githooks`.
+- `map callers` names who uses a declaration in Blood, TypeScript and JavaScript, as the compiler answers it.
+- `map changed` lists the changed files of every language. Before, it looked at PHP files alone.
+
 ### Fixed
 
 - `analyzers` reads what slop-scan prints, the PHP and the JavaScript one. Before, a configured slop-scan was shown with 0 problems, whatever it found.

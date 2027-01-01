@@ -123,7 +123,7 @@ The command gets the paths of the files on its standard input, one a line, and w
 {"_type": "tag", "name": "total", "path": "rules/order.rule", "line": 13, "kind": "function"}
 ```
 
-The other fields, such as `end`, `scope` and `signature`, are in [agent-map's documentation](https://github.com/voku/agent-map/blob/main/docs/building-a-map.md). **The command runs in the project with every build of the map, so also when `enter` builds one.** Check it as you would check a Composer script. It runs without a shell. When it fails, the map is not built and the reason is shown.
+The other fields, such as `end`, `scope` and `signature`, are in [agent-map's documentation](https://github.com/voku/agent-map/blob/main/docs/building-a-map.md). **The command runs in the project with every build of the map, so also when `enter` builds one or a command that reads the map renews it.** Check it as you would check a Composer script. It runs without a shell. When it fails, the map is not built and the reason is shown.
 
 When the setting cannot be read, the whole declaration is invalid, as for an unknown language. `setup recommend` and the wizard then offer the language like the others.
 
@@ -146,17 +146,19 @@ agent-map reads the top-level declarations of `.blood` files itself. No compiler
 
 ## How the map is kept current
 
-agent-map's incremental `refresh`, `prepare` and `watch` cover PHP-only maps and refuse a map that indexes another language. Where Loop would refresh, it therefore asks agent-map for a full build with the declared languages:
+The map follows the files in every language:
 
-- A missing map is built from the configured `map.paths` plus the existing Contract scope.
-- An existing map is rebuilt from the paths and excludes it recorded, plus the configured map scope and Contract scope, so existing coverage is kept.
+- **`enter`** builds a missing map from the configured `map.paths` plus the existing Contract scope, and a stale one from the paths and excludes it recorded, plus both, so existing coverage is kept.
+- **`agent-loop map refresh`** renews it by hand. When a file changed, came or went, it builds the map again with the languages and paths it has; otherwise it changes nothing.
+- **Commands that read the map**, such as `map scope` and `map callers`, renew a stale map before they answer. `map symbols` and `map file-links` answer while somebody types and never do.
+- **The package Git hook** refreshes it after `git pull` or a checkout that changed PHP files, `composer.lock`, PHPStan configuration (`*.neon`, `*.neon.dist` or the declared `map.phpstan_config`), `.agent-loop/init.json` or, in a project that declares `map.languages`, a file of a language in the list above. A project without Composer needs `agent-loop` on `PATH` for it, as the other hooks do. It never builds a missing map and never starts a command of `map.readers`: such a map waits for the next `enter` or read.
 
-`agent-loop map refresh` on such a map is refused by agent-map, which names the `build --languages=...` command to run instead. The package Git hook that refreshes the map after `git pull` or a checkout only reacts to changes of PHP files, `composer.lock`, PHPStan configuration (`*.neon`, `*.neon.dist` or the declared `map.phpstan_config`) and `.agent-loop/init.json`, and only refreshes; it leaves a map with another language as it is, and the next `enter` rebuilds it when it is stale. When agent-map refuses a refresh, it leaves the map unchanged and the hook prints `agent-loop: agent-map refresh did not complete (exit N); the Git operation continues. agent-map reported:` with agent-map's refusal on stderr; it does not fail the Git operation. Any other failed refresh is shown with the same warning, which claims nothing about the map, because a search refresh can fail after the map was written.
+Each of them runs what a build runs: PHPStan, the TypeScript compiler of the project, ctags. When agent-map refuses a refresh, it leaves the map unchanged and the hook prints `agent-loop: agent-map refresh did not complete (exit N); the Git operation continues. agent-map reported:` with agent-map's refusal on stderr; it does not fail the Git operation. Any other failed refresh is shown with the same warning, which claims nothing about the map, because a search refresh can fail after the map was written.
 
 ## What does not work
 
 - **Deterministic `agent-loop edit`.** It works on PHP methods only and needs the optional package `voku/agent-edit`. It refuses a target of another language (`src/file.ts#Class::method`) and refuses to use, refresh or rebuild a map that indexes one. Edit such files directly within the governed Contract scope.
-- **Call relations.** The map of another language holds declarations only, and for TypeScript `extends` and `implements`: no callers, callees or checker-resolved types. Rename, removal, move and scaffold plans stay PHP-only.
+- **Call relations.** The map of another language holds declarations only, and for TypeScript `extends` and `implements`: no callers, callees or checker-resolved types. For Blood and for TypeScript and JavaScript (TypeScript up to version 6), `agent-loop map callers` asks the compiler who uses a declaration; for the other languages it says that the callers are unknown. Rename, removal, move and scaffold plans stay PHP-only.
 - **Semantic backend.** PHPStan analyses PHP files only. A map without PHP is always structural.
 
 The index file keeps its name, `.agent-loop/map/php-symbols.json`, also when it holds symbols of other languages.

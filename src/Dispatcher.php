@@ -258,17 +258,18 @@ final class Dispatcher
     /** @param list<string> $rest */
     private function dispatchMap(string $scriptName, array $rest): int
     {
-        // Only a build reads files of these languages, so a wrong setting does not stop a question to the map.
         $languages = null;
         try {
             $rest = $this->withDeclaredMapOptions($rest);
-            if (($rest[0] ?? null) === 'build') {
-                $languages = (new ProjectLayout($this->rootPath))->knownMapLanguages();
-            }
+            // Commands that read the map renew a stale one, with the readers of the project.
+            $languages = (new ProjectLayout($this->rootPath))->knownMapLanguages();
         } catch (\RuntimeException $exception) {
-            fwrite(STDERR, '[FAIL] map build: ' . $exception->getMessage() . "\n");
+            // A wrong setting does not stop a question to the map.
+            if (($rest[0] ?? null) === 'build') {
+                fwrite(STDERR, '[FAIL] map build: ' . $exception->getMessage() . "\n");
 
-            return 1;
+                return 1;
+            }
         }
 
         return (new AgentMapCli(
