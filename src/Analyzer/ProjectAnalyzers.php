@@ -86,7 +86,7 @@ final readonly class ProjectAnalyzers
     {
         $directories = self::directories($workspace);
         $found = [];
-        foreach (['phpstan', 'tsc', ...array_keys(self::TOOLS)] as $tool) {
+        foreach (['phpstan', 'tsc', ...array_keys(self::TOOLS), 'slop-scan', 'slop-scan-php'] as $tool) {
             foreach ($directories as $directory) {
                 $analyzer = self::detect($tool, $workspace, $directory);
                 if ($analyzer === null) {
@@ -113,6 +113,9 @@ final readonly class ProjectAnalyzers
         }
         if ($tool === 'tsc') {
             return self::typeScript($workspace, $path, $name, $directory);
+        }
+        if ($tool === 'slop-scan' || $tool === 'slop-scan-php') {
+            return self::slopScan($tool, $workspace, $path, $name, $directory);
         }
         $row = self::TOOLS[$tool];
         $files = array_filter($row['files'], static fn (string $file): bool => is_file($path . '/' . $file)
@@ -154,6 +157,24 @@ final readonly class ProjectAnalyzers
         return new Analyzer($name, self::command($workspace, $path, self::NODE, ['tsc', '--noEmit', '--pretty', 'false']), $directory, AnalyzerFormat::Lines, Analyzer::DETECTED, $references
             ? 'tsconfig.json uses project references, so agent-loop cannot tell which call checks all files. Name the command in "analyzers" of .agent-loop/init.json.'
             : null);
+    }
+
+    /**
+     * Two programs of one name: one reads PHP, one JavaScript and TypeScript. Both know `slop-scan.config.json`, but not
+     * each other's settings in it, so it belongs to the one for PHP where that is installed.
+     */
+    private static function slopScan(string $tool, string $workspace, string $path, string $name, string $directory): ?Analyzer
+    {
+        $arguments = ['scan', '.', '--lint'];
+        $json = is_file($path . '/slop-scan.config.json');
+        $installed = array_filter(['tools/slop-scan/slop-scan.php', 'vendor/bin/slop-scan.php'], static fn (string $program): bool => $json && is_file($path . '/' . $program));
+        if ($tool === 'slop-scan-php') {
+            // Without the option it leaves its cache in the project.
+            return $installed === [] ? null : new Analyzer($name, ['php', reset($installed), ...$arguments, '--cache-file=/dev/null'], $directory, AnalyzerFormat::Lines, Analyzer::DETECTED);
+        }
+        $own = array_filter(['ts', 'js', 'mjs', 'cjs'], static fn (string $end): bool => is_file($path . '/slop-scan.config.' . $end));
+
+        return $own === [] && (!$json || $installed !== []) ? null : new Analyzer($name, self::command($workspace, $path, self::NODE, ['slop-scan', ...$arguments]), $directory, AnalyzerFormat::Lines, Analyzer::DETECTED);
     }
 
     /**

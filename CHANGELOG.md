@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `analyzers` finds slop-scan by its configuration file: the one for PHP and the one for JavaScript and TypeScript.
+
 ### Fixed
 
 - `analyzers` reads what slop-scan prints, the PHP and the JavaScript one. Before, a configured slop-scan was shown with 0 problems, whatever it found.

@@ -28,6 +28,8 @@ agent-loop uses the tools whose own configuration it finds, in the project and i
 | `golangci-lint` | a `.golangci` configuration file | `golangci-lint run --fix=false` |
 | `cargo` | `Cargo.toml` | `cargo check --all-targets` |
 | `blood` | `workspace.blood` or `package.blood` | `blood check` |
+| `slop-scan` | `slop-scan.config.ts`, `.js`, `.mjs` or `.cjs`, or `.json` without the next one | `slop-scan scan . --lint` of the npm package, for JavaScript and TypeScript |
+| `slop-scan-php` | `slop-scan.config.json`, and `tools/slop-scan/slop-scan.php` or `vendor/bin/slop-scan.php` | the same of `voku/slop-scan`, for PHP |
 
 The tools of Node come from `node_modules/.bin`, the tools of Python from `.venv` or `venv` or the `PATH`. agent-loop installs nothing. For Java and Kotlin nothing is found by itself, because their tools need the build of the project: name them in the setting.
 
