@@ -231,7 +231,7 @@ final class InitWizardInteractiveTest extends TestCase
     {
         [$exit, , $stderr] = $this->wizard(['--interactive'], "cobol\nk\nphp\n" . substr(self::SCRIPT, strlen("php,typescript\n")));
         self::assertSame(0, $exit, $stderr);
-        self::assertStringContainsString('map.languages accepts only: php, typescript.', $stderr);
+        self::assertStringContainsString('map.languages accepts only: php, typescript, blood.', $stderr);
         self::assertStringContainsString('map.languages has no current value to keep (not_configured).', $stderr);
 
         [$required, , $requiredErr] = $this->wizard(['--interactive'], "php\ns\nsrc\n");
@@ -254,7 +254,7 @@ final class InitWizardInteractiveTest extends TestCase
 
         [$exit, , $stderr] = $this->wizard(['--interactive'], "cobol\nk\nphp\n" . substr(self::SCRIPT, strlen("php,typescript\n")));
         self::assertSame(0, $exit, $stderr);
-        self::assertStringContainsString("  map.languages akzeptiert nur: php, typescript.\n> ", $stderr);
+        self::assertStringContainsString("  map.languages akzeptiert nur: php, typescript, blood.\n> ", $stderr);
         self::assertStringContainsString("  map.languages hat keinen aktuellen Wert, der behalten werden kann (not_configured).\n> ", $stderr);
 
         [$required, , $requiredErr] = $this->wizard(['--interactive'], "php\ns\nsrc\n");
@@ -264,7 +264,7 @@ final class InitWizardInteractiveTest extends TestCase
         // Only the interactive re-ask line is translated: an answers run fails with the English message.
         [$failed, $failedOut, $failedErr] = $this->wizard(['--answers=' . $this->answersFile(['map.languages' => ['cobol']]), '--format=json'], '');
         self::assertSame(1, $failed);
-        self::assertStringContainsString('map.languages accepts only: php, typescript.', $failedOut . $failedErr);
+        self::assertStringContainsString('map.languages accepts only: php, typescript, blood.', $failedOut . $failedErr);
     }
 
     public function testAnOptionThatHoldsACommaIsTypedAsItIsShown(): void

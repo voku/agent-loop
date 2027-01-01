@@ -20,7 +20,8 @@ any command as a check. How much more Agent Loop knows depends on the language:
 | PHP | yes | yes, with callers when built with PHPStan |
 | TypeScript, JavaScript | yes | yes, without callers |
 | HTML, CSS | yes | no, connected files are named |
-| Python, Go, Rust, Blood | yes | no |
+| Blood | yes | yes, without callers |
+| Python, Go, Rust | yes | no |
 | Java, Kotlin | yes, after you name the command | no |
 
 [Analyzers](docs/reference/analyzers.md) lists the checkers. Planned refactorings

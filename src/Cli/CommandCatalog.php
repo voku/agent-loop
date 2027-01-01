@@ -120,7 +120,7 @@ final class CommandCatalog
                 id: CommandId::Map,
                 group: CommandGroup::Inspection,
                 owner: CommandOwner::Map,
-                summary: 'Deterministic repository map, search-index, and code navigation (voku/agent-map): PHP by default, TypeScript/JavaScript when declared in `map.languages` or passed as `map build --languages=php,typescript`. Run `agent-loop map help` for subcommands.',
+                summary: 'Deterministic repository map, search-index, and code navigation (voku/agent-map): PHP by default, TypeScript/JavaScript and Blood when declared in `map.languages` or passed as `map build --languages=php,typescript,blood`. Run `agent-loop map help` for subcommands.',
                 usage: 'agent-loop map <query|scope|context|discover|impact|tests|history|build|search-index|refresh|*-plan|help> [options]',
             ),
             new CommandDescriptor(

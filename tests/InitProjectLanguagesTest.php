@@ -9,6 +9,7 @@ use voku\AgentLoop\Init\InitPlanCommand;
 use voku\AgentLoop\Init\InitProjectLanguages;
 use voku\AgentLoop\Init\InitRecommendCommand;
 use voku\AgentLoop\Init\InitWizardCommand;
+use voku\AgentLoop\Map\ProjectMapBuilder;
 
 final class InitProjectLanguagesTest extends TestCase
 {
@@ -210,6 +211,40 @@ final class InitProjectLanguagesTest extends TestCase
         self::assertSame(['php', 'typescript'], $questions['map.languages']['default']);
         self::assertSame(['src', 'admin', 'web/src'], $questions['map.paths']['default']);
         self::assertStringContainsString(InitRecommendCommand::TYPESCRIPT_TRUST, $questions['map.languages']['prompt']);
+    }
+
+    public function testABloodProjectGetsAMapOfItsOwnPackages(): void
+    {
+        // Git ignores the copies of other packages below `pkg`, and the manifest in the root is no source.
+        $this->write(['workspace.blood' => '', 'app/package.blood' => '', 'app/main.blood' => "namespace app\n\npub fn main() { }\n", 'pkg/ui/a.blood' => '', '.gitignore' => "/pkg/\n"]);
+        $this->git();
+
+        $map = (new InitRecommendCommand($this->root))->inspect()['map'];
+        self::assertSame(['paths' => ['app'], 'languages' => ['blood']], $map['init_config']['map'] ?? null);
+        self::assertSame('vendor/bin/agent-loop map build --paths=app --languages=blood', $map['command']);
+        self::assertSame('directory-presence', $map['languages_source'] ?? null);
+        self::assertArrayNotHasKey('typescript_paths', $map);
+
+        $questions = array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id');
+        self::assertSame([['php', 'typescript', 'blood'], ['blood'], ['app']], [$questions['map.languages']['options'], $questions['map.languages']['default'], $questions['map.paths']['default']]);
+        self::assertStringNotContainsString(InitRecommendCommand::TYPESCRIPT_TRUST, $questions['map.languages']['prompt']);
+
+        $this->write(['.agent-loop/init.json' => '{"version":1,"map":{"languages":["blood"],"paths":["app"]}}']);
+        $builder = new ProjectMapBuilder($this->root, ['blood'], ['app']);
+        self::assertSame([true, false], [$builder->requiresMap('app/main.blood'), $builder->requiresMap('src/A.php')]);
+
+        // A language that joins keeps its own paths.
+        $this->write(['src/A.php' => '<?php', 'web/tsconfig.json' => '{}', 'web/package.json' => '{}', 'web/a.ts' => '']);
+        $map = (new InitRecommendCommand($this->root))->inspect()['map'];
+        self::assertSame(['paths' => ['src', 'web', 'app'], 'languages' => ['php', 'typescript', 'blood']], $map['init_config']['map'] ?? null);
+    }
+
+    public function testASingleBloodPackageIsMappedWhole(): void
+    {
+        $this->write(['package.blood' => '', 'main.blood' => '']);
+        $this->git();
+
+        self::assertSame(['.'], (new InitRecommendCommand($this->root))->inspect()['map']['paths']);
     }
 
     public function testAProjectWithoutALanguageOfTheMapIsNotAskedAboutIt(): void

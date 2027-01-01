@@ -100,7 +100,7 @@ final class TypeScriptMapSupportTest extends TestCase
 
         $config = (new InitConfigLoader($this->root))->load('.agent-loop/init.json');
         self::assertSame(
-            ['[WARN] setup config: map.languages is invalid. Unknown language: rust. Supported: php, typescript.'],
+            ['[WARN] setup config: map.languages is invalid. Unknown language: rust. Supported: php, typescript, blood.'],
             $config['warnings'],
         );
 
@@ -108,7 +108,7 @@ final class TypeScriptMapSupportTest extends TestCase
             (new ProjectLayout($this->root))->mapLanguages();
             self::fail('an unknown map language must be refused');
         } catch (RuntimeException $exception) {
-            self::assertStringContainsString('Unknown language: rust. Supported: php, typescript.', $exception->getMessage());
+            self::assertStringContainsString('Unknown language: rust. Supported: php, typescript, blood.', $exception->getMessage());
             self::assertStringContainsString('.agent-loop/init.json', $exception->getMessage());
         }
 

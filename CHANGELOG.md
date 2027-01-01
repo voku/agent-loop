@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Projects written in Blood get a map. The setup suggests the map language `blood` and the directories that hold the files, also beside PHP and TypeScript, and `enter` then finds the declarations of the files in the scope of a task. No compiler is needed for it. It requires `voku/agent-map` 0.26.34. In a project that was set up before, add `"languages": ["blood"]` and the `paths` to `map` in `.agent-loop/init.json`.
+
 ## [0.29.5] - 2027-01-01
 
 ### Fixed

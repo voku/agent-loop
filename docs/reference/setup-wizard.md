@@ -17,7 +17,7 @@ Every run asks the core questions in this order. The two map questions, the thre
 
 | Order | ID | Applies to | Kind | Asked when |
 | --- | --- | --- | --- | --- |
-| 1 | `map.languages` | project | `multi_choice` (`php`, `typescript`) | unless Git lists only languages agent-map does not read and nothing about the map is configured |
+| 1 | `map.languages` | project | `multi_choice` (`php`, `typescript`, `blood`) | unless Git lists only languages agent-map does not read and nothing about the map is configured |
 | 2 | `map.paths` | project | `path_list` | as `map.languages` |
 | 3 | `checks.composer_scripts` | project | `multi_choice` | `composer.json` declares validation-like scripts |
 | 4 | `checks.package_scripts` | project | `multi_choice` | `package.json` declares validation-like scripts |

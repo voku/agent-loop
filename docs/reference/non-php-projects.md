@@ -1,6 +1,6 @@
-# TypeScript/JavaScript (non-PHP) projects
+# Non-PHP projects: TypeScript/JavaScript and Blood
 
-`agent-loop` is a PHP tool, but the governed lifecycle does not depend on the language of the project it governs. Since `voku/agent-map` 0.25.0 the repository map can also index TypeScript and JavaScript declarations, and a project can opt in.
+`agent-loop` is a PHP tool, but the governed lifecycle does not depend on the language of the project it governs. The repository map can also index the declarations of TypeScript, JavaScript and Blood, and a project can opt in.
 
 ## Declare the map languages
 
@@ -17,7 +17,7 @@ Add `map.languages` to `.agent-loop/init.json`:
 
 - The default is `["php"]`. A project that does not declare the setting behaves exactly as before.
 - Use `["php", "typescript"]` for a mixed project.
-- The allowed values are agent-map's languages. `typescript` covers `.ts .tsx .mts .cts .js .jsx .mjs .cjs`; `.d.ts` files are never indexed.
+- The allowed values are agent-map's languages. `typescript` covers `.ts .tsx .mts .cts .js .jsx .mjs .cjs`; `.d.ts` files are never indexed. `blood` covers `.blood`.
 - An unknown value, an empty list or a non-list is refused: `setup status` shows the warning, and `enter`, Run preparation and `map build` stop with the reason instead of indexing the default.
 
 `agent-loop setup recommend --format=json` proposes the setting (`map.init_config`), the map paths and the `package.json` validation scripts for a Node project; see [Project-aware setup recommendations](project-aware-init.md). It never writes the setting. Add it by hand after review.
@@ -77,6 +77,14 @@ to the project's compiler.
 The `typescript` map language needs Node.js on `PATH` and the `typescript` npm package. agent-map takes the compiler from `AGENT_MAP_TYPESCRIPT_PATH` when that is set, and otherwise from the project's own `node_modules/typescript` (run `npm ci` first). **Loading the project's copy executes code from the project.** Set `AGENT_MAP_TYPESCRIPT_PATH` to a compiler you trust when you do not trust the project's dependencies.
 
 When TypeScript is declared and Node.js or the compiler is missing, the map cannot be built. `enter` then stops for a Contract whose scope holds TypeScript/JavaScript files, with agent-map's reason and a retry command. This is the same rule as for a PHP map that cannot be built: preparation blocks, it does not continue without map evidence. Work whose scope holds no file of a declared language (for example Markdown only) needs no map and is not affected. To work without TypeScript map evidence, remove `typescript` from `map.languages`.
+
+## Blood
+
+```json
+{"version": 1, "map": {"languages": ["blood"], "paths": ["app"]}}
+```
+
+agent-map reads the top-level declarations of `.blood` files itself. No compiler is needed for the map, and nothing of the project runs. Name the directories with your own packages in `map.paths`: agent-map does not read `.gitignore`, so `.` would also index packages that were copied into the workspace. What this page says about a TypeScript map, such as how it is kept current and what does not work, holds for a Blood map too. `blood check` reports its problems on their lines through [Analyzers](analyzers.md).
 
 ## What works
 

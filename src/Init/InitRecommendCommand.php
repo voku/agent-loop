@@ -139,11 +139,19 @@ final readonly class InitRecommendCommand
             $paths = $node['paths'];
             $source ??= $node['typescript_paths'] === [] ? null : 'directory-presence';
         }
-        $declaresLanguages = $node !== null && $node['languages'] !== [SourceLanguage::PHP];
+        $mapLanguages = $node['languages'] ?? [SourceLanguage::PHP];
+        $bloodPaths = $this->bloodDirectories($languages);
+        if ($bloodPaths !== []) {
+            $hasPhp = $declaredPhpScope || isset($languages[SourceLanguage::PHP]);
+            $mapLanguages = SourceLanguage::normalize([...($node === null && !$hasPhp ? [] : $mapLanguages), SourceLanguage::BLOOD]);
+            $paths = array_values(array_unique([...$paths, ...$bloodPaths]));
+            $source ??= 'directory-presence';
+        }
+        $declaresLanguages = $mapLanguages !== [SourceLanguage::PHP];
 
         $cliPath = (new RepositoryActivation($root))->cliPath();
         $mapCommand = $paths === [] ? null : $cliPath . ' map build --paths=' . implode(',', $paths)
-            . ($declaresLanguages ? ' --languages=' . implode(',', $node['languages']) : '');
+            . ($declaresLanguages ? ' --languages=' . implode(',', $mapLanguages) : '');
         $actions = [$cliPath . ' setup sync-tools --dry-run'];
         if ($mapCommand !== null) {
             $actions[] = $mapCommand;
@@ -206,6 +214,12 @@ final readonly class InitRecommendCommand
         ];
 
         $mapFragment = $paths === [] ? [] : ['paths' => $paths];
+        if ($declaresLanguages) {
+            $mapFragment['languages'] = $mapLanguages;
+            $report['map']['languages'] = $mapLanguages;
+            $report['map']['languages_source'] = $node['languages_source'] ?? 'directory-presence';
+            $report['map']['current_languages'] = $config['map']['languages'] ?? [SourceLanguage::PHP];
+        }
         if ($mapFragment !== []) {
             $report['map']['init_config'] = ['map' => $mapFragment];
         }
@@ -218,7 +232,8 @@ final readonly class InitRecommendCommand
             return $report;
         }
 
-        if ($packagePath !== null || $declaresLanguages) {
+        $declaresTypeScript = in_array(SourceLanguage::TYPESCRIPT, $mapLanguages, true);
+        if ($packagePath !== null || $declaresTypeScript) {
             $report['sources']['tsconfig'] = $node['tsconfig'];
         }
         if ($packagePath !== null) {
@@ -227,20 +242,29 @@ final readonly class InitRecommendCommand
             $report['quality']['package_scripts'] = (new InitNodeProjectEvidence())->scriptNames($this->readJson($packagePath));
             $report['quality']['package_note'] = 'package.json script names are declarations, not verified safe commands. Inspect script bodies before proposing `npm run <name>` (or the project\'s package manager) as a Contract validation command; never run scripts during discovery.';
         }
-        if ($declaresLanguages) {
-            $report['map']['languages'] = $node['languages'];
-            $report['map']['languages_source'] = $node['languages_source'];
+        if ($declaresTypeScript) {
             $report['map']['typescript_paths'] = $node['typescript_paths'];
             $report['map']['typescript_paths_source'] = $node['typescript_paths'] === [] ? null : 'directory-presence';
-            $mapFragment['languages'] = $node['languages'];
-            $report['map']['current_languages'] = $config['map']['languages'] ?? [SourceLanguage::PHP];
             $report['questions'][] = 'Confirm `map.languages` for .agent-loop/init.json: ' . lcfirst(self::TYPESCRIPT_TRUST);
-        }
-        if ($mapFragment !== []) {
-            $report['map']['init_config'] = ['map' => $mapFragment];
         }
 
         return $report;
+    }
+
+    /**
+     * Where the Blood files are that Git lists. A manifest in the root is no source, and the packages that a workspace
+     * copies below it are often ignored by Git, which agent-map does not ask; so the root counts only when it is all there is.
+     *
+     * @param array<string, list<string>> $found language => the directories in the root that hold it, as Git lists them
+     *
+     * @return list<string>
+     */
+    private function bloodDirectories(array $found): array
+    {
+        $directories = $found[SourceLanguage::BLOOD] ?? [];
+        $below = array_values(preg_grep('/\A\w[\w.-]*\z/', $directories) ?: []);
+
+        return $below === [] && $directories === ['.'] ? ['.'] : $below;
     }
 
     /**

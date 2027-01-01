@@ -153,7 +153,6 @@ final readonly class InitWizardCommand
     /** How a skipped optional question is recorded in the normalized answers. */
     public const array SKIP = ['action' => 'skip'];
 
-    private const array MAP_LANGUAGES = [SourceLanguage::PHP, SourceLanguage::TYPESCRIPT];
     private const int MAX_ANSWERS_BYTES = 65536;
 
     public function __construct(private string $rootPath)
@@ -468,7 +467,7 @@ final readonly class InitWizardCommand
 
         return [
             $withoutMap !== null ? ['id' => 'map.languages', 'skipped_because' => $withoutMap] : $this->question('map.languages', 'project', 'multi_choice', true, $languagePrompt, [
-                'options' => self::MAP_LANGUAGES,
+                'options' => array_keys(SourceLanguage::EXTENSIONS),
                 'default' => $map['languages'] ?? [SourceLanguage::PHP],
                 'default_source' => $map['languages_source'] ?? 'agent-loop default',
                 'current' => $configuredLanguages,
