@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Fixed
+
+- Requires `voku/agent-map` 0.26.34. Before, `map rename-plan` was `safe` in seven cases in which the program broke after the rename.
+  - It is now `blocked` when a related type already has the new name: an anonymous child class, an interface that the class gets through another interface, or a parent class of PHP itself, such as `ArrayObject::count()`. It is also `blocked` for a private method that is called with `static::` when a child class has its own, and for a class that one file declares twice.
+  - It is `review_required` for `$item->$name()` when `$item` can be the renamed class, and for `self::save()` in a closure that is bound to that class later.
+  - Maps that are there count as stale after the update, and plans on them are `blocked`. Run `agent-loop map refresh` once, and `agent-loop map search-index refresh` if the project has a search index.
+
 ## [0.29.5] - 2027-01-01
 
 ### Fixed
