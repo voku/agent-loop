@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- `agent-loop workflow context` no longer waits for generated files. To say which files load a page, a stylesheet or a script of the task, it read the output of a build and generated pages too: in a real project that took 2.1 seconds per file and now takes 0.1. It requires `voku/agent-map` 0.26.33, which leaves out the files that Git ignores. Existing maps stay valid.
 - Explanations of decisions stay out of Git. They are local by design, but nothing ignored them, and each HTML page holds 1.7 MB. `.agent-loop/explanations/` now has its own `.gitignore`, also in a project that was set up before. Explanations you committed earlier stay tracked until you run `git rm -r --cached .agent-loop/explanations`.
 
 ## [0.29.3] - 2027-01-01
