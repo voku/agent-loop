@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.29.3] - 2027-01-01
+
 ### Fixed
 
 - The setup suggests `resources/js` for the map of a Laravel project with a `tsconfig.json`. Before, it suggested the TypeScript map but only the folders of the PHP code, so the whole frontend was missing from the map without a word. In a project that was set up before, add the folder to `map.paths` in `.agent-loop/init.json`.
