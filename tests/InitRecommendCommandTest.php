@@ -33,7 +33,7 @@ final class InitRecommendCommandTest extends TestCase
             RecursiveIteratorIterator::CHILD_FIRST,
         );
         foreach ($iterator as $item) {
-            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+            $item->isDir() && !$item->isLink() ? rmdir($item->getPathname()) : unlink($item->getPathname());
         }
         rmdir($this->root);
     }
