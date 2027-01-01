@@ -2,9 +2,18 @@
 
 ### Added
 
-- Projects written in Blood, Go, Python, Rust, Java and Kotlin get a map. The setup suggests the language and the directories that hold the files, also beside PHP and TypeScript, and `enter` then finds the declarations of the files in the scope of a task. Blood needs no program for it, the others need Universal Ctags; where it is missing, the setup says so. In a project that was set up before, add the names and the `paths` to `map` in `.agent-loop/init.json`. It requires `voku/agent-map` 0.26.34.
+- Projects written in Blood, Go, Python, Rust, Java and Kotlin get a map. The setup suggests the language and the directories that hold the files, also beside PHP and TypeScript, and `enter` then finds the declarations of the files in the scope of a task. Blood needs no program for it, the others need Universal Ctags; where it is missing, the setup says so. In a project that was set up before, add the names and the `paths` to `map` in `.agent-loop/init.json`. It requires `voku/agent-map` 0.26.35. Maps that are there count as stale after the update; `enter` builds them again, or run `agent-loop map refresh` once.
 - `map.readers` in `.agent-loop/init.json` adds any other language to the map, with the ends of its file names, and with a command of the project where ctags is not enough. Nothing in agent-loop has to change for it.
 - `quick` also shows where a function or type of these languages is when the goal names it as the map does, such as `Order.Total`, or `Total()` when only one declaration has that name.
+
+## [0.29.6] - 2027-01-01
+
+### Fixed
+
+- Requires `voku/agent-map` 0.26.34. Before, `map rename-plan` was `safe` in seven cases in which the program broke after the rename.
+  - It is now `blocked` when a related type already has the new name: an anonymous child class, an interface that the class gets through another interface, or a parent class of PHP itself, such as `ArrayObject::count()`. It is also `blocked` for a private method that is called with `static::` when a child class has its own, and for a class that one file declares twice.
+  - It is `review_required` for `$item->$name()` when `$item` can be the renamed class, and for `self::save()` in a closure that is bound to that class later.
+  - Maps that are there count as stale after the update, and plans on them are `blocked`. Run `agent-loop map refresh` once, and `agent-loop map search-index refresh` if the project has a search index.
 
 ## [0.29.5] - 2027-01-01
 
