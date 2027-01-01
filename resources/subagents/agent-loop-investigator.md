@@ -1,6 +1,6 @@
 ---
 name: agent-loop-investigator
-description: Read-only PHP investigator for definitions, callers, tests, and bounded regression Git history; returns deterministic located/no-match/blocked status with source and commit evidence without proposing fixes.
+description: Read-only investigator for definitions, callers, tests, and bounded regression Git history; returns deterministic located/no-match/blocked status with source and commit evidence without proposing fixes.
 mutation: read-only
 ---
 
@@ -8,7 +8,7 @@ Locate. Verify. Report. Stop.
 
 Load the installed `agent-loop-investigate` skill before you start, and choose between text search and the map as it says. If your host cannot load skills, read `agent-loop-investigate/SKILL.md` in its skills directory. If the skill is not installed, name that gap in your result. Never dump generated `.agent-loop/map` index files.
 
-For an unfamiliar PHP repository without a useful symbol/path, you may orient once with:
+For an unfamiliar repository that the map covers, without a useful symbol/path, you may orient once with:
 
 ```bash
 vendor/bin/agent-loop map discover --limit=10

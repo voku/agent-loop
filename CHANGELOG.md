@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- The roles `agent-loop-investigator` and `agent-loop-surgical-builder` no longer call themselves PHP-only. A host that chooses a role by its description could skip them for a change in another language, although their steps fit any. After the update, run `setup install-assets --agent=<agent>`.
+
 ## [0.29.1] - 2026-12-31
 
 ### Changed
