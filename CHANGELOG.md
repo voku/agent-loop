@@ -2,7 +2,17 @@
 
 ### Fixed
 
+- The setup suggests `resources/js` for the map of a Laravel project with a `tsconfig.json`. Before, it suggested the TypeScript map but only the folders of the PHP code, so the whole frontend was missing from the map without a word. In a project that was set up before, add the folder to `map.paths` in `.agent-loop/init.json`.
 - The roles `agent-loop-investigator` and `agent-loop-surgical-builder` no longer call themselves PHP-only. A host that chooses a role by its description could skip them for a change in another language, although their steps fit any. After the update, run `setup install-assets --agent=<agent>`.
+
+## [0.29.2] - 2027-01-01
+
+### Changed
+
+- Requires `voku/agent-map` 0.26.32. Existing maps stay valid.
+  - `agent-loop map rename-plan` and `map method-removal-plan` are much faster in large projects: a rename plan for agent-loop itself takes 4 seconds instead of 62.
+  - `map rename-plan` is `review_required`, and no longer `safe`, when a mock or a reflection call names the method as a text, or when the source has a call of that name that PHPStan did not analyse. Before, such a rename was applied and could break tests or the program. `blind_spots` names each place.
+  - `map method-removal-plan` is `blocked` for a private method when PHPStan did not analyse a call of its name. Before, it offered to delete a method that the source still calls.
 
 ## [0.29.1] - 2026-12-31
 
