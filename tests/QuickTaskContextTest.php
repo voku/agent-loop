@@ -135,6 +135,23 @@ final class QuickTaskContextTest extends TestCase
         self::assertSame('Named in the goal: Shop\\Cart::add src/Cart.php:7-9', $context[0], 'One method of the file has this name.');
     }
 
+    public function testTheNamesOfAnotherLanguageAreFoundAsItsMapSpellsThem(): void
+    {
+        $this->write('app/cart.blood', "namespace app\n\npub struct Cart { items: u64 }\n\npub fn Cart.save(self) { }\n\npub fn save() { }\n\npub fn clear() {\n}\n");
+        $this->commit('{"version":1,"map":{"languages":["blood"],"paths":["app"]}}');
+
+        $number = 0;
+        foreach ([
+            'clear() must also reset the total.' => 'Named in the goal: clear app/cart.blood:9-10',
+            'Cart.save must say why it failed.' => 'Named in the goal: Cart.save app/cart.blood:5-5',
+            'save() must say why it failed.' => 'Method to change: unknown, the goal names no single method of these files in the map as Class::method. Search the source.',
+            'cart.clear() must be faster.' => 'Method to change: unknown, the goal names no single method of these files in the map as Class::method. Search the source.',
+        ] as $goal => $line) {
+            [$text, $context] = $this->context($this->quick('SHOP-' . ++$number, $goal, ['--verify=true'], file: 'app/cart.blood'));
+            self::assertSame($line, $context[0], $text);
+        }
+    }
+
     public function testDetailsPrintTheShortContextAndThenEverythingElse(): void
     {
         $this->commit();

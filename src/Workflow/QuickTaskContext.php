@@ -111,7 +111,10 @@ final readonly class QuickTaskContext
         }
 
         $named = $this->namedMethods($map, $files, $contract->goal);
-        $lines = $named === [] ? ['Method to change: unknown, the goal names no single method of these files in the map as Class::method. Search the source.'] : [];
+        $lines = self::namedDeclarations($files, $contract->goal);
+        if ($named === [] && $lines === []) {
+            $lines = ['Method to change: unknown, the goal names no single method of these files in the map as Class::method. Search the source.'];
+        }
         // Relations are by far the largest part of a map, so they are read only when there is a method to look up.
         $map = $named === [] ? $map : $this->map(['files', 'relations']) ?? $map;
         $tests = $commands = [];
@@ -184,6 +187,31 @@ final readonly class QuickTaskContext
         }
 
         return array_slice(array_values($methods), 0, self::MAX_METHODS);
+    }
+
+    /**
+     * The functions, types and constants of the other languages, as the map names them: `Order.Total`, or `Total()` when
+     * exactly one declaration of the files has that name.
+     *
+     * @param list<FileEntry> $files
+     * @return list<string>
+     */
+    private static function namedDeclarations(array $files, string $goal): array
+    {
+        $found = [];
+        foreach ($files as $file) {
+            foreach ($file->language === PhpLanguage::NAME ? [] : $file->symbols as $symbol) {
+                $place = sprintf('Named in the goal: %s %s:%d-%d', $symbol->name, $file->path, $symbol->lineStart, $symbol->lineEnd);
+                $last = preg_replace('~\A.*[.:]~', '', $symbol->name);
+                if ($last !== $symbol->name && preg_match('~(?<![\p{L}\p{N}_.:$-])' . preg_quote($symbol->name, '~') . '(?![\p{L}\p{N}_-])~u', $goal) === 1) {
+                    $found[$symbol->name][] = $place;
+                } elseif (preg_match('~(?<![\p{L}\p{N}_.:>$-])' . preg_quote((string) $last, '~') . '\(\)~u', $goal) === 1) {
+                    $found[$last . '()'][] = $place;
+                }
+            }
+        }
+
+        return array_slice(array_merge(...array_values(array_filter($found, static fn (array $places): bool => count($places) === 1))), 0, self::MAX_METHODS);
     }
 
     private static function callers(AgentMapIndex $map, ResolvedMethod $method): string
