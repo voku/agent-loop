@@ -184,6 +184,11 @@ final readonly class ProjectLayout
         return $this->stateFile('explanations/' . $taskId . '/current.json');
     }
 
+    public function explanationIgnorePath(): string
+    {
+        return $this->stateFile('explanations/.gitignore');
+    }
+
     public function explanationPagePath(string $taskId, string $html): string
     {
         self::assertTaskId($taskId);

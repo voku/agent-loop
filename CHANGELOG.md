@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Explanations of decisions stay out of Git. They are local by design, but nothing ignored them, and each HTML page holds 1.7 MB. `.agent-loop/explanations/` now has its own `.gitignore`, also in a project that was set up before. Explanations you committed earlier stay tracked until you run `git rm -r --cached .agent-loop/explanations`.
+
 ## [0.29.1] - 2026-12-31
 
 ### Changed

@@ -36,7 +36,7 @@ final readonly class DecisionExplanationStore
 
         $path = (new ProjectLayout($this->rootPath))->decisionExplanationPath($taskId);
         $directory = dirname($path);
-        if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
+        if (!$this->prepare($directory, 0o775)) {
             throw new RuntimeException('Unable to create the explanation directory: ' . $directory);
         }
         try {
@@ -93,7 +93,7 @@ final readonly class DecisionExplanationStore
     {
         $path = (new ProjectLayout($this->rootPath))->explanationPagePath($taskId, $html);
         $directory = dirname($path);
-        if (!is_dir($directory) && !@mkdir($directory, 0o700, true) && !is_dir($directory)) {
+        if (!$this->prepare($directory, 0o700)) {
             throw new RuntimeException('Unable to create the explanation directory: ' . $directory);
         }
         if (!is_file($path)) {
@@ -146,7 +146,7 @@ final readonly class DecisionExplanationStore
         $path = (new ProjectLayout($this->rootPath))->explanationArchivePath($taskId, $digest);
         if (!is_file($path)) {
             $directory = dirname($path);
-            if (!is_dir($directory) && !@mkdir($directory, 0o700, true) && !is_dir($directory)) {
+            if (!$this->prepare($directory, 0o700)) {
                 return null;
             }
             $temp = $path . '.' . bin2hex(random_bytes(8));
@@ -162,6 +162,23 @@ final readonly class DecisionExplanationStore
         }
 
         return $this->version($taskId, $digest)?->digest();
+    }
+
+    /**
+     * Creates the directory, and keeps all explanations out of Git: they are local, and one page holds 1.7 MB. An
+     * ignore file that somebody wrote or emptied stays as it is, and a missing one never stops the explanation.
+     */
+    private function prepare(string $directory, int $mode): bool
+    {
+        if (!is_dir($directory) && !@mkdir($directory, $mode, true) && !is_dir($directory)) {
+            return false;
+        }
+        $ignore = (new ProjectLayout($this->rootPath))->explanationIgnorePath();
+        if (!file_exists($ignore) && !is_link($ignore)) {
+            @file_put_contents($ignore, "*\n");
+        }
+
+        return true;
     }
 
     public function version(string $taskId, string $digest): ?DecisionExplanation

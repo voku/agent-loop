@@ -98,6 +98,34 @@ final class WorkflowExplainCommandTest extends TestCase
         self::assertTrue($data['preference_withheld']);
     }
 
+    public function testGitDoesNotSeeAnExplanationHoweverItWasWritten(): void
+    {
+        exec('git -C ' . escapeshellarg($this->root) . ' init -q', $output, $exit);
+        self::assertSame(0, $exit);
+        $file = $this->explanation($this->boundDecision());
+        $ignore = $this->root . '/.agent-loop/explanations/.gitignore';
+        foreach ([['--format', 'json'], ['--format', 'json', '--save'], ['--format', 'html']] as $form) {
+            exec('rm -rf ' . escapeshellarg(dirname($ignore)));
+            self::assertSame(0, $this->explain(['EXPLAIN-1', '--from', $file, ...$form])[0]);
+            self::assertDirectoryExists(dirname($ignore) . '/EXPLAIN-1');
+            self::assertSame([], $this->seen(), implode(' ', $form));
+        }
+
+        // Who wants them in the repository says so once.
+        file_put_contents($ignore, '');
+        self::assertSame(0, $this->explain(['EXPLAIN-1', '--from', $file, '--format', 'json', '--save'])[0]);
+        self::assertSame('', file_get_contents($ignore));
+        self::assertNotSame([], $this->seen());
+    }
+
+    /** @return list<string> */
+    private function seen(): array
+    {
+        exec('git -C ' . escapeshellarg($this->root) . ' status --porcelain -uall -- .agent-loop/explanations', $lines);
+
+        return $lines;
+    }
+
     /** @return array<string, string> */
     private function stateFiles(): array
     {
