@@ -82,9 +82,12 @@
     "dogfood:discipline": "php tools/agent-discipline-dogfood.php",
     "dogfood:self-shape": "php tools/self-shape-dogfood.php",
     "ci": [
+      "@ci:static",
+      "@test"
+    ],
+    "ci:static": [
       "@composer validate --strict",
       "@cs",
-      "@test",
       "@phpstan",
       "@test:project-phpstan-rules",
       "@context:validate",

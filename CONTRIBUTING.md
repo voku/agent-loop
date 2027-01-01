@@ -78,6 +78,13 @@ composer phpstan
 composer ci
 ```
 
+GitHub Actions runs `composer ci` in parts, on one machine each: `composer ci:static` (everything but the tests) and the
+test files in three shares. To run one share as it does there:
+
+```bash
+php tools/test-part.php 1/3 > build/phpunit-part.xml && composer test -- --configuration=build/phpunit-part.xml
+```
+
 ### Why some tests are slow
 
 Every map build starts a PHPStan process (about 1.5-2 s even for a two-file fixture). Tests that build the

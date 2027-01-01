@@ -14,11 +14,14 @@ env:
   CI_EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
+  # The parts of one PHP version are `composer ci` together: `ci:static`, and the test files dealt out to three machines.
+  # .agent-loop/init.json names every part as the proof of `composer ci`, so change both together.
   tests:
     runs-on: ubuntu-latest
     strategy:
       matrix:
         php: ['8.3', '8.4', '8.5']
+        part: ['static', '1/3', '2/3', '3/3']
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,8 +48,16 @@ jobs:
           key: composer-${{ hashFiles('composer.lock') }}
           restore-keys: composer-
       - run: composer install --no-interaction --prefer-dist
-      - run: composer ci
+      - name: Run this part of composer ci
+        run: |
+          if [ "$PART" = static ]; then
+            composer ci:static
+          else
+            php tools/test-part.php "$PART" > "$RUNNER_TEMP/phpunit-part.xml"
+            composer test -- --configuration="$RUNNER_TEMP/phpunit-part.xml"
+          fi
         env:
+          PART: ${{ matrix.part }}
           AGENT_MAP_REQUIRE_TYPESCRIPT: '1'
 
   commit-messages:
