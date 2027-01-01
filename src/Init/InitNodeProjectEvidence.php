@@ -97,8 +97,9 @@ final readonly class InitNodeProjectEvidence
      */
     public function laravelFrontend(string $root): array
     {
-        $directory = rtrim($root, '/') . '/resources/js';
-        if (is_link($directory) || !is_dir($directory)) {
+        $resources = rtrim($root, '/') . '/resources';
+        $directory = $resources . '/js';
+        if (is_link($resources) || is_link($directory) || !is_dir($directory)) {
             return [];
         }
         $budget = self::MAX_SCANNED_ENTRIES;

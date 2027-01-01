@@ -832,6 +832,11 @@ NEON);
         self::assertSame(['app', 'resources/js'], $report['map']['paths']);
         self::assertSame('phpstan.neon', $report['map']['source'], 'the PHP scope keeps its own provenance');
         self::assertSame(['resources/js'], $report['map']['typescript_paths'] ?? null);
+
+        rename($this->root . '/resources', $this->root . '/elsewhere');
+        symlink($this->root . '/elsewhere', $this->root . '/resources');
+
+        self::assertSame(['app'], (new InitRecommendCommand($this->root))->inspect()['map']['paths'], 'the scan follows no symlink');
     }
 
     public function testPackageJsonWithoutTypeScriptEvidenceLeavesTheMapProposalAlone(): void
