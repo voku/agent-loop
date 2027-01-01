@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.29.4] - 2027-01-01
+
 ### Fixed
 
 - `agent-loop workflow context` no longer waits for generated files. To say which files load a page, a stylesheet or a script of the task, it read the output of a build and generated pages too: in a real project that took 2.1 seconds per file and now takes 0.1. It requires `voku/agent-map` 0.26.33, which leaves out the files that Git ignores. Existing maps stay valid.
