@@ -11,6 +11,7 @@ namespace voku\AgentLoop\Analyzer;
  *     src/app.ts(1,14): error TS2322: Type ...             TypeScript
  *     [ERROR] /project/src/A.java:[2,20] incompatible ...  Maven
  *      --> main.blood:16:22                                Blood, Rust: the message stands above
+ *       at src/a.ts:2:1                                slop-scan: the message stands above, between how sure it is and the rule
  *       1:5  error  'a' is not defined  no-undef           ESLint and Stylelint for people: the file stands above
  */
 final readonly class LineOutput implements AnalyzerOutput
@@ -59,6 +60,13 @@ final readonly class LineOutput implements AnalyzerOutput
                     $general = end($general) === $message ? array_slice($general, 0, -1) : $general;
                 }
                 $message = '';
+                continue;
+            }
+            // Two spaces: the lines of a stack trace have four, and name no rule.
+            if (preg_match('~\A  at ' . self::ANY_PATH . ':(?<line>\d+):\d+\z~', $line, $match) === 1
+                && preg_match('~\A[a-z]+  (?<text>\S.*\S)  (?<rule>[\w-]+(?:\.[\w-]+)+)\z~', $message, $said) === 1) {
+                // What it finds is a guess, so never an error.
+                $found[] = ['file' => $match['file'], 'line' => (int) $match['line'], 'text' => $said['text'] . ' [' . $said['rule'] . ']', 'level' => 'warning', 'tip' => null];
                 continue;
             }
             if ($file !== null && preg_match('~\A\s+(?<line>\d+):\d+\s+(?<level>error|warning|✖|⚠|×)\s+(?<text>\S.*)\z~u', $line, $match) === 1) {
@@ -145,7 +153,7 @@ final readonly class LineOutput implements AnalyzerOutput
         } elseif (preg_match('~\A(?<rule>[A-Z]{1,5}\d{2,5}):? (?:\[\*\] )?(?<text>.+)\z~', $text, $match) === 1) {
             [$rule, $text] = [$match['rule'], $match['text']];
         }
-        if ($rule === null && preg_match('~\A(?<text>.*\S)\s+\[(?:(?<level>error|warning)/)?(?<rule>[\w@/-]+)\]\z~i', $text, $match) === 1) {
+        if ($rule === null && preg_match('~\A(?<text>.*\S)\s+\[(?:(?<level>error|warning)/)?(?<rule>[\w@/-]+(?:\.[\w-]+)*)\]\z~i', $text, $match) === 1) {
             $text = $match['text'];
             $level = $match['level'] !== '' ? $match['level'] : $level;
             // Stylelint prints [error] where others print the rule.
