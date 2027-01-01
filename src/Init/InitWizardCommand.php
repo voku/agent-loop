@@ -462,6 +462,7 @@ final readonly class InitWizardCommand
             $languagePrompt .= ' ' . InitRecommendCommand::TYPESCRIPT_TRUST;
         }
         $known = $config['map']['languages_error'] === null ? InitMapSettings::known($config['map']['readers']) : Languages::known();
+        $needed = $this->neededFor($known);
         $packageScripts = $evidence['quality']['package_scripts'] ?? [];
         // What is configured, valid or not, stays a question.
         $withoutMap = $mapPaths === [] && !$configUnreadable && $configuredLanguages === null && $configuredPaths === null
@@ -471,7 +472,7 @@ final readonly class InitWizardCommand
         return [
             $withoutMap !== null ? ['id' => 'map.languages', 'skipped_because' => $withoutMap] : $this->question('map.languages', 'project', 'multi_choice', true, $languagePrompt, [
                 'options' => $known->names(),
-                ...(isset($map['missing']) ? ['option_details' => self::languageDetails($known->names(), $map['missing'])] : []),
+                ...($needed === [] ? [] : ['option_details' => $needed]),
                 'default' => $map['languages'] ?? [PhpLanguage::NAME],
                 'default_source' => $map['languages_source'] ?? 'agent-loop default',
                 'current' => $configuredLanguages,
@@ -1320,18 +1321,22 @@ final readonly class InitWizardCommand
     }
 
     /**
-     * @param list<string> $names
-     * @param array<string, string> $missing
+     * What this computer lacks for a language, also for one that the project does not have yet. The question itself says
+     * what TypeScript needs.
+     *
      * @return array<string, array{focus: string}>
      */
-    private static function languageDetails(array $names, array $missing): array
+    private function neededFor(Languages $known): array
     {
-        $details = [];
-        foreach ($names as $name) {
-            $details[$name] = ['focus' => InitProjectLanguages::title($name) . (isset($missing[$name]) ? ', needs ' . $missing[$name] : '')];
+        $needed = [];
+        foreach ($known->all() as $language) {
+            $missing = $language->name() === TypeScriptLanguage::NAME ? null : $language->missing($this->rootPath);
+            if ($missing !== null) {
+                $needed[$language->name()] = ['focus' => 'needs ' . $missing];
+            }
         }
 
-        return $details;
+        return $needed;
     }
 
     /**

@@ -162,7 +162,13 @@ final readonly class InitWizardInteractive
             }
         } elseif (isset($question['option_details'])) {
             $text .= '  ' . rtrim($this->t('options:     ')) . "\n";
-            foreach ($question['option_details'] as $id => $detail) {
+            foreach ($question['options'] as $id) {
+                $detail = $question['option_details'][$id] ?? null;
+                if ($detail === null) {
+                    $text .= '    ' . $id . "\n";
+
+                    continue;
+                }
                 // The first sentence of the catalog focus: enough to tell the lenses apart. A sentence ends at a period
                 // followed by whitespace, so a version number does not cut it short, nor does an abbreviation like `e.g.`.
                 $text .= sprintf("    %s%s: %s\n", $id, $detail['requirable'] ?? true ? '' : ' ' . $this->t('(advisory, never required)'), self::firstSentence($detail['focus']));
