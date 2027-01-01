@@ -1,11 +1,10 @@
 ## [Unreleased]
 
+## [0.29.5] - 2027-01-01
+
 ### Fixed
 
 - The setup suggests the folders that the `tsconfig.json` of a project names in `include`. Before, a project with PHP in `src` and TypeScript in `web` got the suggestion to map both languages but only the folder `src`, so the TypeScript files were missing from the map without a word. In a project that was set up before, add the folder to `map.paths` in `.agent-loop/init.json`.
-
-### Fixed
-
 - Workflow commands start fewer Git processes. One command read the project settings of its base commit again for every question, each time with a new process. Now Git is asked once per commit and file: `quick` starts 26 instead of 44 Git processes, `finish` 29 instead of 36.
 
 ## [0.29.4] - 2027-01-01
