@@ -93,7 +93,30 @@ final readonly class GitWorkTree
         // `<commit>:./<path>` resolves from the working directory, so a project in a repository
         // subdirectory reads its own file, not the one at the repository root. Replace refs are
         // ignored: a local `git replace` must not change what the commit is shown to contain.
-        return self::ask($rootPath, ['git', '--no-replace-objects', 'cat-file', 'blob', $commit . ':./' . $relativePath]);
+        $command = ['git', '--no-replace-objects', 'cat-file', 'blob', $commit . ':./' . $relativePath];
+        if (preg_match('/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/D', $commit) !== 1) {
+            return self::ask($rootPath, $command);
+        }
+        // A full commit id is the hash of its content, so a clear answer about it never changes and is asked for once.
+        // One workflow command reads the same configuration dozens of times, each time in a new process.
+        /** @var array<string, string|null> $known */
+        static $known = [];
+        $key = $rootPath . "\0" . $commit . "\0" . $relativePath;
+        if (array_key_exists($key, $known)) {
+            return $known[$key];
+        }
+        $content = self::ask($rootPath, $command);
+        // No content is clear only when Git has the commit and lists nothing at the path. Anything else is asked again:
+        // a fetch can still bring the commit.
+        if ($content === null && self::ask($rootPath, ['git', '--no-replace-objects', '--literal-pathspecs', 'ls-tree', '--name-only', $commit, '--', $relativePath]) !== '') {
+            return null;
+        }
+        if (count($known) >= 32) {
+            array_shift($known);
+        }
+        $known[$key] = $content;
+
+        return $content;
     }
 
     /**

@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Workflow commands start fewer Git processes. One command read the project settings of its base commit again for every question, each time with a new process. Now Git is asked once per commit and file: `quick` starts 26 instead of 44 Git processes, `finish` 29 instead of 36.
+
 ## [0.29.4] - 2027-01-01
 
 ### Fixed
