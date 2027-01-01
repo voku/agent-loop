@@ -59,7 +59,7 @@ Running an analyzer runs code of the project, as its own `composer`, `npm` or `m
 
 | `format` | Output | Tools |
 | --- | --- | --- |
-| `lines` | text that names file and line, such as `src/a.go:7:9: message` | `tsc`, Go, Rust, mypy, Pyright, Ruff, javac, Maven, Kotlin, Blood, ESLint and Stylelint in their default format, and most compilers |
+| `lines` | text that names file and line, such as `src/a.go:7:9: message` | `tsc`, Go, Rust, mypy, Pyright, Ruff, javac, Maven, Kotlin, Blood, ESLint and Stylelint in their default format, slop-scan with `--lint`, and most compilers |
 | `phpstan-json` | `--error-format=json` | PHPStan |
 | `eslint-json` | `--format json`, `--formatter json` | ESLint, Stylelint, html-validate |
 | `checkstyle` | Checkstyle XML | Checkstyle, ktlint, detekt, PHP_CodeSniffer, golangci-lint |

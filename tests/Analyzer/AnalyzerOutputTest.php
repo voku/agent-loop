@@ -64,6 +64,10 @@ final class AnalyzerOutputTest extends TestCase
             ['./my dir/a.go', 3, 'error', 'bad', null],
             ['/p/web/my dir/x.js', 1, 'error', 'Bad', 'no-undef'],
         ]];
+        yield 'slop-scan' => [$lines, "strong  Found 1 empty catch block  defensive.empty-catch\n  at src/my a.ts:2:1\n\nweak  Found inline PHP magic number literal  php.magic-numbers\n  at src/A.php:3:52\n\n2 findings\n", [
+            ['src/my a.ts', 2, 'warning', 'Found 1 empty catch block', 'defensive.empty-catch'],
+            ['src/A.php', 3, 'warning', 'Found inline PHP magic number literal', 'php.magic-numbers'],
+        ]];
         yield 'Ruff, a notebook' => [$lines, "n.ipynb:cell 2:1:7: F821 Undefined name `x`\n", [['n.ipynb', null, 'error', 'Undefined name `x` (cell 2)', 'F821']]];
         yield 'mypy, in colour' => [$lines, "a.py:4: \e[1m\e[31merror:\e(B\e[m Bad  \e[33m[x]\e(B\e[m\n", [['a.py', 4, 'error', 'Bad', 'x']]];
         yield 'ESLint' => [AnalyzerFormat::EslintJson, "\n> lint\n> eslint .\n\n" . '[{"filePath":"/p/app.js","messages":[{"ruleId":"no-undef","severity":2,"message":"\'nope\' is not defined.","line":3},{"ruleId":null,"severity":1,"message":"File ignored."}]},{"filePath":"/p/b.js","messages":[]}]', [
@@ -129,6 +133,7 @@ final class AnalyzerOutputTest extends TestCase
     public static function noResults(): iterable
     {
         yield 'lines: a crash' => [AnalyzerFormat::Lines, "Traceback (most recent call last):\nKeyError: 'x'\nat 12:30:11: gave up\n"];
+        yield 'lines: a stack trace' => [AnalyzerFormat::Lines, "Error: ENOENT\n    at statSync (node:fs:1746:25)\n    at file:///p/x.js:1:14\n  at /p/y.js:4:18\n"];
         yield 'lines: JSON' => [AnalyzerFormat::Lines, '[{"filePath":"a.js","messages":[]}]', 0];
         yield 'lines: JSON in lines' => [AnalyzerFormat::Lines, "{\"file\":\"a.js\"}\n{\"file\":\"b.js\"}\n", 0];
         yield 'lines: XML' => [AnalyzerFormat::Lines, '<?xml version="1.0"?><checkstyle/>', 0];
