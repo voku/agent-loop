@@ -12,11 +12,11 @@ final readonly class InitMapReaders
     /**
      * An entry that cannot be read makes the whole setting invalid, so that no language is left out unnoticed.
      *
-     * @return array{list<array{name: string, files: non-empty-list<string>, command?: non-empty-list<string>}>, string|null}
+     * @return array{list<array{name: string, files: non-empty-list<string>, command?: non-empty-list<string>, server?: non-empty-list<string>}>, string|null}
      */
     public static function read(mixed $setting): array
     {
-        $shape = 'map.readers must be a list of objects with "name", "files" (a list like [".rb"]) and, for another program than ctags, "command" (the program and its arguments as a list)';
+        $shape = 'map.readers must be a list of objects with "name", "files" (a list like [".rb"]) and, for another program than ctags, "command", for a language server "server" (each a program and its arguments as a list)';
         if (!is_array($setting) || !array_is_list($setting)) {
             return [[], $shape];
         }
@@ -26,11 +26,12 @@ final readonly class InitMapReaders
             $name = $fields['name'] ?? null;
             $files = self::words($fields['files'] ?? null);
             $command = self::words($fields['command'] ?? null);
-            if (!is_string($name) || isset($readers[$name]) || $files === null || (isset($fields['command']) && $command === null)
-                || array_diff(array_keys($fields), ['name', 'files', 'command']) !== []) {
+            $server = self::words($fields['server'] ?? null);
+            if (!is_string($name) || isset($readers[$name]) || $files === null || (isset($fields['command']) && $command === null) || (isset($fields['server']) && $server === null)
+                || array_diff(array_keys($fields), ['name', 'files', 'command', 'server']) !== []) {
                 return [[], $shape . (is_string($name) && isset($readers[$name]) ? '; "' . InitConfigLoader::oneLine($name) . '" is there twice' : '')];
             }
-            $readers[$name] = ['name' => $name, 'files' => $files] + ($command === null ? [] : ['command' => $command]);
+            $readers[$name] = ['name' => $name, 'files' => $files] + ($command === null ? [] : ['command' => $command]) + ($server === null ? [] : ['server' => $server]);
         }
 
         return [array_values($readers), null];

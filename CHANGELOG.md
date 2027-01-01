@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `map callers` and `map function-rename-plan` work for Go, Python and Rust when their language server is installed (`gopls`, `pyright-langserver`, `rust-analyzer`), and for TypeScript and Blood functions with their compilers. `server` in `map.readers` names the server of any other language.
+
 ## [0.29.8] - 2027-01-01
 
 ### Changed

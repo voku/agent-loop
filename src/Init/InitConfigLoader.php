@@ -24,7 +24,7 @@ use voku\AgentLoop\ProjectLayout;
  *     agent_skills_ignored: list<string>,
  *     agent_skills_missing: list<string>,
  *     recall: array{document_manifests: list<string>},
- *     map: array{languages: list<string>|null, languages_error: string|null, readers: list<array{name: string, files: non-empty-list<string>, command?: non-empty-list<string>}>, paths: list<string>|null, paths_error: string|null, phpstan_config: string|null},
+ *     map: array{languages: list<string>|null, languages_error: string|null, readers: list<array{name: string, files: non-empty-list<string>, command?: non-empty-list<string>, server?: non-empty-list<string>}>, paths: list<string>|null, paths_error: string|null, phpstan_config: string|null},
  *     analyzers: list<AnalyzerSetting>|null,
  *     contract: array{focused_test_paths: list<string>, validation: array{prepare: list<string>, checks: list<string>}},
  *     prompting: array{language: string, blindspots: array{tone: 'measured'|'direct'|'unflinching'}},
