@@ -50,7 +50,7 @@ cd "$repo_root" || exit 0
 
 index_path="${AGENT_LOOP_MAP_INDEX:-.agent-loop/map/php-symbols.json}"
 search_database="${AGENT_LOOP_MAP_SEARCH_DATABASE:-.agent-loop/map/search.sqlite}"
-if [[ ! -f "$index_path" ]] || grep -qs '"readers"' .agent-loop/init.json; then
+if [[ ! -f "$index_path" ]] || tr -d '[:space:]' 2>/dev/null <.agent-loop/init.json | grep -q '"readers":\[{'; then
     exit 0
 fi
 
@@ -202,7 +202,7 @@ fi
 # Composer has the standalone agent-loop, which selects a declared PHPStan configuration itself.
 refresh_options="--root=. --index=$q_index_path --database=$q_search_database --backend=existing --phpstan-memory-limit=$q_phpstan_memory_limit --if-exists --with-search"
 agent_loop="${AGENT_LOOP_BIN:-agent-loop}"
-refresh="if [ -f vendor/bin/agent-map ]; then phpstan_config=\"\$(php -r $q_read_phpstan_config 2>/dev/null)\"; $php_prefix vendor/bin/agent-map refresh $refresh_options \${phpstan_config:+\"--phpstan-config=\$phpstan_config\"}; elif command -v ${agent_loop%% *} >/dev/null 2>&1; then $agent_loop map refresh $refresh_options; fi"
+refresh="if [ -f vendor/bin/agent-map ]; then phpstan_config=\"\$(php -r $q_read_phpstan_config 2>/dev/null)\"; $php_prefix vendor/bin/agent-map refresh $refresh_options \${phpstan_config:+\"--phpstan-config=\$phpstan_config\"}; else set -- $agent_loop; if command -v \"\$1\" >/dev/null 2>&1; then $agent_loop map refresh $refresh_options; fi; fi"
 
 # stdout passes through as before; stderr is captured so a refusal is shown as a warning
 # even though the hook itself never fails the Git operation.

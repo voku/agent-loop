@@ -2,7 +2,7 @@
 
 ### Changed
 
-- The map of a project in any language stays current: `map refresh` and every command that reads the map renew it, and so does the Git hook after a pull or checkout that changed a file of a declared language. Before, such a map was renewed only by `enter` or a full `map build`. The hook also works in a project without Composer, with the standalone `agent-loop`. It requires `voku/agent-map` 0.26.37. Run `agent-loop setup sync-githooks` once to take the new hook into a project.
+- The map of a project in any language stays current: `map refresh` and every command that reads the map renew it, and so does the Git hook after a pull or checkout that changed a file of a declared language. Before, such a map was renewed only by `enter` or a full `map build`. The hook also works in a project without Composer, with the standalone `agent-loop`. It requires `voku/agent-map` 0.26.37. Run `agent-loop setup sync-githooks` once to take the new hook into a project, with `--hooks-dir` if its hooks stand elsewhere than in `.githooks`.
 - `map callers` names who uses a declaration in Blood, TypeScript and JavaScript, as the compiler answers it.
 
 ## [0.29.7] - 2027-01-01

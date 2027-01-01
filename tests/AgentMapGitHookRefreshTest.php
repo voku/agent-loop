@@ -435,10 +435,18 @@ PHP);
         self::assertSame(1, $this->refreshCount());
         self::assertStringStartsWith('tools/agent-loop map refresh --root=. ', (string) file_get_contents($this->logPath));
 
+        // Its command can have a space in its path.
+        mkdir($this->root . '/my tools');
+        file_put_contents($this->root . '/my tools/agent-loop', "#!/bin/sh\nexec " . escapeshellarg(PHP_BINARY) . " tools/agent-loop \"$@\"\n");
+        chmod($this->root . '/my tools/agent-loop', 0755);
+        $spaced = $this->runHookWithOutput($old, $this->revision(), ['AGENT_LOOP_BIN' => escapeshellarg($this->root . '/my tools/agent-loop')]);
+        self::assertSame([0, ''], [$spaced['exit'], $spaced['stderr']]);
+        self::assertSame(2, $this->refreshCount());
+
         // A command that is not installed is no reason for a message after every pull.
         $quiet = $this->runHookWithOutput($old, $this->revision(), ['AGENT_LOOP_BIN' => 'agent-loop-that-nobody-has']);
         self::assertSame([0, '', ''], [$quiet['exit'], $quiet['stdout'], $quiet['stderr']]);
-        self::assertSame(1, $this->refreshCount());
+        self::assertSame(2, $this->refreshCount());
     }
 
     public function testAProjectWithItsOwnReadersIsLeftAlone(): void
@@ -450,6 +458,11 @@ PHP);
 
         self::assertSame(0, $this->runHook($old, $this->revision()));
         self::assertSame(0, $this->refreshCount());
+
+        // The word alone, and an empty list, name no reader.
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"map": {"languages": ["php"], "paths": ["readers"], "readers": []}}');
+        self::assertSame(0, $this->runHook($old, $this->revision()));
+        self::assertSame(1, $this->refreshCount());
     }
 
     public function testInvalidDeclaredPhpStanConfigAddsNoTrigger(): void
