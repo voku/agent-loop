@@ -18,6 +18,7 @@ use voku\AgentLoop\Init\InitSyncManifest;
 use voku\AgentLoop\Init\ManagedAssetDriftProjection;
 use voku\AgentLoop\Init\ManagedAssetDriftProjector;
 use voku\AgentLoop\Init\ManagedAssetKind;
+use voku\AgentLoop\Init\ManagedAssetOperation;
 use voku\AgentLoop\Init\ManagedAssetTargetCatalog;
 use voku\AgentLoop\Init\ManagedSkillSourceResolver;
 use voku\AgentLoop\Init\RepositorySetupService;
@@ -150,6 +151,10 @@ final class ManagedAssetDesiredSetParityTest extends TestCase
     {
         $this->installAssets();
         $this->writeConfig(['package_skills' => false, 'package_subagents' => false]);
+
+        $blocked = array_values(array_filter((new RepositorySetupService($this->root))->planInstall('claude')->blocked, static fn (ManagedAssetOperation $operation): bool => $operation->entry === 'agent-loop-workflow'));
+        self::assertCount(1, $blocked);
+        self::assertStringContainsString('`agent-loop setup install-assets --agent=claude` removes it', (string) $blocked[0]->reason);
 
         $output = $this->installAssets();
 
