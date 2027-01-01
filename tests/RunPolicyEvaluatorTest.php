@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
 use voku\AgentLoop\Workflow\TaskValidity;
@@ -236,6 +238,35 @@ final class RunPolicyEvaluatorTest extends TestCase
         self::assertStringContainsString('approved host-native implementation', $policy->nextAction);
     }
 
+    /** @param array<string, mixed> $changed */
+    #[DataProvider('whatTakesAwayThePermissionToChangeFiles')]
+    public function testARunThatMissesOneConditionNeverAllowsChanges(string $reference, array $changed): void
+    {
+        $references = $this->hostWorkReferences();
+        self::assertTrue((new RunPolicyEvaluator())->evaluate('KAN-1', 'governed', $references, [])->mutationAllowed);
+
+        $references[$reference] = [...$references[$reference] ?? [], ...$changed];
+        $policy = (new RunPolicyEvaluator())->evaluate('KAN-1', 'governed', $references, []);
+
+        self::assertFalse($policy->mutationAllowed);
+        self::assertStringNotContainsString('host-native implementation', $policy->nextAction);
+    }
+
+    /** @return iterable<string, array{string, array<string, mixed>}> */
+    public static function whatTakesAwayThePermissionToChangeFiles(): iterable
+    {
+        yield 'the Contract is not approved' => ['contract', ['state' => 'candidate']];
+        foreach (['invalid', 'missing', 'unavailable'] as $state) {
+            yield 'the approval is ' . $state => ['approval', ['state' => $state]];
+        }
+        yield 'the Run belongs to an older revision' => ['contract', ['revision' => 2, 'run_revision' => 1]];
+        yield 'the execution plan is missing' => ['execution_plan', ['state' => RunManifestProjector::PLAN_MISSING]];
+        yield 'the Session is closed' => ['session', ['state' => 'done']];
+        yield 'Recall is stale' => ['recall', ['state' => 'stale']];
+        yield 'the execution contract is missing' => ['execution_contract', ['state' => 'missing']];
+        yield 'the review failed' => ['review', ['state' => 'fail']];
+    }
+
     public function testHostWorkNamesThePipelineStagesOfThePreparedExecutionPlan(): void
     {
         $references = $this->hostWorkReferences();
@@ -344,7 +375,7 @@ final class RunPolicyEvaluatorTest extends TestCase
     }
 
     /** @param array<string, mixed> $plan */
-    #[\PHPUnit\Framework\Attributes\DataProvider('unusableExecutionPlanReferences')]
+    #[DataProvider('unusableExecutionPlanReferences')]
     public function testHostWorkInventsNoStagesWithoutAUsableExecutionPlanProjection(array $plan): void
     {
         $references = $this->hostWorkReferences();

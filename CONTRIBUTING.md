@@ -82,7 +82,7 @@ GitHub Actions runs `composer ci` in parts, on one machine each: `composer ci:st
 test files in three shares. To run one share as it does there:
 
 ```bash
-php tools/test-part.php 1/3 > build/phpunit-part.xml && composer test -- --configuration=build/phpunit-part.xml
+mkdir -p build && php tools/test-part.php 1/3 > build/phpunit-part.xml && composer test -- --configuration=build/phpunit-part.xml
 ```
 
 ### Why some tests are slow
