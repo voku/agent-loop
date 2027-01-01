@@ -160,8 +160,8 @@ final readonly class ProjectAnalyzers
     }
 
     /**
-     * Two programs of one name: one reads PHP, one JavaScript and TypeScript. Both know `slop-scan.config.json`, but not
-     * each other's settings in it, so it belongs to the one for PHP where that is installed.
+     * Two programs of one name: one reads PHP, one JavaScript and TypeScript. Both have a `slop-scan.config.json`, but do not
+     * know each other's settings, so that file alone does not say whose it is.
      */
     private static function slopScan(string $tool, string $workspace, string $path, string $name, string $directory): ?Analyzer
     {
@@ -171,11 +171,14 @@ final readonly class ProjectAnalyzers
         if ($tool === 'slop-scan-php') {
             // Without the option it leaves its cache in the project. It renames a new file to the path it is given, which as
             // root replaces /dev/null itself; below a device there is no place for one.
-            return $installed === [] ? null : new Analyzer($name, ['php', reset($installed), ...$arguments, '--cache-file=/dev/null/none'], $directory, AnalyzerFormat::Lines, Analyzer::DETECTED);
+            return $installed === [] ? null : new Analyzer($name, ['php', reset($installed), ...$arguments, '--cache-file=/dev/null/none'], $directory, AnalyzerFormat::Lines, Analyzer::DETECTED, onlyAdvises: true);
         }
         $own = array_filter(['ts', 'js', 'mjs', 'cjs'], static fn (string $end): bool => is_file($path . '/slop-scan.config.' . $end));
+        $required = is_file($path . '/package.json') && str_contains((string) file_get_contents($path . '/package.json'), '"slop-scan"');
 
-        return $own === [] && (!$json || $installed !== []) ? null : new Analyzer($name, self::command($workspace, $path, self::NODE, ['slop-scan', ...$arguments]), $directory, AnalyzerFormat::Lines, Analyzer::DETECTED);
+        return $own === [] && (!$json || $installed !== [] || !$required)
+            ? null
+            : new Analyzer($name, self::command($workspace, $path, self::NODE, ['slop-scan', ...$arguments]), $directory, AnalyzerFormat::Lines, Analyzer::DETECTED, onlyAdvises: true);
     }
 
     /**
