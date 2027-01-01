@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.29.2] - 2027-01-01
+
 ### Changed
 
 - Requires `voku/agent-map` 0.26.32. Existing maps stay valid.
