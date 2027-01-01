@@ -291,7 +291,10 @@ final class InitProjectLanguagesTest extends TestCase
             $this->write(['web/package.json' => '{}', 'web/a.js' => '']);
             $question = array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id')['map.languages'];
             self::assertSame(['typescript'], $question['default']);
-            self::assertSame(array_fill_keys(['go', 'python', 'rust', 'java', 'kotlin'], ['focus' => 'needs Universal Ctags on PATH as `ctags`']), $question['option_details'] ?? null);
+            self::assertSame([
+                'typescript' => ['focus' => 'needs Node.js on PATH'],
+                ...array_fill_keys(['go', 'python', 'rust', 'java', 'kotlin'], ['focus' => 'needs Universal Ctags on PATH as `ctags`']),
+            ], $question['option_details'] ?? null);
         });
 
         $this->withPrograms(['ctags' => "echo 'Universal Ctags 5.9.0'"], function (): void {

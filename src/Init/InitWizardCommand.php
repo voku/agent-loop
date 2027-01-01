@@ -1321,8 +1321,8 @@ final readonly class InitWizardCommand
     }
 
     /**
-     * What this computer lacks for a language, also for one that the project does not have yet. The question itself says
-     * what TypeScript needs.
+     * What this computer lacks for a language, also for one that the project does not have yet. One language that cannot
+     * be read stops the whole map.
      *
      * @return array<string, array{focus: string}>
      */
@@ -1330,7 +1330,7 @@ final readonly class InitWizardCommand
     {
         $needed = [];
         foreach ($known->all() as $language) {
-            $missing = $language->name() === TypeScriptLanguage::NAME ? null : $language->missing($this->rootPath);
+            $missing = $language->missing($this->rootPath);
             if ($missing !== null) {
                 $needed[$language->name()] = ['focus' => 'needs ' . $missing];
             }
