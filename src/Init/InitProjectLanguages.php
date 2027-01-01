@@ -8,7 +8,7 @@ use InvalidArgumentException;
 use voku\AgentLoop\Analyzer\Analyzer;
 use voku\AgentLoop\Analyzer\ProjectAnalyzers;
 use voku\AgentLoop\GitWorkTree;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\Languages;
 
 /**
  * The languages a project is written in and the checks its own files declare for them, in the root and one directory
@@ -68,7 +68,8 @@ final readonly class InitProjectLanguages
 
     private const int MAX_MANIFEST_BYTES = 1048576;
 
-    public function __construct(private string $rootPath)
+    /** @param ?Languages $known what a map of this project can have; the files of a language that only the project knows count as well */
+    public function __construct(private string $rootPath, private ?Languages $known = null)
     {
     }
 
@@ -81,15 +82,29 @@ final readonly class InitProjectLanguages
      * Why there is nothing to ask about the map, or null: agent-map reads one of the languages, or Git lists none.
      *
      * @param list<array{language: string, directories: list<string>}> $languages
+     * @param array<string, string> $missing language of the map => what it needs and this computer does not have
      */
-    public static function withoutMap(array $languages): ?string
+    public static function withoutMap(array $languages, Languages $known, array $missing): ?string
     {
         $found = array_column($languages, 'language');
-        if ($found === [] || array_intersect($found, array_keys(SourceLanguage::EXTENSIONS)) !== []) {
+        if ($found === [] || array_diff(array_intersect($found, $known->names()), array_keys($missing)) !== []) {
             return null;
         }
 
-        return 'agent-map does not read ' . implode(', ', array_map(self::title(...), $found)) . ', so this project has no map';
+        return ($missing === []
+            ? 'agent-map does not read ' . implode(', ', array_map(self::title(...), $found))
+            : self::needs($missing)) . ', so this project has no map';
+    }
+
+    /** @param non-empty-array<string, string> $missing language of the map => what it needs */
+    public static function needs(array $missing): string
+    {
+        $sentences = [];
+        foreach (array_unique($missing) as $tool) {
+            $sentences[] = 'agent-map needs ' . $tool . ' to read ' . implode(', ', array_map(self::title(...), array_keys($missing, $tool, true)));
+        }
+
+        return implode(', and ', $sentences);
     }
 
     /**
@@ -98,7 +113,7 @@ final readonly class InitProjectLanguages
     public function inspect(): array
     {
         $files = GitWorkTree::files($this->rootPath);
-        $found = self::byLanguage($files ?? []);
+        $found = $this->byLanguage($files ?? []);
         $directories = ProjectAnalyzers::directories($this->rootPath);
         if ($files !== null) {
             // What Git ignores is not the project's, for example another checkout.
@@ -130,18 +145,19 @@ final readonly class InitProjectLanguages
      *
      * @return array<string, array<string, true>> language => the directories in the root that hold it
      */
-    private static function byLanguage(array $files): array
+    private function byLanguage(array $files): array
     {
         $byExtension = [];
         foreach (self::LANGUAGES as $language => [, $extensions]) {
             $byExtension += array_fill_keys($extensions, $language);
         }
         $found = array_fill_keys(array_keys(self::LANGUAGES), []);
+        $manifests = array_merge(...array_column(self::TESTS, 'files'));
         foreach ($files as $file) {
             $parts = explode('/', $file);
-            $language = $byExtension[strtolower(pathinfo($file, PATHINFO_EXTENSION))] ?? null;
+            $language = $byExtension[strtolower(pathinfo($file, PATHINFO_EXTENSION))] ?? $this->known?->ofPath($file)?->name();
             // A name that is not UTF-8 cannot stand in the JSON of the report.
-            if ($language === null || str_ends_with($file, '.gradle.kts') || preg_match('//u', $file) !== 1 || preg_grep('~\A\.~', $parts) !== [] || array_intersect($parts, ProjectAnalyzers::NOT_OURS) !== []) {
+            if ($language === null || in_array(end($parts), $manifests, true) || str_ends_with($file, '.gradle.kts') || preg_match('//u', $file) !== 1 || preg_grep('~\A\.~', $parts) !== [] || array_intersect($parts, ProjectAnalyzers::NOT_OURS) !== []) {
                 continue;
             }
             $found[$language][count($parts) === 1 ? '.' : $parts[0]] = true;

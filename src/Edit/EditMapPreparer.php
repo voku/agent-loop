@@ -12,7 +12,8 @@ use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\SemanticScope;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\Languages;
+use voku\AgentMap\Language\PhpLanguage;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Prepare\MapPreparationException;
 use voku\AgentMap\Prepare\MapPreparationRequest;
@@ -189,14 +190,14 @@ final readonly class EditMapPreparer implements EditMapProvider
     }
 
     /**
-     * Deterministic edit is a PHP method contract. agent-map names a TypeScript/JavaScript symbol
+     * Deterministic edit is a PHP method contract. agent-map names a symbol of another language
      * `<file>#<Name>`; such a target is refused here instead of failing later as "not found".
      */
     private function assertPhpTarget(string $target): void
     {
         $separator = strpos($target, '#');
-        $language = $separator === false ? null : SourceLanguage::ofPath(substr($target, 0, $separator));
-        if ($language !== null && $language !== SourceLanguage::PHP) {
+        $language = $separator === false ? null : Languages::known()->ofPath(substr($target, 0, $separator))?->name();
+        if ($language !== null && $language !== PhpLanguage::NAME) {
             throw new RuntimeException(
                 'agent-loop edit supports PHP methods only; "' . $target . '" names a ' . $language
                 . ' symbol. Edit that file directly within the governed Contract scope instead.',
@@ -213,7 +214,7 @@ final readonly class EditMapPreparer implements EditMapProvider
         }
 
         $languages = AgentMapBuilder::languagesForBackend($backend);
-        if ($languages !== [SourceLanguage::PHP]) {
+        if ($languages !== [PhpLanguage::NAME]) {
             throw new RuntimeException(
                 'agent-loop edit supports PHP-only maps; ' . $mapIndex . ' indexes ' . implode(', ', $languages)
                 . ' (backend "' . $backend . '"). Its map refresh and method resolution do not cover those files.'

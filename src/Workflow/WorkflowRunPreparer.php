@@ -23,7 +23,7 @@ use voku\AgentMap\Inspect\MapReadiness;
 use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\Languages;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Prepare\MapPreparationException;
 use voku\AgentMap\Prepare\MapPreparationRequest;
@@ -550,7 +550,7 @@ final readonly class WorkflowRunPreparer
             && !$maps->indexesBeyondPhp()
             && $map->fingerprint?->semanticScope !== null
             && $maps->isRecordedBackendCompatible($map)
-            && $map->backend !== AgentMapBuilder::forLanguages([SourceLanguage::PHP], new StructuralOnlySemanticAnalyzer())->backend()
+            && $map->backend !== AgentMapBuilder::forLanguages(Languages::php(), new StructuralOnlySemanticAnalyzer())->backend()
             && !$this->mapScopeCovers($map, $maps, $relative);
     }
 

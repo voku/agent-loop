@@ -4,11 +4,17 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use voku\AgentLoop\Init\InitPlanCommand;
 use voku\AgentLoop\Init\InitProjectLanguages;
 use voku\AgentLoop\Init\InitRecommendCommand;
 use voku\AgentLoop\Init\InitWizardCommand;
+use voku\AgentLoop\Map\ProjectMapBuilder;
+use voku\AgentLoop\ProjectLayout;
+use voku\AgentMap\Index\IndexReader;
+use voku\AgentMap\Language\Languages;
 
 final class InitProjectLanguagesTest extends TestCase
 {
@@ -212,12 +218,45 @@ final class InitProjectLanguagesTest extends TestCase
         self::assertStringContainsString(InitRecommendCommand::TYPESCRIPT_TRUST, $questions['map.languages']['prompt']);
     }
 
+    public function testABloodProjectGetsAMapOfItsOwnPackages(): void
+    {
+        // Git ignores the copies of other packages below `pkg`, and the manifest in the root is no source.
+        $this->write(['workspace.blood' => '', 'app/package.blood' => '', 'app/main.blood' => "namespace app\n\npub fn main() { }\n", 'pkg/ui/a.blood' => '', '.gitignore' => "/pkg/\n"]);
+        $this->git();
+
+        $map = (new InitRecommendCommand($this->root))->inspect()['map'];
+        self::assertSame(['paths' => ['app'], 'languages' => ['blood']], $map['init_config']['map'] ?? null);
+        self::assertSame('vendor/bin/agent-loop map build --paths=app --languages=blood', $map['command']);
+        self::assertSame('directory-presence', $map['languages_source'] ?? null);
+        self::assertArrayNotHasKey('typescript_paths', $map);
+
+        $questions = array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id');
+        self::assertSame([Languages::known()->names(), ['blood'], ['app']], [$questions['map.languages']['options'], $questions['map.languages']['default'], $questions['map.paths']['default']]);
+        self::assertStringNotContainsString(InitRecommendCommand::TYPESCRIPT_TRUST, $questions['map.languages']['prompt']);
+
+        $this->write(['.agent-loop/init.json' => '{"version":1,"map":{"languages":["blood"],"paths":["app"]}}']);
+        $builder = new ProjectMapBuilder($this->root, Languages::known()->only(['blood']), ['app']);
+        self::assertSame([true, false], [$builder->requiresMap('app/main.blood'), $builder->requiresMap('src/A.php')]);
+
+        // A language that joins keeps its own paths.
+        $this->write(['src/A.php' => '<?php', 'web/tsconfig.json' => '{}', 'web/package.json' => '{}', 'web/a.ts' => '']);
+        $map = (new InitRecommendCommand($this->root))->inspect()['map'];
+        self::assertSame(['paths' => ['src', 'web', 'app'], 'languages' => ['php', 'typescript', 'blood']], $map['init_config']['map'] ?? null);
+    }
+
+    public function testASingleBloodPackageIsMappedWhole(): void
+    {
+        $this->write(['package.blood' => '', 'main.blood' => '']);
+        $this->git();
+
+        self::assertSame(['.'], (new InitRecommendCommand($this->root))->inspect()['map']['paths']);
+    }
+
     public function testAProjectWithoutALanguageOfTheMapIsNotAskedAboutIt(): void
     {
-        // Rust has a `src` as well.
-        $this->write(['Cargo.toml' => '[package]', 'src/main.rs' => '', 'tool/go.mod' => '', 'tool/main.go' => '']);
+        $this->write(['index.html' => '', 'style/a.css' => '']);
         $this->git();
-        $reason = 'agent-map does not read Go, Rust, so this project has no map';
+        $reason = 'agent-map does not read HTML, CSS, so this project has no map';
 
         $report = (new InitRecommendCommand($this->root))->inspect();
         self::assertSame([[], null], [$report['map']['paths'], $report['map']['command']]);
@@ -226,12 +265,141 @@ final class InitProjectLanguagesTest extends TestCase
         self::assertSame([$reason, $reason], [$skipped['map.languages'] ?? null, $skipped['map.paths'] ?? null]);
 
         // What is configured stays a question, and so does a language that joins.
-        $this->write(['.agent-loop/init.json' => '{"map":{"paths":["src"]}}']);
+        $this->write(['src/a.html' => '', '.agent-loop/init.json' => '{"map":{"paths":["src"]}}']);
         self::assertContains('map.paths', array_column((new InitWizardCommand($this->root))->inspect()['questions'], 'id'));
         unlink($this->root . '/.agent-loop/init.json');
         $this->write(['static/app.js' => '']);
         $questions = array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id');
         self::assertSame([['typescript'], ['static']], [$questions['map.languages']['default'], $questions['map.paths']['default']]);
+    }
+
+    public function testALanguageIsProposedOnlyWhereItsProgramIsInstalled(): void
+    {
+        // Rust has a `src` as well.
+        $this->write(['Cargo.toml' => '[package]', 'src/main.rs' => '', 'tool/go.mod' => '', 'tool/main.go' => '']);
+        $this->git();
+
+        $this->withPrograms([], function (): void {
+            $needs = 'agent-map needs Universal Ctags on PATH as `ctags` to read Go, Rust';
+            $report = (new InitRecommendCommand($this->root))->inspect();
+            self::assertSame([[], null], [$report['map']['paths'], $report['map']['command']]);
+            self::assertSame($needs . ', so this project has no map', $report['questions'][0]);
+            self::assertContains($needs . '. Ask whether to install it, before map.languages names them.', $report['questions']);
+            self::assertSame($needs . ', so this project has no map', array_column((new InitWizardCommand($this->root))->inspect()['skipped'], 'reason', 'id')['map.languages'] ?? null);
+
+            // A language that agent-map reads itself is asked for, and the other ones are still named.
+            $this->write(['web/package.json' => '{}', 'web/a.js' => '']);
+            $question = array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id')['map.languages'];
+            self::assertSame(['typescript'], $question['default']);
+            self::assertSame([
+                'typescript' => ['focus' => 'needs Node.js on PATH'],
+                ...array_fill_keys(['go', 'python', 'rust', 'java', 'kotlin'], ['focus' => 'needs Universal Ctags on PATH as `ctags`']),
+            ], $question['option_details'] ?? null);
+        });
+
+        $this->withPrograms(['ctags' => "echo 'Universal Ctags 5.9.0'"], function (): void {
+            $map = (new InitRecommendCommand($this->root))->inspect()['map'];
+            self::assertSame(['paths' => ['web', 'tool', 'src'], 'languages' => ['typescript', 'go', 'rust']], $map['init_config']['map'] ?? null);
+
+            // Files in the root are source for Go, and some scripts next to PHP are none.
+            $this->write(['main.go' => '']);
+            self::assertSame(['.'], (new InitRecommendCommand($this->root))->inspect()['map']['paths']);
+            $this->write(['composer.json' => '{"autoload":{"psr-4":{"A\\\\":"lib/"}}}', 'lib/A.php' => '<?php', 'bin/a.py' => '']);
+            $map = (new InitRecommendCommand($this->root))->inspect()['map'];
+            self::assertSame([['php', 'typescript', 'go', 'rust'], ['lib', 'web', 'tool', 'src']], [$map['languages'] ?? null, $map['paths']]);
+        });
+    }
+
+    public function testAProjectSaysWhoReadsALanguageAgentMapDoesNotKnow(): void
+    {
+        $this->write([
+            'rules/a.rule' => "rule first\n",
+            'tools/rules' => "#!/bin/sh\nread -r file\nprintf '{\"_type\":\"tag\",\"name\":\"first\",\"path\":\"%s\",\"line\":1,\"kind\":\"function\"}\\n' \"\$file\"\n",
+            '.agent-loop/init.json' => '{"map":{"readers":[{"name":"rules","files":[".rule"],"command":["tools/rules"]}]}}',
+        ]);
+        chmod($this->root . '/tools/rules', 0o755);
+        $this->git();
+
+        $map = (new InitRecommendCommand($this->root))->inspect()['map'];
+        self::assertSame(['paths' => ['rules'], 'languages' => ['rules']], $map['init_config']['map'] ?? null);
+        $question = array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id')['map.languages'];
+        self::assertSame([[...Languages::known()->names(), 'rules'], ['rules']], [$question['options'], $question['default']]);
+
+        // The wizard takes the setting itself as JSON, for the review of a person.
+        $setting = '{"map.readers":[{"name":"ruby","files":[".rb"]}]}';
+        $change = (new InitWizardCommand($this->root))->inspect(['project.advanced' => $setting])['changes'][0];
+        self::assertSame(['map' => ['readers' => [['name' => 'ruby', 'files' => ['.rb']]]]], $change['apply']['fragment']);
+
+        $change = (new InitWizardCommand($this->root))->inspect(['map.languages' => ['rules']])['changes'][0];
+        self::assertSame(['map' => ['languages' => ['rules']]], $change['apply']['fragment']);
+
+        $this->write(['.agent-loop/init.json' => '{"map":{"languages":["rules"],"paths":["rules"],"readers":[{"name":"rules","files":[".rule"],"command":["tools/rules"]}]}}']);
+        $builder = ProjectMapBuilder::forProject($this->root);
+        self::assertSame([true, false], [$builder->requiresMap('rules/a.rule'), $builder->requiresMap('src/A.php')]);
+        [$exit, $output] = $this->map('build');
+        self::assertSame(0, $exit, $output);
+        [$exit, $output] = $this->map('symbols', 'first', '--format=json');
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('rules/a.rule', $output);
+
+        // Another program can find something else, so the map of the old one does not count.
+        $this->write(['.agent-loop/init.json' => '{"map":{"languages":["rules"],"paths":["rules"],"readers":[{"name":"rules","files":[".rule"],"command":["tools/other"]}]}}']);
+        $index = (new IndexReader())->read((new ProjectLayout($this->root))->mapIndex());
+        self::assertTrue($builder->isRecordedBackendCompatible($index));
+        self::assertFalse(ProjectMapBuilder::forProject($this->root)->isRecordedBackendCompatible($index));
+    }
+
+    #[DataProvider('unreadableReaders')]
+    public function testAReaderThatCannotBeReadMakesTheSettingInvalid(string $readers, string $reason): void
+    {
+        $this->write(['.agent-loop/init.json' => '{"map":{"languages":["php"],"readers":' . $readers . '}}']);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage($reason);
+        (new ProjectLayout($this->root))->mapLanguages();
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function unreadableReaders(): iterable
+    {
+        yield 'no list' => ['{"name":"ruby"}', 'map.readers must be a list of objects'];
+        yield 'no files' => ['[{"name":"ruby"}]', 'map.readers must be a list of objects'];
+        yield 'an unknown key' => ['[{"name":"ruby","files":[".rb"],"format":"x"}]', 'map.readers must be a list of objects'];
+        yield 'a command line' => ['[{"name":"ruby","files":[".rb"],"command":"ctags -x"}]', 'map.readers must be a list of objects'];
+        yield 'twice' => ['[{"name":"ruby","files":[".rb"]},{"name":"ruby","files":[".rake"]}]', '"ruby" is there twice'];
+        yield 'no end of a name' => ['[{"name":"ruby","files":["rb"]}]', 'map.readers is invalid. The end of a file name begins with a dot'];
+        yield 'PHP' => ['[{"name":"php","files":[".php"]}]', 'map.readers is invalid. agent-map reads PHP itself'];
+    }
+
+    /** @return array{int, string} */
+    private function map(string ...$arguments): array
+    {
+        exec('cd ' . escapeshellarg($this->root) . ' && ' . implode(' ', array_map(escapeshellarg(...), [PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'map', ...$arguments])) . ' 2>&1 </dev/null', $lines, $exit);
+
+        return [$exit, implode("\n", $lines)];
+    }
+
+    /**
+     * Runs with no other programs on PATH than Git and the given ones.
+     *
+     * @param array<string, string> $programs name => what it does, as a line of shell
+     */
+    private function withPrograms(array $programs, callable $run): void
+    {
+        $directory = $this->root . '/.programs-' . count($programs);
+        mkdir($directory);
+        $path = (string) getenv('PATH');
+        symlink(trim((string) shell_exec('command -v git')), $directory . '/git');
+        foreach ($programs as $name => $line) {
+            file_put_contents($directory . '/' . $name, "#!/bin/sh\n" . $line . "\n");
+            chmod($directory . '/' . $name, 0o755);
+        }
+        putenv('PATH=' . $directory);
+        try {
+            $run();
+        } finally {
+            putenv('PATH=' . $path);
+        }
     }
 
     /** @param array<string, string> $files */

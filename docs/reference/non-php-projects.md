@@ -1,6 +1,6 @@
-# TypeScript/JavaScript (non-PHP) projects
+# Projects in other languages than PHP
 
-`agent-loop` is a PHP tool, but the governed lifecycle does not depend on the language of the project it governs. Since `voku/agent-map` 0.25.0 the repository map can also index TypeScript and JavaScript declarations, and a project can opt in.
+`agent-loop` is a PHP tool, but the governed lifecycle does not depend on the language of the project it governs. The repository map can also index the declarations of TypeScript, JavaScript, Blood, Go, Python, Rust, Java and Kotlin, and of [any other language](#a-language-that-is-not-in-the-list) that the project names. A project opts in.
 
 ## Declare the map languages
 
@@ -17,10 +17,18 @@ Add `map.languages` to `.agent-loop/init.json`:
 
 - The default is `["php"]`. A project that does not declare the setting behaves exactly as before.
 - Use `["php", "typescript"]` for a mixed project.
-- The allowed values are agent-map's languages. `typescript` covers `.ts .tsx .mts .cts .js .jsx .mjs .cjs`; `.d.ts` files are never indexed.
+- The allowed values are agent-map's languages, and the names in `map.readers`:
+
+| Name | Files | Needs |
+| --- | --- | --- |
+| `php` | `.php` | |
+| `typescript` | `.ts .tsx .mts .cts .js .jsx .mjs .cjs`, never `.d.ts` | Node.js and the `typescript` package, see [Requirements](#requirements) |
+| `blood` | `.blood` | |
+| `go`, `python`, `rust`, `java`, `kotlin` | `.go`, `.py .pyi`, `.rs`, `.java`, `.kt .kts` | [Universal Ctags](https://ctags.io/) on `PATH` as `ctags` |
+
 - An unknown value, an empty list or a non-list is refused: `setup status` shows the warning, and `enter`, Run preparation and `map build` stop with the reason instead of indexing the default.
 
-`agent-loop setup recommend --format=json` proposes the setting (`map.init_config`), the map paths and the `package.json` validation scripts for a Node project; see [Project-aware setup recommendations](project-aware-init.md). It never writes the setting. Add it by hand after review.
+`agent-loop setup recommend --format=json` proposes the setting (`map.init_config`), the map paths and the checks it finds; a language whose program is not installed is named with what it needs and is not proposed. See [Project-aware setup recommendations](project-aware-init.md). It never writes the setting. Add it by hand after review.
 
 ## Persist the map scope
 
@@ -78,11 +86,60 @@ The `typescript` map language needs Node.js on `PATH` and the `typescript` npm p
 
 When TypeScript is declared and Node.js or the compiler is missing, the map cannot be built. `enter` then stops for a Contract whose scope holds TypeScript/JavaScript files, with agent-map's reason and a retry command. This is the same rule as for a PHP map that cannot be built: preparation blocks, it does not continue without map evidence. Work whose scope holds no file of a declared language (for example Markdown only) needs no map and is not affected. To work without TypeScript map evidence, remove `typescript` from `map.languages`.
 
+## Go, Python, Rust, Java and Kotlin
+
+```json
+{"version": 1, "map": {"languages": ["go"], "paths": ["."]}}
+```
+
+Universal Ctags reads these. The package is `universal-ctags` on Debian, Ubuntu and with Homebrew, and `ctags` on Fedora and Arch. The `ctags` of macOS and of BSD is another program and does not work. Nothing of the project runs. What is in such a map, and how exact it is for each language, is in [agent-map's documentation](https://github.com/voku/agent-map/blob/main/docs/building-a-map.md).
+
+## A language that is not in the list
+
+`map.readers` says who reads it, and `map.languages` names it like any other:
+
+```json
+{
+  "version": 1,
+  "map": {
+    "languages": ["php", "ruby", "rules"],
+    "readers": [
+      {"name": "ruby", "files": [".rb"]},
+      {"name": "rules", "files": [".rule"], "command": ["tools/rule-declarations"]}
+    ]
+  }
+}
+```
+
+- `name`: lower case letters, digits and `-`.
+- `files`: how the names of its files end.
+- `command`: the program and its arguments, for a language that ctags does not know or does not read well enough. Without it ctags reads the files.
+
+A name of the list above can be used too, and then the reader of the project takes its place. Only `php` cannot be replaced.
+
+The command gets the paths of the files on its standard input, one a line, and writes one JSON object a line for every declaration, as ctags does:
+
+```json
+{"_type": "tag", "name": "total", "path": "rules/order.rule", "line": 13, "kind": "function"}
+```
+
+The other fields, such as `end`, `scope` and `signature`, are in [agent-map's documentation](https://github.com/voku/agent-map/blob/main/docs/building-a-map.md). **The command runs in the project with every build of the map, so also when `enter` builds one.** Check it as you would check a Composer script. It runs without a shell. When it fails, the map is not built and the reason is shown.
+
+When the setting cannot be read, the whole declaration is invalid, as for an unknown language. `setup recommend` and the wizard then offer the language like the others.
+
+## Blood
+
+```json
+{"version": 1, "map": {"languages": ["blood"], "paths": ["app"]}}
+```
+
+agent-map reads the top-level declarations of `.blood` files itself. No compiler is needed for the map, and nothing of the project runs. Name the directories with your own packages in `map.paths`: agent-map does not read `.gitignore`, so `.` would also index packages that were copied into the workspace. What this page says about a TypeScript map, such as how it is kept current and what does not work, holds for a Blood map too. `blood check` reports its problems on their lines through [Analyzers](analyzers.md).
+
 ## What works
 
 - **`enter` / `finish`, Contracts, validation commands, review and Learning.** Validation commands are whatever the Contract names, for example `npm ci --ignore-scripts`, `npm run typecheck` and `npm test`.
 - **Map-backed code facts for scoped files.** When an approved Contract's scope holds existing files of a declared language, `enter` builds or rebuilds the map so that it covers them, and Recall and `workflow context` receive their symbols (for example `src/recognition/matcher.ts#matchGesture`).
-- **`agent-loop map build`** indexes the declared languages by default. `--languages=php,typescript` overrides the declaration for one build. `map query`, `map file`, `map scope`, `map symbols` and the search index read TypeScript symbols like PHP symbols.
+- **`agent-loop map build`** indexes the declared languages by default. `--languages=php,typescript` overrides the declaration for one build. `map query`, `map file`, `map scope`, `map symbols` and the search index read the symbols of every language like PHP symbols.
 - **Problems on their lines, in every language of the project.** `agent-loop analyzers` runs `tsc`, ESLint, Stylelint, html-validate and the tools of other languages the same way as PHPStan; see [Analyzers](analyzers.md).
 - **The place of a failure.** When a validation command fails, `finish`, `repair` and the pipeline name file, line and message: for compilers and linters whose output [Analyzers](analyzers.md) reads, for `node --test` and for `go test`. Of other TAP output they give the names of the failed tests, and of everything else the last lines.
 - **Staleness.** A changed or deleted indexed file makes the map stale for every language. `enter` never treats a stale map as current.
@@ -94,15 +151,15 @@ agent-map's incremental `refresh`, `prepare` and `watch` cover PHP-only maps and
 - A missing map is built from the configured `map.paths` plus the existing Contract scope.
 - An existing map is rebuilt from the paths and excludes it recorded, plus the configured map scope and Contract scope, so existing coverage is kept.
 
-`agent-loop map refresh` on such a map is refused by agent-map, which names the `build --languages=...` command to run instead. The package Git hook that refreshes the map after `git pull` or a checkout only reacts to changes of PHP files, `composer.lock`, PHPStan configuration (`*.neon`, `*.neon.dist` or the declared `map.phpstan_config`) and `.agent-loop/init.json`, and only refreshes; it leaves a TypeScript map as it is, and the next `enter` rebuilds it when it is stale. When agent-map refuses a refresh, it leaves the map unchanged and the hook prints `agent-loop: agent-map refresh did not complete (exit N); the Git operation continues. agent-map reported:` with agent-map's refusal on stderr; it does not fail the Git operation. Any other failed refresh is shown with the same warning, which claims nothing about the map, because a search refresh can fail after the map was written.
+`agent-loop map refresh` on such a map is refused by agent-map, which names the `build --languages=...` command to run instead. The package Git hook that refreshes the map after `git pull` or a checkout only reacts to changes of PHP files, `composer.lock`, PHPStan configuration (`*.neon`, `*.neon.dist` or the declared `map.phpstan_config`) and `.agent-loop/init.json`, and only refreshes; it leaves a map with another language as it is, and the next `enter` rebuilds it when it is stale. When agent-map refuses a refresh, it leaves the map unchanged and the hook prints `agent-loop: agent-map refresh did not complete (exit N); the Git operation continues. agent-map reported:` with agent-map's refusal on stderr; it does not fail the Git operation. Any other failed refresh is shown with the same warning, which claims nothing about the map, because a search refresh can fail after the map was written.
 
 ## What does not work
 
-- **Deterministic `agent-loop edit`.** It works on PHP methods only and needs the optional package `voku/agent-edit`. It refuses a TypeScript target (`src/file.ts#Class::method`) and refuses to use, refresh or rebuild a map that indexes TypeScript. Edit such files directly within the governed Contract scope.
-- **Call relations.** The TypeScript map holds declarations, `extends` and `implements` only: no callers, callees or checker-resolved types. Rename, removal, move and scaffold plans stay PHP-only.
-- **Semantic backend.** PHPStan analyses PHP files only. A TypeScript-only map is always structural.
+- **Deterministic `agent-loop edit`.** It works on PHP methods only and needs the optional package `voku/agent-edit`. It refuses a target of another language (`src/file.ts#Class::method`) and refuses to use, refresh or rebuild a map that indexes one. Edit such files directly within the governed Contract scope.
+- **Call relations.** The map of another language holds declarations only, and for TypeScript `extends` and `implements`: no callers, callees or checker-resolved types. Rename, removal, move and scaffold plans stay PHP-only.
+- **Semantic backend.** PHPStan analyses PHP files only. A map without PHP is always structural.
 
-The index file keeps its name, `.agent-loop/map/php-symbols.json`, also when it holds TypeScript symbols.
+The index file keeps its name, `.agent-loop/map/php-symbols.json`, also when it holds symbols of other languages.
 
 ## Architecture hints and test-scope discovery
 

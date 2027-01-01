@@ -228,6 +228,7 @@ final class InitConfigLoaderTest extends TestCase
         self::assertSame([
             'languages' => null,
             'languages_error' => null,
+            'readers' => [],
             'paths' => ['src', 'tests', '.source'],
             'paths_error' => null,
             'phpstan_config' => null,

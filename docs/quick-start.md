@@ -531,7 +531,8 @@ backticks, and the quoted command of a nested shell, such as `sh -c "…"`.
 `quick` prints only what the fix needs to start. The `Context:` block holds:
 
 - the location, callers and tests of up to three methods that the goal names as `Class::method`, or as `name()`
-  when only one method of the files has that name;
+  when only one method of the files has that name; in the other languages of the map the location of what the goal
+  names as the map does, such as `Order.Total`, or as `Total()`;
 - for a page, a stylesheet or a script: the files it loads, the files that load it, and what could not be resolved;
 - the text of the project rules that match the files, also of a rule that `MEMORY.md` already holds;
 - up to three learning notes, as earlier cases and not as instructions;

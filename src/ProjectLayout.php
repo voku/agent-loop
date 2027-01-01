@@ -7,8 +7,9 @@ namespace voku\AgentLoop;
 use InvalidArgumentException;
 use RuntimeException;
 use voku\AgentLoop\Init\InitConfigLoader;
+use voku\AgentLoop\Init\InitMapSettings;
 use voku\AgentLoop\Init\InitWorkflowPaths;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\Languages;
 use voku\AgentMap\MapArtifactPaths;
 
 /**
@@ -482,28 +483,41 @@ final readonly class ProjectLayout
      * Fails closed on an invalid declaration: indexing the default instead would publish a map
      * that silently lacks what the project asked for.
      *
-     * @return list<string> agent-map `SourceLanguage` names in the owner's canonical order
+     * @throws RuntimeException
      */
-    public function mapLanguages(): array
+    public function mapLanguages(): Languages
+    {
+        $known = $this->knownMapLanguages();
+        $names = $this->config()['map']['languages'];
+        try {
+            return $names === null ? Languages::php() : $known->only($names);
+        } catch (InvalidArgumentException $exception) {
+            throw $this->invalidLanguages('map.languages is invalid. ' . $exception->getMessage());
+        }
+    }
+
+    /**
+     * What `map.languages` can name: the languages agent-map reads, and those that `map.readers` adds.
+     *
+     * @throws RuntimeException when one of the two settings is invalid
+     */
+    public function knownMapLanguages(): Languages
     {
         $map = $this->config()['map'];
-        $error = $map['languages_error'];
-        $languages = [SourceLanguage::PHP];
-        if ($error === null && $map['languages'] !== null) {
-            try {
-                $languages = SourceLanguage::normalize($map['languages']);
-            } catch (InvalidArgumentException $exception) {
-                $error = 'map.languages is invalid. ' . $exception->getMessage();
-            }
+        $readers = $map['readers'];
+        if ($map['languages_error'] !== null) {
+            throw $this->invalidLanguages($map['languages_error']);
         }
-        if ($error !== null) {
-            throw new RuntimeException(
-                'Invalid map configuration in ' . self::CONFIG_RELATIVE . ': ' . $error
-                . ' Fix map.languages before building or using the map.',
-            );
+        try {
+            return InitMapSettings::known($readers);
+        } catch (InvalidArgumentException $exception) {
+            throw $this->invalidLanguages('map.readers is invalid. ' . $exception->getMessage());
         }
+    }
 
-        return $languages;
+    private function invalidLanguages(string $error): RuntimeException
+    {
+        return new RuntimeException('Invalid map configuration in ' . self::CONFIG_RELATIVE . ': ' . $error . ' Fix it before building or using the map.');
     }
 
     /**
@@ -1063,7 +1077,7 @@ final readonly class ProjectLayout
      *     paths: array<string, string>,
      *     agents: array<string, array<string, string>>,
      *     recall: array{document_manifests: list<string>},
-     *     map: array{languages: list<string>|null, languages_error: string|null, paths: list<string>|null, paths_error: string|null, phpstan_config: string|null}
+     *     map: array{languages: list<string>|null, languages_error: string|null, readers: list<array{name: string, files: non-empty-list<string>, command?: non-empty-list<string>}>, paths: list<string>|null, paths_error: string|null, phpstan_config: string|null}
      * }
      */
     private function config(): array

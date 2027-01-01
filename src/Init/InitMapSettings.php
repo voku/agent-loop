@@ -6,13 +6,14 @@ namespace voku\AgentLoop\Init;
 
 use InvalidArgumentException;
 use stdClass;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\CtagsLanguage;
+use voku\AgentMap\Language\Languages;
 
 /**
- * The `map` section of init config: the source languages, project-relative map scope and the
- * PHPStan configuration selected for the map.
+ * The `map` section of init config: the source languages, who reads a language that agent-map does
+ * not know, project-relative map scope and the PHPStan configuration selected for the map.
  *
- * The allowed values and their meaning are agent-map's (`SourceLanguage`); nothing is listed
+ * The allowed values and their meaning are agent-map's (`Languages`); nothing is listed
  * here. An invalid language declaration or path scope is recorded as an error and refused by the
  * ProjectLayout accessors, so a typo cannot silently index less than the project asked for.
  *
@@ -81,6 +82,7 @@ final readonly class InitMapSettings
      * @return array{
      *   languages: list<string>|null,
      *   languages_error: string|null,
+     *   readers: list<array{name: string, files: non-empty-list<string>, command?: non-empty-list<string>}>,
      *   paths: list<string>|null,
      *   paths_error: string|null,
      *   phpstan_config: string|null
@@ -94,6 +96,7 @@ final readonly class InitMapSettings
         $phpStanConfigError = null;
         $languages = [];
         $languagesError = null;
+        $readers = [];
         if (!$shape instanceof stdClass) {
             $languagesError = 'map must be an object';
             $pathsError = 'map must be an object';
@@ -113,6 +116,11 @@ final readonly class InitMapSettings
                 }
             }
 
+            if (property_exists($shape, 'readers')) {
+                [$readers, $readersError] = InitMapReaders::read($shape->readers);
+                $languagesError ??= $readersError;
+            }
+
             if (property_exists($shape, 'paths')) {
                 [$paths, $pathsError] = $this->paths($shape->paths);
             }
@@ -126,11 +134,12 @@ final readonly class InitMapSettings
             }
         }
 
-        if ($languagesError === null && $languages !== [] && class_exists(SourceLanguage::class)) {
+        if ($languagesError === null && ($languages !== [] || $readers !== []) && class_exists(Languages::class)) {
             try {
-                $languages = SourceLanguage::normalize($languages);
+                $known = self::known($readers);
+                $languages = $languages === [] ? [] : $known->only($languages)->names();
             } catch (InvalidArgumentException $exception) {
-                $languagesError = 'map.languages is invalid. ' . InitConfigLoader::oneLine($exception->getMessage());
+                $languagesError = (isset($known) ? 'map.languages' : 'map.readers') . ' is invalid. ' . InitConfigLoader::oneLine($exception->getMessage());
             }
         }
 
@@ -147,10 +156,24 @@ final readonly class InitMapSettings
         return [
             'languages' => $languagesError === null && $languages !== [] ? $languages : null,
             'languages_error' => $languagesError,
+            'readers' => $languagesError === null ? $readers : [],
             'paths' => $pathsError === null ? $paths : null,
             'paths_error' => $pathsError,
             'phpstan_config' => $phpStanConfig,
         ];
+    }
+
+    /**
+     * All languages a map of this project can have: those of agent-map and the ones that `map.readers` adds.
+     *
+     * @param list<array{name: string, files: non-empty-list<string>, command?: non-empty-list<string>}> $readers
+     */
+    public static function known(array $readers): Languages
+    {
+        return Languages::known()->with(...array_map(
+            static fn (array $reader): CtagsLanguage => new CtagsLanguage($reader['name'], $reader['files'], $reader['command'] ?? null),
+            $readers,
+        ));
     }
 
     /**

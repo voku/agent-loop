@@ -24,7 +24,7 @@ use voku\AgentLoop\ProjectLayout;
  *     agent_skills_ignored: list<string>,
  *     agent_skills_missing: list<string>,
  *     recall: array{document_manifests: list<string>},
- *     map: array{languages: list<string>|null, languages_error: string|null, paths: list<string>|null, paths_error: string|null, phpstan_config: string|null},
+ *     map: array{languages: list<string>|null, languages_error: string|null, readers: list<array{name: string, files: non-empty-list<string>, command?: non-empty-list<string>}>, paths: list<string>|null, paths_error: string|null, phpstan_config: string|null},
  *     analyzers: list<AnalyzerSetting>|null,
  *     contract: array{focused_test_paths: list<string>, validation: array{prepare: list<string>, checks: list<string>}},
  *     prompting: array{language: string, blindspots: array{tone: 'measured'|'direct'|'unflinching'}},
@@ -265,7 +265,7 @@ final readonly class InitConfigLoader
             // Install-dependent too: a default export the installed voku/agent-skills package does not ship (#1429).
             'agent_skills_missing' => self::missingExportNotices($this->rootPath),
             'recall' => ['document_manifests' => []],
-            'map' => ['languages' => null, 'languages_error' => null, 'paths' => null, 'paths_error' => null, 'phpstan_config' => null],
+            'map' => ['languages' => null, 'languages_error' => null, 'readers' => [], 'paths' => null, 'paths_error' => null, 'phpstan_config' => null],
             // Empty: the tools the project has set up are used. Null: the setting is invalid and none is.
             'analyzers' => [],
             'contract' => ['focused_test_paths' => [], 'validation' => ['prepare' => [], 'checks' => []]],
