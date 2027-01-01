@@ -90,6 +90,23 @@ final readonly class InitNodeProjectEvidence
     }
 
     /**
+     * Where a Laravel project keeps its frontend. Its skeleton has a few lines of JavaScript there without the
+     * `typescript` package that the map needs, so this counts only for a project with a `tsconfig.json`.
+     *
+     * @return list<string>
+     */
+    public function laravelFrontend(string $root): array
+    {
+        $directory = rtrim($root, '/') . '/resources/js';
+        if (is_link($directory) || !is_dir($directory)) {
+            return [];
+        }
+        $budget = self::MAX_SCANNED_ENTRIES;
+
+        return in_array(SourceLanguage::TYPESCRIPT, $this->languagesBelow($directory, $budget), true) ? ['resources/js'] : [];
+    }
+
+    /**
      * @return list<string> languages with at least one indexable file below `$directory`
      */
     private function languagesBelow(string $directory, int &$budget): array
