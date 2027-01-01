@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.29.7] - 2027-01-01
+
 ### Added
 
 - Projects written in Blood, Go, Python, Rust, Java and Kotlin get a map. The setup suggests the language and the directories that hold the files, also beside PHP and TypeScript, and `enter` then finds the declarations of the files in the scope of a task. Blood needs no program for it, the others need Universal Ctags; where it is missing, the setup says so. In a project that was set up before, add the names and the `paths` to `map` in `.agent-loop/init.json`. It requires `voku/agent-map` 0.26.35. Maps that are there count as stale after the update; `enter` builds them again, or run `agent-loop map build` once.
