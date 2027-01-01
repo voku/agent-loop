@@ -108,6 +108,66 @@ final readonly class InitNodeProjectEvidence
     }
 
     /**
+     * The folders that a `tsconfig.json` names in `include`, as far as they exist and hold TypeScript or JavaScript.
+     *
+     * The file may have comments and is not parsed: only the strings of that list are read. One that stands in a comment
+     * can at most propose a folder that really has such files.
+     *
+     * @param list<string> $known project-relative directories that are proposed already
+     *
+     * @return list<string> without what lies in a known or another included directory
+     */
+    public function includedDirectories(string $root, string $tsconfig, array $known): array
+    {
+        if (preg_match('/"include"\s*:\s*\[([^\]]*)\]/', $tsconfig, $list) !== 1) {
+            return [];
+        }
+        preg_match_all('/"([^"\n]*)"/', $list[1], $strings);
+
+        $directories = [];
+        foreach ($strings[1] as $pattern) {
+            $directory = $this->directoryOf(rtrim($root, '/'), $pattern);
+            if ($directory !== null) {
+                $directories[$directory] = strlen($directory);
+            }
+        }
+        asort($directories);
+
+        $included = [];
+        $budget = self::MAX_SCANNED_ENTRIES;
+        foreach (array_keys($directories) as $directory) {
+            foreach ([...$known, ...$included] as $parent) {
+                if (str_starts_with($directory . '/', $parent . '/')) {
+                    continue 2;
+                }
+            }
+            if (in_array(SourceLanguage::TYPESCRIPT, $this->languagesBelow($root . '/' . $directory, $budget), true)) {
+                $included[] = $directory;
+            }
+        }
+
+        return $included;
+    }
+
+    /** The existing directory that a pattern of `include` starts with; no symlink, and no name that a shell would split. */
+    private function directoryOf(string $root, string $pattern): ?string
+    {
+        $directory = '';
+        foreach (explode('/', preg_replace('~\A(?:\./)+~', '', $pattern) ?? '') as $name) {
+            $next = $directory === '' ? $name : $directory . '/' . $name;
+            if (preg_match('/\A\w[\w.-]*\z/', $name) !== 1 || !is_dir($root . '/' . $next)) {
+                break;
+            }
+            if (is_link($root . '/' . $next) || in_array($name, self::SKIPPED_DIRECTORIES, true)) {
+                return null;
+            }
+            $directory = $next;
+        }
+
+        return $directory === '' ? null : $directory;
+    }
+
+    /**
      * @return list<string> languages with at least one indexable file below `$directory`
      */
     private function languagesBelow(string $directory, int &$budget): array

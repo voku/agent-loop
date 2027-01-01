@@ -271,6 +271,7 @@ final readonly class InitRecommendCommand
         $typeScriptPaths = $packagePath === null ? [] : $directories[SourceLanguage::TYPESCRIPT] ?? [];
         if ($tsconfig !== null) {
             array_push($typeScriptPaths, ...$evidence->laravelFrontend($this->rootPath));
+            array_push($typeScriptPaths, ...$evidence->includedDirectories($this->rootPath, $this->readBounded($tsconfig), $typeScriptPaths));
         }
         // The paths stand in a command, so a name that a shell or the list would split is not proposed.
         $elsewhere = array_values(array_diff(preg_grep('/\A\w[\w.-]*\z/', $found[SourceLanguage::TYPESCRIPT] ?? []) ?: [], $typeScriptPaths));
@@ -281,7 +282,7 @@ final readonly class InitRecommendCommand
             }
             $tsconfig ??= $own;
             $below = $evidence->sourceDirectories($this->rootPath . '/' . $directory)[SourceLanguage::TYPESCRIPT] ?? [];
-            array_push($typeScriptPaths, ...($below === [] ? [$directory] : array_map(static fn (string $path): string => $directory . '/' . $path, $below)));
+            array_push($typeScriptPaths, ...array_diff($below === [] ? [$directory] : array_map(static fn (string $path): string => $directory . '/' . $path, $below), $typeScriptPaths));
         }
         if ($typeScriptPaths === [] && !$hasPhp) {
             $typeScriptPaths = $elsewhere;
