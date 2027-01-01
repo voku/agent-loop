@@ -423,6 +423,24 @@ PHP);
         self::assertSame(0, $change('.md'));
     }
 
+    public function testAProjectWithoutComposerRefreshesWithTheConfiguredAgentLoop(): void
+    {
+        $old = $this->revision();
+        mkdir($this->root . '/tools');
+        rename($this->root . '/vendor/bin/agent-map', $this->root . '/tools/agent-loop');
+        file_put_contents($this->root . '/src/Example.php', "<?php\nclass Example { public function go(): void {} }\n");
+        $this->commit('no vendor');
+
+        self::assertSame(0, $this->runHook($old, $this->revision(), ['AGENT_LOOP_BIN' => escapeshellarg(PHP_BINARY) . ' tools/agent-loop']));
+        self::assertSame(1, $this->refreshCount());
+        self::assertStringStartsWith('tools/agent-loop map refresh --root=. ', (string) file_get_contents($this->logPath));
+
+        // A command that is not installed is no reason for a message after every pull.
+        $quiet = $this->runHookWithOutput($old, $this->revision(), ['AGENT_LOOP_BIN' => 'agent-loop-that-nobody-has']);
+        self::assertSame([0, '', ''], [$quiet['exit'], $quiet['stdout'], $quiet['stderr']]);
+        self::assertSame(1, $this->refreshCount());
+    }
+
     public function testAProjectWithItsOwnReadersIsLeftAlone(): void
     {
         $old = $this->revision();
