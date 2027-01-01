@@ -143,9 +143,8 @@ final readonly class WorkflowRunPreparer
         $artifacts = MapArtifactPaths::forProject($this->rootPath, $layout->mapRoot());
 
         if ($maps->indexesBeyondPhp() || $maps->paths() !== []) {
-            // agent-map's incremental prepare/refresh cover PHP-only maps and refuse the rest.
-            // A configured project scope also needs the full owner build so it can be unioned
-            // with the Contract scope while preserving the map's recorded coverage.
+            // agent-map's prepare keeps the scope and the languages a map has. Here both can have grown, by the
+            // project's declaration or the Contract, so the map is built from their union with what it recorded.
             (new SearchMaintenanceService())->refreshIfPresent(new SearchMaintenanceRequest(
                 index: $maps->rebuild($artifacts, $scope),
                 artifacts: $artifacts,
@@ -387,8 +386,8 @@ final readonly class WorkflowRunPreparer
         $subject = $maps->indexesBeyondPhp()
             ? 'Existing map scope (' . $maps->languagesOption() . ')'
             : ($maps->paths() !== [] ? 'Configured map scope and existing PHP scope' : 'Existing PHP scope');
-        // `map refresh` is the owner's PHP-only incremental path and refuses any other map, so a
-        // project that declared more names the full build that keeps the map's recorded scope.
+        // `map refresh` keeps the languages and the scope of the map. A project that declared either names the
+        // full build, which takes the declaration and keeps the map's recorded scope.
         // The PHP-only commands name a declared `map.phpstan_config` (#1403).
         $layout = new ProjectLayout($this->rootPath);
         $configuration = $layout->mapPhpStanConfig();

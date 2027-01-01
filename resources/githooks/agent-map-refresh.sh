@@ -10,7 +10,8 @@
 #   3. Do nothing when neither PHP files, composer.lock, PHPStan config (*.neon, *.neon.dist or
 #      the file map.phpstan_config names, whatever its extension, also when the commit deleted it,
 #      and for a symlink also its target inside the checkout, even once that target is deleted)
-#      nor .agent-loop/init.json moved.
+#      nor .agent-loop/init.json moved, nor, where init.json declares `map.languages`, a file of
+#      another language that agent-map knows.
 #      `refresh` still has to hash every indexed file, so the no-op case is skipped by
 #      diffing the two revisions first. A lockfile or PHPStan-config change may invalidate
 #      PHPStan's semantic fingerprint even when all PHP sources are identical; agent-map
@@ -27,6 +28,8 @@
 #      failure, including a search refresh that failed after the map was written), this hook
 #      prints agent-map's stderr under a neutral warning and still exits 0. The exit status
 #      does not say whether the map was written, so the warning claims nothing about it.
+#   6. Never start a command that init.json names. A map with `map.readers` is left as it is:
+#      the next `enter`, or a command that reads the map, renews it.
 #
 # Opt out with AGENT_LOOP_SKIP_MAP_REFRESH=1.
 #
@@ -47,7 +50,7 @@ cd "$repo_root" || exit 0
 
 index_path="${AGENT_LOOP_MAP_INDEX:-.agent-loop/map/php-symbols.json}"
 search_database="${AGENT_LOOP_MAP_SEARCH_DATABASE:-.agent-loop/map/search.sqlite}"
-if [[ ! -f "$index_path" ]]; then
+if [[ ! -f "$index_path" ]] || grep -qs '"readers"' .agent-loop/init.json; then
     exit 0
 fi
 
@@ -153,7 +156,12 @@ if [[ -n "$old_rev" ]]; then
         exit 0
     fi
     if git rev-parse --quiet --verify "$old_rev" >/dev/null 2>&1; then
-        changed="$(git diff --name-only "$old_rev" "$new_rev" -- '*.php' '*.phtml' 'composer.lock' '*.neon' '*.neon.dist' '.agent-loop/init.json' 2>/dev/null | head -n 1)"
+        watched=('*.php' '*.phtml' 'composer.lock' '*.neon' '*.neon.dist' '.agent-loop/init.json')
+        if grep -qs '"languages"' .agent-loop/init.json; then
+            # The files of every language agent-map knows; a test compares them with its list.
+            watched+=('*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' '*.blood' '*.go' '*.py' '*.pyi' '*.rs' '*.java' '*.kt' '*.kts')
+        fi
+        changed="$(git diff --name-only "$old_rev" "$new_rev" -- "${watched[@]}" 2>/dev/null | head -n 1)"
         # A declared configuration may have any file name, so it is matched by its own path and,
         # for a symlink, by its target's. PHP runs only when nothing above matched and init.json
         # names a configuration at all. The values are marked, because a login shell may print
