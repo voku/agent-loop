@@ -9,6 +9,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\PackageResources;
+use voku\AgentMap\Language\Languages;
 
 /**
  * A Git transition that changes only composer.lock can change a PHPStan
@@ -392,6 +393,74 @@ PHP);
         file_put_contents($this->root . '/.agent-loop/init.json', json_encode(['map' => ['paths' => ['src']]], JSON_THROW_ON_ERROR));
         $this->commit('project settings only');
 
+        self::assertSame(0, $this->runHook($old, $this->revision()));
+        self::assertSame(1, $this->refreshCount());
+    }
+
+    public function testEveryLanguageOfAProjectThatDeclaresLanguagesTriggersRefresh(): void
+    {
+        $suffixes = [];
+        foreach (Languages::known()->all() as $language) {
+            $suffixes = [...$suffixes, ...$language->suffixes()];
+        }
+        self::assertContains('.ts', $suffixes);
+        $change = function (string $suffix): int {
+            $old = $this->revision();
+            file_put_contents($this->root . '/src/file' . $suffix, bin2hex(random_bytes(4)));
+            $this->commit('change ' . $suffix);
+            $before = $this->refreshCount();
+            self::assertSame(0, $this->runHook($old, $this->revision()));
+
+            return $this->refreshCount() - $before;
+        };
+
+        self::assertSame(0, $change('.ts'), 'A project that declares nothing has a map of PHP.');
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"map": {"languages": ["php", "typescript"]}}');
+        $this->commit('languages');
+        foreach ($suffixes as $suffix) {
+            self::assertSame(1, $change($suffix), $suffix);
+        }
+        self::assertSame(0, $change('.md'));
+    }
+
+    public function testAProjectWithoutComposerRefreshesWithTheConfiguredAgentLoop(): void
+    {
+        $old = $this->revision();
+        mkdir($this->root . '/tools');
+        rename($this->root . '/vendor/bin/agent-map', $this->root . '/tools/agent-loop');
+        file_put_contents($this->root . '/src/Example.php', "<?php\nclass Example { public function go(): void {} }\n");
+        $this->commit('no vendor');
+
+        self::assertSame(0, $this->runHook($old, $this->revision(), ['AGENT_LOOP_BIN' => escapeshellarg(PHP_BINARY) . ' tools/agent-loop']));
+        self::assertSame(1, $this->refreshCount());
+        self::assertStringStartsWith('tools/agent-loop map refresh --root=. ', (string) file_get_contents($this->logPath));
+
+        // Its command can have a space in its path.
+        mkdir($this->root . '/my tools');
+        file_put_contents($this->root . '/my tools/agent-loop', "#!/bin/sh\nexec " . escapeshellarg(PHP_BINARY) . " tools/agent-loop \"$@\"\n");
+        chmod($this->root . '/my tools/agent-loop', 0755);
+        $spaced = $this->runHookWithOutput($old, $this->revision(), ['AGENT_LOOP_BIN' => escapeshellarg($this->root . '/my tools/agent-loop')]);
+        self::assertSame([0, ''], [$spaced['exit'], $spaced['stderr']]);
+        self::assertSame(2, $this->refreshCount());
+
+        // A command that is not installed is no reason for a message after every pull.
+        $quiet = $this->runHookWithOutput($old, $this->revision(), ['AGENT_LOOP_BIN' => 'agent-loop-that-nobody-has']);
+        self::assertSame([0, '', ''], [$quiet['exit'], $quiet['stdout'], $quiet['stderr']]);
+        self::assertSame(2, $this->refreshCount());
+    }
+
+    public function testAProjectWithItsOwnReadersIsLeftAlone(): void
+    {
+        $old = $this->revision();
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"map": {"languages": ["php", "rules"], "readers": [{"name": "rules", "files": [".rule"], "command": ["tools/rules"]}]}}');
+        file_put_contents($this->root . '/src/Example.php', "<?php\nclass Example { public function go(): void {} }\n");
+        $this->commit('a reader of the project');
+
+        self::assertSame(0, $this->runHook($old, $this->revision()));
+        self::assertSame(0, $this->refreshCount());
+
+        // The word alone, and an empty list, name no reader.
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"map": {"languages": ["php"], "paths": ["readers"], "readers": []}}');
         self::assertSame(0, $this->runHook($old, $this->revision()));
         self::assertSame(1, $this->refreshCount());
     }

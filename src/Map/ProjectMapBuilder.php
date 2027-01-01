@@ -25,8 +25,8 @@ use voku\AgentMap\Prepare\MapPreparationService;
  * Loop's map preparation using a project's declared languages and `map.paths` scope.
  *
  * agent-map owns what a language is, which files belong to it, how they are parsed and when a
- * map is stale. Its incremental `prepare`/`refresh` cover PHP-only maps and refuse every other
- * one, so wherever Loop would refresh such a map it asks the owner for a full build instead,
+ * map is stale. Its `prepare`/`refresh` keep the languages and the scope of a map. Where those can have
+ * grown by the project's declaration or a Contract, Loop asks the owner for a full build instead,
  * through `AgentMapBuilder::forLanguages()`. Nothing here parses source or decides currentness.
  *
  * A PHPStan map built on an explicit configuration is rebuilt only with the configuration the
@@ -118,7 +118,7 @@ final readonly class ProjectMapBuilder
         return $this->paths;
     }
 
-    /** Whether the declared languages need the owner's full build instead of its PHP-only refresh. */
+    /** Whether the declared languages need the owner's full build, which takes the project's declaration. */
     public function indexesBeyondPhp(): bool
     {
         return !$this->languages->isPhpOnly();
