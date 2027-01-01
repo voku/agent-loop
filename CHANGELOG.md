@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.29.6] - 2027-01-01
+
 ### Fixed
 
 - Requires `voku/agent-map` 0.26.34. Before, `map rename-plan` was `safe` in seven cases in which the program broke after the rename.
