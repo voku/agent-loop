@@ -12,7 +12,7 @@ use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AnalysisFingerprint;
 use voku\AgentMap\Index\SemanticScope;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\Languages;
 
 /**
  * A discovery refusal has to name the index it judged.
@@ -191,7 +191,7 @@ final class DiscoveryRefusalNamesTheIndexTest extends TestCase
 
     private static function phpStanBackend(): string
     {
-        return AgentMapBuilder::forLanguages([SourceLanguage::PHP], new PhpStanSemanticAnalyzer())->backend();
+        return AgentMapBuilder::forLanguages(Languages::php(), new PhpStanSemanticAnalyzer())->backend();
     }
 
     /**

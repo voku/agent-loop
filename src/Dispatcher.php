@@ -33,7 +33,6 @@ use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentSession\AmbiguousActiveSession;
 use voku\AgentSession\Cli as SessionCli;
 use voku\AgentSession\SessionStore;
-use voku\AgentMap\IO\SourceLanguage;
 
 /**
  * Unified entrypoint for the governed agentic-coding loop.
@@ -259,8 +258,13 @@ final class Dispatcher
     /** @param list<string> $rest */
     private function dispatchMap(string $scriptName, array $rest): int
     {
+        // Only a build reads files of these languages, so a wrong setting does not stop a question to the map.
+        $languages = null;
         try {
             $rest = $this->withDeclaredMapOptions($rest);
+            if (($rest[0] ?? null) === 'build') {
+                $languages = (new ProjectLayout($this->rootPath))->knownMapLanguages();
+            }
         } catch (\RuntimeException $exception) {
             fwrite(STDERR, '[FAIL] map build: ' . $exception->getMessage() . "\n");
 
@@ -270,6 +274,7 @@ final class Dispatcher
         return (new AgentMapCli(
             projectRoot: $this->rootPath,
             mapRoot: $this->layout()->mapRoot(),
+            languages: $languages,
         ))->run($this->subArgv($scriptName, $rest));
     }
 
@@ -309,8 +314,8 @@ final class Dispatcher
 
         if (!$this->hasOption($rest, 'languages')) {
             $languages = $layout->mapLanguages();
-            if ($languages !== [SourceLanguage::PHP]) {
-                $rest[] = '--languages=' . implode(',', $languages);
+            if (!$languages->isPhpOnly()) {
+                $rest[] = '--languages=' . implode(',', $languages->names());
             }
         }
 

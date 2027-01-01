@@ -13,7 +13,7 @@ use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowTargetEvidenceProjector;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\Languages;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Prepare\MapPreparationRequest;
 use voku\AgentMap\Prepare\MapPreparationService;
@@ -400,7 +400,7 @@ PHP;
         $this->writeFixture();
         $this->writeFile('web/matcher.ts', "export function matchGesture(input: string): boolean {\n    return input !== '';\n}\n");
         $this->writeFile('web/matcher.test.ts', "import { matchGesture } from './matcher';\n\nmatchGesture('x');\n");
-        (new ProjectMapBuilder($this->root, [SourceLanguage::PHP, SourceLanguage::TYPESCRIPT]))->rebuild(
+        (new ProjectMapBuilder($this->root, Languages::known()->only(['php', 'typescript'])))->rebuild(
             MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map'),
             ['src/Contract.php', 'web/matcher.ts', 'web/matcher.test.ts'],
         );

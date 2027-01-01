@@ -10,7 +10,7 @@ use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
 use voku\AgentMap\Discovery\ImpactAnalyzer;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\IndexReader;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\PhpLanguage;
 
 /**
  * Which files outside the scope of a Contract can notice a change inside it.
@@ -83,7 +83,7 @@ final readonly class ContractReach
             $answers = [];
             foreach ($index->files as $file) {
                 if ($own->contains($file->path)) {
-                    $answers[$file->path] = $typed && $file->language === SourceLanguage::PHP;
+                    $answers[$file->path] = $typed && $file->language === PhpLanguage::NAME;
                 }
             }
             $looked = array_slice($answers, 0, $left, true);

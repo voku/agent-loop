@@ -9,7 +9,8 @@ use RecursiveCallbackFilterIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\Languages;
+use voku\AgentMap\Language\TypeScriptLanguage;
 
 /**
  * Read-only evidence from a Node project (`package.json`), never setup authority.
@@ -104,7 +105,7 @@ final readonly class InitNodeProjectEvidence
         }
         $budget = self::MAX_SCANNED_ENTRIES;
 
-        return in_array(SourceLanguage::TYPESCRIPT, $this->languagesBelow($directory, $budget), true) ? ['resources/js'] : [];
+        return in_array(TypeScriptLanguage::NAME, $this->languagesBelow($directory, $budget), true) ? ['resources/js'] : [];
     }
 
     /**
@@ -141,7 +142,7 @@ final readonly class InitNodeProjectEvidence
                     continue 2;
                 }
             }
-            if (in_array(SourceLanguage::TYPESCRIPT, $this->languagesBelow($root . '/' . $directory, $budget), true)) {
+            if (in_array(TypeScriptLanguage::NAME, $this->languagesBelow($root . '/' . $directory, $budget), true)) {
                 $included[] = $directory;
             }
         }
@@ -179,13 +180,14 @@ final readonly class InitNodeProjectEvidence
                 && !($entry->isDir() && in_array($entry->getFilename(), $skipped, true)),
         ));
 
+        $known = Languages::known();
         $languages = [];
         foreach ($files as $file) {
-            if (--$budget < 0 || count($languages) === count(SourceLanguage::EXTENSIONS)) {
+            if (--$budget < 0 || count($languages) === count($known->all())) {
                 break;
             }
             $language = $file instanceof SplFileInfo && $file->isFile()
-                ? SourceLanguage::ofPath($file->getFilename())
+                ? $known->ofPath($file->getFilename())?->name()
                 : null;
             if ($language !== null) {
                 $languages[$language] = true;

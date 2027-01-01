@@ -30,6 +30,7 @@ use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\Index\SemanticScope;
 use voku\AgentMap\Inspect\MapReadinessInspector;
+use voku\AgentMap\Language\Languages;
 use voku\AgentMap\MapArtifactPaths;
 
 /**
@@ -84,23 +85,23 @@ final class TypeScriptMapSupportTest extends TestCase
 
     public function testMapLanguagesDefaultToPhpAndAcceptTheOwnersLanguages(): void
     {
-        self::assertSame(['php'], (new ProjectLayout($this->root))->mapLanguages());
+        self::assertSame(['php'], (new ProjectLayout($this->root))->mapLanguages()->names());
 
         // Declared in any order; returned in agent-map's canonical order.
         $this->declareLanguages(['typescript', 'php']);
-        self::assertSame(['php', 'typescript'], (new ProjectLayout($this->root))->mapLanguages());
+        self::assertSame(['php', 'typescript'], (new ProjectLayout($this->root))->mapLanguages()->names());
 
         $this->declareLanguages(['typescript']);
-        self::assertSame(['typescript'], (new ProjectLayout($this->root))->mapLanguages());
+        self::assertSame(['typescript'], (new ProjectLayout($this->root))->mapLanguages()->names());
     }
 
     public function testAnUnknownMapLanguageFailsClosedInsteadOfIndexingTheDefault(): void
     {
-        $this->declareLanguages(['typescript', 'rust']);
+        $this->declareLanguages(['typescript', 'cobol']);
 
         $config = (new InitConfigLoader($this->root))->load('.agent-loop/init.json');
         self::assertSame(
-            ['[WARN] setup config: map.languages is invalid. Unknown language: rust. Supported: php, typescript, blood.'],
+            ['[WARN] setup config: map.languages is invalid. Unknown language: cobol. Supported: ' . implode(', ', Languages::known()->names()) . '.'],
             $config['warnings'],
         );
 
@@ -108,7 +109,7 @@ final class TypeScriptMapSupportTest extends TestCase
             (new ProjectLayout($this->root))->mapLanguages();
             self::fail('an unknown map language must be refused');
         } catch (RuntimeException $exception) {
-            self::assertStringContainsString('Unknown language: rust. Supported: php, typescript, blood.', $exception->getMessage());
+            self::assertStringContainsString('Unknown language: cobol. Supported: ' . implode(', ', Languages::known()->names()) . '.', $exception->getMessage());
             self::assertStringContainsString('.agent-loop/init.json', $exception->getMessage());
         }
 
@@ -118,7 +119,7 @@ final class TypeScriptMapSupportTest extends TestCase
             (new WorkflowRunPreparer($this->root))->reconcileDiscovery((new TaskContractStore($this->root))->load('TS-BAD'));
             self::fail('Run preparation must refuse an invalid map.languages declaration');
         } catch (RuntimeException $exception) {
-            self::assertStringContainsString('Unknown language: rust', $exception->getMessage());
+            self::assertStringContainsString('Unknown language: cobol', $exception->getMessage());
         }
         self::assertSame(1, $this->dispatch(['map', 'build', '--paths=src'])[0]);
         self::assertFileDoesNotExist($this->mapIndex());
@@ -145,13 +146,13 @@ final class TypeScriptMapSupportTest extends TestCase
 
     public function testWhichScopeNeedsAMapFollowsTheDeclaredLanguages(): void
     {
-        $php = new ProjectMapBuilder($this->root, ['php']);
+        $php = new ProjectMapBuilder($this->root, Languages::known()->only(['php']));
         self::assertTrue($php->requiresMap('src/Greeter.php'));
         self::assertFalse($php->requiresMap('src/matcher.ts'), 'a PHP-only project never pays for a TypeScript map');
         self::assertFalse($php->requiresMap('templates/view.phtml'), 'the PHP trigger is unchanged: .php only');
         self::assertFalse($php->indexesBeyondPhp());
 
-        $typeScript = new ProjectMapBuilder($this->root, ['typescript']);
+        $typeScript = new ProjectMapBuilder($this->root, Languages::known()->only(['typescript']));
         self::assertTrue($typeScript->requiresMap('src/matcher.ts'));
         self::assertTrue($typeScript->requiresMap('test/matcher.test.mjs'));
         self::assertFalse($typeScript->requiresMap('src/types.d.ts'), 'agent-map never indexes declaration files');
@@ -159,7 +160,7 @@ final class TypeScriptMapSupportTest extends TestCase
         self::assertFalse($typeScript->requiresMap('README.md'));
         self::assertTrue($typeScript->indexesBeyondPhp());
 
-        $mixed = new ProjectMapBuilder($this->root, ['php', 'typescript']);
+        $mixed = new ProjectMapBuilder($this->root, Languages::known()->only(['php', 'typescript']));
         self::assertTrue($mixed->requiresMap('src/Greeter.php'));
         self::assertTrue($mixed->requiresMap('src/matcher.ts'));
         self::assertFalse($mixed->requiresMap('docs/guide.md'));
@@ -167,7 +168,7 @@ final class TypeScriptMapSupportTest extends TestCase
 
     public function testRetryCommandShellQuotesPathsContainingSpaces(): void
     {
-        $builder = new ProjectMapBuilder($this->root, ['typescript']);
+        $builder = new ProjectMapBuilder($this->root, Languages::known()->only(['typescript']));
         $command = $builder->rebuildCommand(MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map'), ['src/feature area/matcher.ts']);
 
         self::assertSame(
@@ -178,7 +179,7 @@ final class TypeScriptMapSupportTest extends TestCase
 
     public function testRetryCommandDoesNotSplitACommaInsideOnePath(): void
     {
-        $builder = new ProjectMapBuilder($this->root, ['typescript']);
+        $builder = new ProjectMapBuilder($this->root, Languages::known()->only(['typescript']));
         $command = $builder->rebuildCommand(
             MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map'),
             ['src/foo,bar.ts'],
@@ -196,7 +197,7 @@ final class TypeScriptMapSupportTest extends TestCase
             ->build($this->root, ['src'], [$exclude]);
         (new IndexWriter())->write($index, $artifacts->indexJson());
 
-        $command = (new ProjectMapBuilder($this->root, ['php']))->rebuildCommand($artifacts, ['src/Scoped.php']);
+        $command = (new ProjectMapBuilder($this->root, Languages::known()->only(['php'])))->rebuildCommand($artifacts, ['src/Scoped.php']);
 
         self::assertSame(
             'agent-loop map build --languages=php --backend=structural --paths=' . escapeshellarg('src')
@@ -252,7 +253,7 @@ final class TypeScriptMapSupportTest extends TestCase
         try {
             self::assertFalse(PhpStanSemanticAnalyzer::isAvailable());
             try {
-                (new ProjectMapBuilder($this->root, ['php']))->rebuild($artifacts, ['src/changed.php']);
+                (new ProjectMapBuilder($this->root, Languages::known()->only(['php'])))->rebuild($artifacts, ['src/changed.php']);
                 self::fail('A recorded PHPStan map must not silently fall back to structural analysis.');
             } catch (RuntimeException $exception) {
                 self::assertStringContainsString('recorded PHPStan backend is unavailable', $exception->getMessage());
@@ -539,7 +540,7 @@ final class TypeScriptMapSupportTest extends TestCase
             self::assertStringContainsString('agent-map could not prepare discovery for this Contract', $exception->getMessage());
             self::assertStringContainsString('declared languages (typescript, from map.languages in .agent-loop/init.json)', $exception->getMessage());
             self::assertStringContainsString('Parsing failed for src/matcher.ts', $exception->getMessage(), "agent-map's own reason must be surfaced");
-            self::assertStringContainsString('needs Node.js on PATH and the `typescript` npm package', $exception->getMessage());
+            self::assertStringContainsString('The `typescript` map language needs the `typescript` npm package in node_modules, or AGENT_MAP_TYPESCRIPT_PATH. Install it, or remove', $exception->getMessage());
             self::assertStringContainsString("Retry: agent-loop map build --languages=typescript --paths='src/matcher.ts'", $exception->getMessage());
         }
         self::assertFileDoesNotExist($this->mapIndex(), 'a failed build publishes nothing');

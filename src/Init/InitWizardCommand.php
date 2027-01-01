@@ -21,7 +21,9 @@ use voku\AgentLoop\FutureWorkMode;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\WorkflowPresentationLanguage;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\Languages;
+use voku\AgentMap\Language\PhpLanguage;
+use voku\AgentMap\Language\TypeScriptLanguage;
 
 /**
  * The setup wizard as a versioned question contract over existing setup evidence.
@@ -456,19 +458,21 @@ final readonly class InitWizardCommand
         $mapPaths = array_values(array_unique([...$map['paths'], ...($map['typescript_paths'] ?? [])]));
         $composerScripts = $evidence['quality']['composer_scripts'];
         $languagePrompt = 'Which languages should agent-map index?';
-        if (in_array(SourceLanguage::TYPESCRIPT, $map['languages'] ?? [], true) || in_array(SourceLanguage::TYPESCRIPT, $configuredLanguages ?? [], true)) {
+        if (in_array(TypeScriptLanguage::NAME, $map['languages'] ?? [], true) || in_array(TypeScriptLanguage::NAME, $configuredLanguages ?? [], true)) {
             $languagePrompt .= ' ' . InitRecommendCommand::TYPESCRIPT_TRUST;
         }
+        $known = $config['map']['languages_error'] === null ? InitMapSettings::known($config['map']['readers']) : Languages::known();
         $packageScripts = $evidence['quality']['package_scripts'] ?? [];
         // What is configured, valid or not, stays a question.
         $withoutMap = $mapPaths === [] && !$configUnreadable && $configuredLanguages === null && $configuredPaths === null
             && $config['map']['languages_error'] === null && $config['map']['paths_error'] === null
-            ? InitProjectLanguages::withoutMap($evidence['languages']) : null;
+            ? InitProjectLanguages::withoutMap($evidence['languages'], $known, $map['missing'] ?? []) : null;
 
         return [
             $withoutMap !== null ? ['id' => 'map.languages', 'skipped_because' => $withoutMap] : $this->question('map.languages', 'project', 'multi_choice', true, $languagePrompt, [
-                'options' => array_keys(SourceLanguage::EXTENSIONS),
-                'default' => $map['languages'] ?? [SourceLanguage::PHP],
+                'options' => $known->names(),
+                ...(isset($map['missing']) ? ['option_details' => self::languageDetails($known->names(), $map['missing'])] : []),
+                'default' => $map['languages'] ?? [PhpLanguage::NAME],
                 'default_source' => $map['languages_source'] ?? 'agent-loop default',
                 'current' => $configuredLanguages,
                 'current_source' => $configuredLanguages !== null ? '.agent-loop/init.json' : ($config['map']['languages_error'] === null && !$configUnreadable ? 'not_configured' : 'invalid_config'),
@@ -1147,7 +1151,7 @@ final readonly class InitWizardCommand
         $answers = array_filter($answers, static fn (mixed $answer): bool => $answer !== self::SKIP);
 
         // What map build resolves without --languages: the declaration, php when none, nothing when it is invalid.
-        $resolvedLanguages = $storedLanguages === null ? $byId['map.languages']['current'] ?? [SourceLanguage::PHP] : null;
+        $resolvedLanguages = $storedLanguages === null ? $byId['map.languages']['current'] ?? [PhpLanguage::NAME] : null;
         // An unconfigured declaration is pinned even when the answer equals what map build resolves today (#1632).
         if (isset($answers['map.languages']) && ($answers['map.languages'] !== $resolvedLanguages || (isset($explicit['map.languages']) && $byId['map.languages']['current_source'] === 'not_configured'))) {
             $changes[] = [
@@ -1316,6 +1320,21 @@ final readonly class InitWizardCommand
     }
 
     /**
+     * @param list<string> $names
+     * @param array<string, string> $missing
+     * @return array<string, array{focus: string}>
+     */
+    private static function languageDetails(array $names, array $missing): array
+    {
+        $details = [];
+        foreach ($names as $name) {
+            $details[$name] = ['focus' => InitProjectLanguages::title($name) . (isset($missing[$name]) ? ', needs ' . $missing[$name] : '')];
+        }
+
+        return $details;
+    }
+
+    /**
      * The raw map.languages value of an invalid declaration, or null when the declaration is
      * valid or absent. map build refuses an invalid one, so the wizard must not rely on it.
      *
@@ -1398,7 +1417,7 @@ final readonly class InitWizardCommand
         $keys = [
             ...array_map(static fn (string $key): string => 'paths.' . $key, InitWorkflowPaths::KEYS),
             'agents', 'package_skills', 'package_subagents', 'extra_skills_roots',
-            'recall.document_manifests', 'map.phpstan_config', 'analyzers', 'interaction.control_plane.enabled',
+            'recall.document_manifests', 'map.phpstan_config', 'map.readers', 'analyzers', 'interaction.control_plane.enabled',
             'interaction.control_plane.host', 'interaction.control_plane.port',
             'host_policy.publication', 'host_policy.reason', InitValidationReuseSettings::KEY,
             InitReviewPolicySettings::DOCUMENTATION_PATHS_KEY,
@@ -1472,9 +1491,9 @@ final readonly class InitWizardCommand
             } elseif ($value instanceof stdClass) {
                 throw new WizardAnswerRejected('%s cannot be an object.', [$key]);
             }
-            if ($key === 'analyzers') {
+            if ($key === 'analyzers' || $key === 'map.readers') {
                 // A list of objects; everything else here is a plain value or a list of them.
-                ['analyzers' => $value] = json_decode($json, true, 16, JSON_THROW_ON_ERROR);
+                [$key => $value] = json_decode($json, true, 16, JSON_THROW_ON_ERROR);
             }
             if (($before[$key] ?? null) === $value) {
                 continue;

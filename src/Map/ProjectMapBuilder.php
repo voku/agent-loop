@@ -16,7 +16,8 @@ use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\Index\SemanticScope;
 use voku\AgentMap\IO\PhpFileFinder;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\Languages;
+use voku\AgentMap\Language\PhpLanguage;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Prepare\MapPreparationService;
 
@@ -35,13 +36,12 @@ use voku\AgentMap\Prepare\MapPreparationService;
 final readonly class ProjectMapBuilder
 {
     /**
-     * @param list<string> $languages agent-map `SourceLanguage` names
      * @param list<string> $paths project-relative paths declared in init config
      * @param string|null $phpStanConfig project-relative PHPStan configuration declared in init config
      */
     public function __construct(
         private string $rootPath,
-        private array $languages,
+        private Languages $languages,
         private array $paths = [],
         private ?string $phpStanConfig = null,
     ) {
@@ -91,7 +91,7 @@ final readonly class ProjectMapBuilder
         foreach ($map->fingerprint->semanticScope->paths ?? [] as $path) {
             if ($map->file($path) !== null) {
                 $files[] = $path;
-            } elseif (SourceLanguage::ofPath($path) === null) {
+            } elseif (Languages::known()->ofPath($path) === null) {
                 return [];
             }
         }
@@ -107,8 +107,7 @@ final readonly class ProjectMapBuilder
             : SemanticScope::ofMap($map);
     }
 
-    /** @return list<string> */
-    public function languages(): array
+    public function languages(): Languages
     {
         return $this->languages;
     }
@@ -122,20 +121,20 @@ final readonly class ProjectMapBuilder
     /** Whether the declared languages need the owner's full build instead of its PHP-only refresh. */
     public function indexesBeyondPhp(): bool
     {
-        return $this->languages !== [SourceLanguage::PHP];
+        return !$this->languages->isPhpOnly();
     }
 
     /**
      * Whether a recorded scope covers a project-relative path.
      *
-     * Agent Map intentionally omits root dist/ and build/ TypeScript output unless the scope names
+     * Agent Map intentionally omits the output of a build, such as root dist/ of TypeScript, unless the scope names
      * those paths explicitly. A recorded dot scope therefore does not prove their coverage.
      */
     public function isCoveredByRecordedScope(string $recordedPath, string $path): bool
     {
         $directory = rtrim($recordedPath, '/');
         if ($directory === '.') {
-            return !$this->isImplicitlyExcludedCompiledTypeScriptPath($path)
+            return !$this->isImplicitlyExcludedGeneratedPath($path)
                 && !$this->hasSymlinkBelowRecordedScope($directory, $path);
         }
 
@@ -149,17 +148,17 @@ final readonly class ProjectMapBuilder
             return false;
         }
 
-        if ($this->isImplicitlyExcludedCompiledTypeScriptPath($directory)) {
+        if ($this->isImplicitlyExcludedGeneratedPath($directory)) {
             return true;
         }
 
-        return !$this->isImplicitlyExcludedCompiledTypeScriptPath($path);
+        return !$this->isImplicitlyExcludedGeneratedPath($path);
     }
 
     /** The `--languages` value that reproduces the declaration on the owner's command line. */
     public function languagesOption(): string
     {
-        return implode(',', $this->languages);
+        return implode(',', $this->languages->names());
     }
 
     /**
@@ -182,7 +181,7 @@ final readonly class ProjectMapBuilder
             }
         }
 
-        $finder = new PhpFileFinder(SourceLanguage::extensions($this->languages));
+        $finder = new PhpFileFinder($this->languages);
         $foundSource = false;
         foreach ($finder->find($this->rootPath, [$relativePath]) as $sourcePath) {
             $foundSource = true;
@@ -219,15 +218,13 @@ final readonly class ProjectMapBuilder
      */
     public function requiresMap(string $relativePath): bool
     {
-        if (in_array(SourceLanguage::PHP, $this->languages, true) && str_ends_with(strtolower($relativePath), '.php')) {
+        if ($this->languages->has(PhpLanguage::NAME) && str_ends_with(strtolower($relativePath), '.php')) {
             return true;
         }
 
-        $language = SourceLanguage::ofPath($relativePath);
+        $language = $this->languages->ofPath($relativePath)?->name();
 
-        return $language !== null
-            && $language !== SourceLanguage::PHP
-            && in_array($language, $this->languages, true);
+        return $language !== null && $language !== PhpLanguage::NAME;
     }
 
     /**
@@ -397,43 +394,37 @@ final readonly class ProjectMapBuilder
             return null;
         }
 
-        $recordedLanguages = AgentMapBuilder::languagesForBackend($existing->backend);
-        $backend = $this->supportedBackendType($existing->backend, $recordedLanguages);
-        if ($backend === null) {
-            throw new RuntimeException(
-                'The recorded map backend ' . json_encode($existing->backend)
-                . ' is not supported by the current agent-map builder. Existing map was left untouched.',
-            );
-        }
-        if ($recordedLanguages !== $this->languages) {
+        // The names first: another project setting can know how to read them, and this one does not.
+        $recordedLanguages = Languages::namesOfBackend($existing->backend);
+        if ($recordedLanguages !== $this->languages->names()) {
             throw new RuntimeException(
                 'Incompatible existing map backend: recorded language scope (' . implode(',', $recordedLanguages)
-                . ') does not match configured map.languages (' . implode(',', $this->languages)
+                . ') does not match configured map.languages (' . $this->languagesOption()
                 . '). Existing map was left untouched; review the language change and rebuild it explicitly.',
             );
         }
 
-        return $backend;
+        return $this->supportedBackendType($existing->backend) ?? throw new RuntimeException(
+            'The recorded map backend ' . json_encode($existing->backend)
+            . ' is not supported by the current agent-map builder. Existing map was left untouched.',
+        );
     }
 
     /** Whether an existing index uses a supported backend for the project's declared languages. */
     public function isRecordedBackendCompatible(AgentMapIndex $existing): bool
     {
-        $recordedLanguages = AgentMapBuilder::languagesForBackend($existing->backend);
-
-        return $recordedLanguages === $this->languages
-            && $this->supportedBackendType($existing->backend, $recordedLanguages) !== null;
+        return $this->supportedBackendType($existing->backend) !== null;
     }
 
-    /** @param list<string> $languages */
-    private function supportedBackendType(string $backend, array $languages): ?string
+    /** Null for a map of other languages, or of other programs that read them. */
+    private function supportedBackendType(string $backend): ?string
     {
         $structuralBackend = AgentMapBuilder::forLanguages(
-            $languages,
+            $this->languages,
             new StructuralOnlySemanticAnalyzer(),
         )->backend();
-        $phpStanBackend = in_array(SourceLanguage::PHP, $languages, true)
-            ? AgentMapBuilder::forLanguages($languages, new PhpStanSemanticAnalyzer())->backend()
+        $phpStanBackend = $this->languages->has(PhpLanguage::NAME)
+            ? AgentMapBuilder::forLanguages($this->languages, new PhpStanSemanticAnalyzer())->backend()
             : null;
 
         return match ($backend) {
@@ -524,9 +515,9 @@ final readonly class ProjectMapBuilder
         return false;
     }
 
-    private function isImplicitlyExcludedCompiledTypeScriptPath(string $path): bool
+    private function isImplicitlyExcludedGeneratedPath(string $path): bool
     {
-        if (!in_array(SourceLanguage::TYPESCRIPT, $this->languages, true)) {
+        if (!$this->indexesBeyondPhp()) {
             return false;
         }
 
@@ -545,8 +536,11 @@ final readonly class ProjectMapBuilder
         }
 
         foreach ($candidates as $candidate) {
-            if (preg_match('~^(?:dist|build)(?:/|$)~', $candidate) === 1) {
-                return true;
+            foreach ($this->languages->all() as $language) {
+                // The path can be the directory itself.
+                if ($language->isGenerated(rtrim($candidate, '/') . '/file')) {
+                    return true;
+                }
             }
         }
 
@@ -570,10 +564,12 @@ final readonly class ProjectMapBuilder
     ): string {
         $message = 'agent-map could not build the map for the declared languages (' . $this->languagesOption()
             . ', from map.languages in .agent-loop/init.json): ' . $reason;
-        if (in_array(SourceLanguage::TYPESCRIPT, $this->languages, true)) {
-            $message .= ' The `typescript` map language needs Node.js on PATH and the `typescript` npm package'
-                . ' (the project\'s node_modules after `npm ci`, or AGENT_MAP_TYPESCRIPT_PATH);'
-                . ' install them, or remove `typescript` from map.languages to work without TypeScript map evidence.';
+        foreach ($this->languages->all() as $language) {
+            $missing = $language->missing($this->rootPath);
+            if ($missing !== null) {
+                $message .= ' The `' . $language->name() . '` map language needs ' . $missing . '. Install it, or remove `'
+                    . $language->name() . '` from map.languages to work without map evidence for it.';
+            }
         }
 
         return $message . ' Existing map was left untouched. Retry: '

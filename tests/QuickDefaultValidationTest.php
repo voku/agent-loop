@@ -22,7 +22,7 @@ use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\AnalysisFingerprint;
 use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\Index\SemanticScope;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\Languages;
 
 /** #1142 item 14: `quick` without `--verify` derives a real check for non-PHP files instead of `git status --porcelain`. */
 final class QuickDefaultValidationTest extends TestCase
@@ -666,7 +666,7 @@ final class QuickDefaultValidationTest extends TestCase
             new AgentMapIndex(
                 schemaVersion: '2.0',
                 root: $this->root,
-                backend: AgentMapBuilder::forLanguages([SourceLanguage::PHP], new PhpStanSemanticAnalyzer())->backend(),
+                backend: AgentMapBuilder::forLanguages(Languages::php(), new PhpStanSemanticAnalyzer())->backend(),
                 files: [],
                 fingerprint: new AnalysisFingerprint('2.2.0', 'sha256:config', 'sha256:lock', 'sha256:current', semanticScope: new SemanticScope(['src'], [], [])),
             ),

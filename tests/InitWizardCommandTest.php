@@ -435,7 +435,7 @@ final class InitWizardCommandTest extends TestCase
     {
         $this->writePhpProject();
         mkdir($this->root . '/.agent-loop', 0o775, true);
-        file_put_contents($this->root . '/.agent-loop/init.json', '{"map": {"languages": ["php", "rust"]}}');
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"map": {"languages": ["php", "cobol"]}}');
 
         $answered = (new InitWizardCommand($this->root))->inspect(['map.languages' => ['php'], 'map.paths' => ['src']]);
         self::assertSame('invalid_config', $answered['changes'][0]['before_source']);
@@ -534,11 +534,11 @@ final class InitWizardCommandTest extends TestCase
     {
         $this->writePhpProject();
         mkdir($this->root . '/.agent-loop', 0o775, true);
-        file_put_contents($this->root . '/.agent-loop/init.json', '{"map": {"languages": ["php", "rust"]}}');
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"map": {"languages": ["php", "cobol"]}}');
 
         $change = (new InitWizardCommand($this->root))->inspect(['map.languages' => ['php']])['changes'][0];
 
-        self::assertSame(['php', 'rust'], $change['before']);
+        self::assertSame(['php', 'cobol'], $change['before']);
         self::assertSame('invalid_config', $change['before_source']);
     }
 

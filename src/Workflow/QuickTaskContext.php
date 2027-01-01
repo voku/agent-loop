@@ -14,7 +14,7 @@ use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\Index\ResolvedMethod;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\PhpLanguage;
 use voku\AgentMap\Search\QueryPlanner;
 use voku\AgentRecallCompiler\ExclusionReason;
 use voku\AgentRecallCompiler\Output\CompiledContextExplanationReader;
@@ -188,7 +188,7 @@ final readonly class QuickTaskContext
 
     private static function callers(AgentMapIndex $map, ResolvedMethod $method): string
     {
-        if ($method->file->language !== SourceLanguage::PHP || !in_array('calls', array_column($map->relations, 'kind'), true)) {
+        if ($method->file->language !== PhpLanguage::NAME || !in_array('calls', array_column($map->relations, 'kind'), true)) {
             return 'unknown, the map has no call data';
         }
         $callers = array_filter(

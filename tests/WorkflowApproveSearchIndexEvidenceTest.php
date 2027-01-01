@@ -19,7 +19,7 @@ use voku\AgentMap\Index\AnalysisFingerprint;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\Index\SemanticScope;
-use voku\AgentMap\IO\SourceLanguage;
+use voku\AgentMap\Language\Languages;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Search\SearchIndexStore;
 use voku\AgentMap\Search\SearchMaintenanceRequest;
@@ -101,7 +101,7 @@ final class WorkflowApproveSearchIndexEvidenceTest extends TestCase
             new AgentMapIndex(
                 schemaVersion: '2.0',
                 root: $this->root,
-                backend: AgentMapBuilder::forLanguages([SourceLanguage::PHP], new PhpStanSemanticAnalyzer())->backend(),
+                backend: AgentMapBuilder::forLanguages(Languages::php(), new PhpStanSemanticAnalyzer())->backend(),
                 files: [],
                 fingerprint: new AnalysisFingerprint('2.2.0', 'sha256:config', 'sha256:lock', 'sha256:current', semanticScope: new SemanticScope(['src'], [], [])),
             ),

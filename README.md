@@ -21,10 +21,13 @@ any command as a check. How much more Agent Loop knows depends on the language:
 | TypeScript, JavaScript | yes | yes, without callers |
 | HTML, CSS | yes | no, connected files are named |
 | Blood | yes | yes, without callers |
-| Python, Go, Rust | yes | no |
-| Java, Kotlin | yes, after you name the command | no |
+| Python, Go, Rust | yes | yes, without callers, with Universal Ctags |
+| Java, Kotlin | yes, after you name the command | yes, without callers, with Universal Ctags |
+| Any other | yes, after you name the command | yes, after you name its files |
 
-[Analyzers](docs/reference/analyzers.md) lists the checkers. Planned refactorings
+[Analyzers](docs/reference/analyzers.md) lists the checkers, and
+[Projects in other languages](docs/reference/non-php-projects.md#a-language-that-is-not-in-the-list)
+says how to add a language. Planned refactorings
 (`agent-loop edit`) are for PHP only. Start with the
 [PHP task walkthrough](docs/quick-start.md#existing-composer-project-one-governed-task-end-to-end)
 or with [Non-PHP projects](docs/reference/non-php-projects.md).
