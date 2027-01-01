@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- The setup skill is called `agent-loop-setup` and says that it is for projects in every language. Its name was `agent-loop-php-setup`, and an agent told the developer of a Go project that it is not needed there. The next `setup install-assets` replaces the old one.
+
 ## [0.29.8] - 2027-01-01
 
 ### Changed

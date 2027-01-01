@@ -20,13 +20,13 @@ final class AgentLoopPhpSetupGitHookApprovalTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function guidanceFiles(): iterable
     {
-        yield 'skill' => [__DIR__ . '/../resources/skills/agent-loop-php-setup/SKILL.md'];
+        yield 'skill' => [__DIR__ . '/../resources/skills/agent-loop-setup/SKILL.md'];
         yield 'onboarding guide' => [__DIR__ . '/../docs/reference/php-project-onboarding.md'];
     }
 
     public function testFirstSetupKeepsCommitPermissionSeparateFromDefaults(): void
     {
-        foreach (['docs/quick-start.md', 'resources/skills/agent-loop-php-setup/SKILL.md'] as $path) {
+        foreach (['docs/quick-start.md', 'resources/skills/agent-loop-setup/SKILL.md'] as $path) {
             $guide = file_get_contents(__DIR__ . '/../' . $path);
             self::assertIsString($guide);
             self::assertStringContainsString('--prefix=SHOP', $guide);
