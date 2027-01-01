@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `analyzers` reads what slop-scan prints, the PHP and the JavaScript one. Before, a configured slop-scan was shown with 0 problems, whatever it found.
+
 ## [0.29.7] - 2027-01-01
 
 ### Added
