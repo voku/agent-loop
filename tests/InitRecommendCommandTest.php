@@ -839,6 +839,49 @@ NEON);
         self::assertSame(['app'], (new InitRecommendCommand($this->root))->inspect()['map']['paths'], 'the scan follows no symlink');
     }
 
+    public function testTheFoldersThatTsconfigIncludesAreProposed(): void
+    {
+        foreach (['src', 'web/pages', 'resources/js', 'docs', 'real', 'dist'] as $directory) {
+            mkdir($this->root . '/' . $directory, 0o775, true);
+        }
+        file_put_contents($this->root . '/src/Rate.php', "<?php\n");
+        file_put_contents($this->root . '/web/pages/rate.ts', "export const A = 1;\n");
+        file_put_contents($this->root . '/resources/js/app.ts', "export const A = 1;\n");
+        file_put_contents($this->root . '/real/a.ts', "export const A = 1;\n");
+        file_put_contents($this->root . '/dist/a.ts', "export const A = 1;\n");
+        file_put_contents($this->root . '/docs/readme.md', "No code.\n");
+        symlink($this->root . '/real', $this->root . '/linked');
+        file_put_contents($this->root . '/phpstan.neon', "parameters:\n    paths:\n        - src\n");
+        file_put_contents($this->root . '/package.json', '{"scripts": {"test": "tsc --noEmit"}}');
+        file_put_contents($this->root . '/tsconfig.json', "{}\n");
+
+        self::assertSame(['resources/js'], (new InitRecommendCommand($this->root))->inspect()['map']['typescript_paths'] ?? null);
+
+        file_put_contents($this->root . '/tsconfig.json', <<<'JSON'
+            {
+                // A comment is allowed here.
+                "compilerOptions": { "strict": true, },
+                "include": ["./web/**/*", "web", "web/pages/*.ts", "resources/js/app.ts", "**/*.d.ts", "docs", "gone", "../outside", "linked", "dist", "a b"],
+            }
+            JSON);
+
+        $report = (new InitRecommendCommand($this->root))->inspect();
+
+        self::assertSame(['resources/js', 'web'], $report['map']['typescript_paths'] ?? null, 'only folders of the project that hold such files, each once');
+        self::assertSame(['src', 'resources/js', 'web'], $report['map']['paths']);
+        self::assertSame(['php', 'typescript'], $report['map']['languages'] ?? null);
+
+        // A part of a project with its own package.json keeps its folders, and none stands there twice.
+        mkdir($this->root . '/shop/src', 0o775, true);
+        mkdir($this->root . '/shop/tools');
+        file_put_contents($this->root . '/shop/src/a.ts', "export const A = 1;\n");
+        file_put_contents($this->root . '/shop/tools/a.ts', "export const A = 1;\n");
+        file_put_contents($this->root . '/shop/package.json', '{}');
+        file_put_contents($this->root . '/tsconfig.json', '{"include": ["shop/src", "shop/tools"]}');
+
+        self::assertSame(['resources/js', 'shop/src', 'shop/tools'], (new InitRecommendCommand($this->root))->inspect()['map']['typescript_paths'] ?? null);
+    }
+
     public function testPackageJsonWithoutTypeScriptEvidenceLeavesTheMapProposalAlone(): void
     {
         mkdir($this->root . '/src', 0o775, true);
