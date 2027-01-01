@@ -377,8 +377,9 @@ final class ProjectConfigurationCoverageTest extends TestCase
     }
 
     /**
-     * #1974: this repository lets a trusted CI run stand for `composer ci`. The declared jobs are the whole PHP matrix, by
-     * the names GitHub reports, their step runs that command, and they check out the pull request's head, not its merge.
+     * #1974: this repository lets a trusted CI run stand for `composer ci`. The declared jobs are the whole matrix, by the
+     * names GitHub reports, and they check out the pull request's head, not its merge. For every PHP version their parts
+     * are all of `composer ci`: its two scripts, and every share of the tests.
      */
     public function testTheDeclaredRemoteAcceptanceMatchesTheCiWorkflow(): void
     {
@@ -392,13 +393,37 @@ final class ProjectConfigurationCoverageTest extends TestCase
         self::assertArrayHasKey('pull_request', $workflow['on']);
         self::assertArrayNotHasKey('name', $tests, 'a job name would replace the declared ones');
         self::assertArrayNotHasKey('if', $tests);
-        self::assertSame(['php'], array_keys($tests['strategy']['matrix']));
-        $jobs = array_map(static fn (string $php): string => 'tests (' . $php . ')', $tests['strategy']['matrix']['php']);
-        self::assertSame(['composer ci' => array_fill_keys($jobs, ['Run composer ci'])], $declared['covers']);
+        $matrix = $tests['strategy']['matrix'];
+        self::assertSame(['php', 'part'], array_keys($matrix));
+        $jobs = [];
+        foreach ($matrix['php'] as $php) {
+            foreach ($matrix['part'] as $part) {
+                $jobs[] = 'tests (' . $php . ', ' . $part . ')';
+            }
+        }
+        self::assertSame(['composer ci' => array_fill_keys($jobs, ['Run this part of composer ci'])], $declared['covers']);
 
-        $steps = array_values(array_filter($tests['steps'], static fn (array $step): bool => ($step['run'] ?? null) === 'composer ci'));
+        $steps = array_values(array_filter($tests['steps'], static fn (array $step): bool => ($step['name'] ?? null) === 'Run this part of composer ci'));
         self::assertCount(1, $steps);
-        self::assertSame([], array_intersect(['name', 'if', 'continue-on-error'], array_keys($steps[0])), 'GitHub names an unnamed step after its command');
+        self::assertSame([], array_intersect(['if', 'continue-on-error'], array_keys($steps[0])));
+        $scripts = json_decode((string) file_get_contents(__DIR__ . '/../composer.json'), true, 512, JSON_THROW_ON_ERROR)['scripts'];
+        self::assertSame(['@ci:static', '@test'], $scripts['ci'], 'a new script of `composer ci` needs a part that runs it');
+        self::assertSame('${{ matrix.part }}', $steps[0]['env']['PART']);
+        self::assertSame(<<<'RUN'
+            if [ "$PART" = static ]; then
+              composer ci:static
+            else
+              php tools/test-part.php "$PART" > "$RUNNER_TEMP/phpunit-part.xml"
+              composer test -- --configuration="$RUNNER_TEMP/phpunit-part.xml"
+            fi
+
+            RUN, $steps[0]['run']);
+        $shares = count($matrix['part']) - 1;
+        self::assertSame(
+            ['static', ...array_map(static fn (int $share): string => $share . '/' . $shares, range(1, $shares))],
+            $matrix['part'],
+            'without every share, tests are left out and CI stays green',
+        );
         self::assertArrayNotHasKey('continue-on-error', $tests);
         self::assertStringStartsWith('actions/checkout@', $tests['steps'][0]['uses']);
         self::assertSame('${{ github.event.pull_request.head.sha || github.sha }}', $tests['steps'][0]['with']['ref']);

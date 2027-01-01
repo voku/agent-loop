@@ -33,7 +33,7 @@ require $root . '/vendor/autoload.php';
 const TASK = 'SELF-SHAPE';
 const PLANNER = 'agent-loop-self-shape';
 // The observed validation this lifecycle records. Not `composer ci`: the CI
-// `tests (8.3)` job already runs that on the same exact head and PHP version in
+// `tests (8.3, …)` jobs already run that on the same exact head and PHP version in
 // the same workflow run, and a second full run here added no evidence. This
 // proves the observe-and-record mechanics, not the repository gate.
 const VALIDATION = ['composer', 'validate', '--strict'];

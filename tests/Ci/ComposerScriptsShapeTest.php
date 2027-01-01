@@ -34,10 +34,10 @@ final class ComposerScriptsShapeTest extends TestCase
      * depth-first order of first use.
      */
     private const REVIEWED_CI_STEPS = [
-        'ci' => [
+        'ci' => ['@ci:static', '@test'],
+        'ci:static' => [
             '@composer validate --strict',
             '@cs',
-            '@test',
             '@phpstan',
             '@test:project-phpstan-rules',
             '@context:validate',
@@ -46,7 +46,6 @@ final class ComposerScriptsShapeTest extends TestCase
             '@review:slop',
         ],
         'cs' => ['php-cs-fixer check --config=.php-cs-fixer.dist.php --diff --show-progress=none'],
-        'test' => ['paratest --functional --processes=8 --display-warnings --fail-on-warning'],
         'phpstan' => ['phpstan analyse --configuration=phpstan.neon.dist --memory-limit=512M'],
         'test:project-phpstan-rules' => [
             'php tools/project-phpstan-rules.php',
@@ -56,6 +55,7 @@ final class ComposerScriptsShapeTest extends TestCase
         'dogfood:discipline' => ['php tools/agent-discipline-dogfood.php'],
         'review:slop:install' => ['@composer install --working-dir=tools/slop-scan --no-interaction --no-progress'],
         'review:slop' => ['php tools/slop-scan/slop-scan.php scan . --config-file slop-scan.config.json --lint'],
+        'test' => ['paratest --functional --processes=8 --display-warnings --fail-on-warning'],
     ];
 
     private const CI_STEPS_CHANGED = 'The expanded `composer ci` step list no longer matches the one reviewed for .agent-loop/init.json validation.reuse.git_independent_commands (Contract GH-1135-DECLARE). Re-review the changed step list for reads of HEAD, the index or the refs before updating REVIEWED_CI_STEPS, or remove "composer ci" from the declaration.';
