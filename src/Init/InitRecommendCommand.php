@@ -269,6 +269,9 @@ final readonly class InitRecommendCommand
         $hasPhp = $declaredPhpScope || isset($found[SourceLanguage::PHP]) || ($directories[SourceLanguage::PHP] ?? []) !== [];
         $tsconfig = $packagePath === null ? null : $this->firstExisting(['tsconfig.json']);
         $typeScriptPaths = $packagePath === null ? [] : $directories[SourceLanguage::TYPESCRIPT] ?? [];
+        if ($tsconfig !== null) {
+            array_push($typeScriptPaths, ...$evidence->laravelFrontend($this->rootPath));
+        }
         // The paths stand in a command, so a name that a shell or the list would split is not proposed.
         $elsewhere = array_values(array_diff(preg_grep('/\A\w[\w.-]*\z/', $found[SourceLanguage::TYPESCRIPT] ?? []) ?: [], $typeScriptPaths));
         foreach ($elsewhere as $directory) {

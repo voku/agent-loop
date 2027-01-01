@@ -33,7 +33,7 @@ final class InitRecommendCommandTest extends TestCase
             RecursiveIteratorIterator::CHILD_FIRST,
         );
         foreach ($iterator as $item) {
-            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+            $item->isDir() && !$item->isLink() ? rmdir($item->getPathname()) : unlink($item->getPathname());
         }
         rmdir($this->root);
     }
@@ -807,6 +807,36 @@ NEON);
         self::assertSame('composer.json', $report['map']['source'], 'the PHP scope keeps its own provenance');
         self::assertSame(['app'], $report['map']['typescript_paths'] ?? null);
         self::assertSame('vendor/bin/agent-loop map build --paths=src,app --languages=php,typescript', $report['map']['command']);
+    }
+
+    public function testLaravelFrontendIsProposedWhereATsconfigSaysThatItIsTypeScript(): void
+    {
+        mkdir($this->root . '/app', 0o775, true);
+        mkdir($this->root . '/resources/js/pages', 0o775, true);
+        file_put_contents($this->root . '/app/User.php', "<?php\n");
+        file_put_contents($this->root . '/resources/js/app.js', "import './bootstrap';\n");
+        file_put_contents($this->root . '/phpstan.neon', "parameters:\n    paths:\n        - app\n");
+        file_put_contents($this->root . '/package.json', '{"scripts": {"build": "vite build"}}');
+
+        $skeleton = (new InitRecommendCommand($this->root))->inspect();
+
+        self::assertSame(['app'], $skeleton['map']['paths']);
+        self::assertArrayNotHasKey('languages', $skeleton['map'], 'the few lines of the skeleton come without the typescript package');
+
+        file_put_contents($this->root . '/resources/js/pages/Open.tsx', "export const A = 1;\n");
+        file_put_contents($this->root . '/tsconfig.json', '{"include": ["resources/js/**/*.tsx"]}');
+
+        $report = (new InitRecommendCommand($this->root))->inspect();
+
+        self::assertSame(['php', 'typescript'], $report['map']['languages'] ?? null);
+        self::assertSame(['app', 'resources/js'], $report['map']['paths']);
+        self::assertSame('phpstan.neon', $report['map']['source'], 'the PHP scope keeps its own provenance');
+        self::assertSame(['resources/js'], $report['map']['typescript_paths'] ?? null);
+
+        rename($this->root . '/resources', $this->root . '/elsewhere');
+        symlink($this->root . '/elsewhere', $this->root . '/resources');
+
+        self::assertSame(['app'], (new InitRecommendCommand($this->root))->inspect()['map']['paths'], 'the scan follows no symlink');
     }
 
     public function testPackageJsonWithoutTypeScriptEvidenceLeavesTheMapProposalAlone(): void
