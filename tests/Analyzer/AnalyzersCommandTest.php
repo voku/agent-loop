@@ -77,10 +77,10 @@ final class AnalyzersCommandTest extends CheckoutCommandTestCase
         yield 'an old ESLint configuration for TypeScript' => [['.eslintrc.json' => '{"parser":"@typescript-eslint/parser"}'], ['eslint' => 'node_modules/.bin/eslint . --format json --ext .js,.cjs,.mjs,.jsx,.ts,.cts,.mts,.tsx']];
         yield 'an old ESLint configuration and a script' => [['.eslintrc' => '', 'package.json' => '{"scripts":{"lint":"eslint --ext .ts,.js ."}}'], ['eslint' => 'node_modules/.bin/eslint . --format json --ext .ts,.js']];
         yield 'slop-scan for JavaScript' => [['slop-scan.config.json' => '{}'], ['slop-scan' => 'node_modules/.bin/slop-scan scan . --lint']];
-        yield 'slop-scan for PHP' => [['slop-scan.config.json' => '{}', 'vendor/bin/slop-scan.php' => ''], ['slop-scan-php' => 'php vendor/bin/slop-scan.php scan . --lint --cache-file=/dev/null']];
+        yield 'slop-scan for PHP' => [['slop-scan.config.json' => '{}', 'vendor/bin/slop-scan.php' => ''], ['slop-scan-php' => 'php vendor/bin/slop-scan.php scan . --lint --cache-file=/dev/null/none']];
         yield 'slop-scan for both' => [['slop-scan.config.json' => '{}', 'slop-scan.config.ts' => '', 'tools/slop-scan/slop-scan.php' => '', 'vendor/bin/slop-scan.php' => ''], [
             'slop-scan' => 'node_modules/.bin/slop-scan scan . --lint',
-            'slop-scan-php' => 'php tools/slop-scan/slop-scan.php scan . --lint --cache-file=/dev/null',
+            'slop-scan-php' => 'php tools/slop-scan/slop-scan.php scan . --lint --cache-file=/dev/null/none',
         ]];
         yield 'set up for the whole project' => [['tsconfig.json' => '{}', 'web/tsconfig.json' => '{}'], ['tsc' => 'node_modules/.bin/tsc --noEmit --pretty false']];
     }

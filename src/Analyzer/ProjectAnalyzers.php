@@ -169,8 +169,9 @@ final readonly class ProjectAnalyzers
         $json = is_file($path . '/slop-scan.config.json');
         $installed = array_filter(['tools/slop-scan/slop-scan.php', 'vendor/bin/slop-scan.php'], static fn (string $program): bool => $json && is_file($path . '/' . $program));
         if ($tool === 'slop-scan-php') {
-            // Without the option it leaves its cache in the project.
-            return $installed === [] ? null : new Analyzer($name, ['php', reset($installed), ...$arguments, '--cache-file=/dev/null'], $directory, AnalyzerFormat::Lines, Analyzer::DETECTED);
+            // Without the option it leaves its cache in the project. It renames a new file to the path it is given, which as
+            // root replaces /dev/null itself; below a device there is no place for one.
+            return $installed === [] ? null : new Analyzer($name, ['php', reset($installed), ...$arguments, '--cache-file=/dev/null/none'], $directory, AnalyzerFormat::Lines, Analyzer::DETECTED);
         }
         $own = array_filter(['ts', 'js', 'mjs', 'cjs'], static fn (string $end): bool => is_file($path . '/slop-scan.config.' . $end));
 
