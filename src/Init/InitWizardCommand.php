@@ -199,7 +199,7 @@ final readonly class InitWizardCommand
                 $result['warnings'][] = '[WARN] setup wizard: this version 1 answers file sets personal.language, which now means your default language for every host session (version 1: this host session only). Write version 2 to confirm.';
             }
             if ($answersFile !== null && in_array(ProjectLayout::CONFIG_RELATIVE, array_column($result['changes'] ?? [], 'target'), true)) {
-                $result['apply_answers'] = ['preview' => $this->cliPath() . ' setup apply --answers=' . escapeshellarg($answersFile) . ' --dry-run'];
+                $result['apply_answers'] = ['preview' => $this->command() . ' setup apply --answers=' . escapeshellarg($answersFile) . ' --dry-run'];
             }
             echo self::encode($result) . "\n";
 
@@ -410,7 +410,7 @@ final readonly class InitWizardCommand
                     $key = substr($id, strlen('planning.'));
                     try {
                         $planningPlan = (new InitPlanCommand($this->rootPath))->inspectPlanning($key, $value);
-                        $base = $this->cliPath() . sprintf(' setup apply --planning-key=%s --planning-value=%s --evidence-sha256=%s --accept=planning', $key, $value, $planningPlan['evidence_sha256']);
+                        $base = $this->command() . sprintf(' setup apply --planning-key=%s --planning-value=%s --evidence-sha256=%s --accept=planning', $key, $value, $planningPlan['evidence_sha256']);
                         $apply = ['status' => 'supported', 'preview' => $base . ' --dry-run', 'command' => $base . ' --yes', 'instruction' => 'Commit .agent-loop/init.json after applying: enter reads only the committed values. Before applying another planning choice, rerun the wizard so its evidence reflects the updated config.'];
                     } catch (RuntimeException | InvalidArgumentException | JsonException $exception) {
                         $apply = ['status' => 'prerequisite_required', 'prerequisite' => $exception->getMessage()];
@@ -1191,7 +1191,7 @@ final readonly class InitWizardCommand
             } else {
                 $nextActions[] = [
                     'id' => 'map.paths',
-                    'command' => $this->cliPath() . ' map build --paths=' . escapeshellarg(implode(',', $answers['map.paths']))
+                    'command' => $this->command() . ' map build --paths=' . escapeshellarg(implode(',', $answers['map.paths']))
                         . ($languages === $resolvedLanguages ? '' : ' --languages=' . escapeshellarg(implode(',', $languages))),
                     'requires_confirmation' => true,
                 ];
@@ -1250,7 +1250,7 @@ final readonly class InitWizardCommand
                 'id' => 'agent_skills.optional',
                 'status' => 'prerequisite_required',
                 'prerequisite' => 'Add the agent_skills fragment to .agent-loop/init.json first.',
-                'then' => $this->cliPath() . ' setup install-assets --agent=<agent>',
+                'then' => $this->command() . ' setup install-assets --agent=<agent>',
                 'requires_confirmation' => true,
             ];
         }
@@ -1276,22 +1276,22 @@ final readonly class InitWizardCommand
             // Scaffolding changes the setup evidence, so a digest computed now would already be stale.
             return [
                 'status' => 'prerequisite_required',
-                'prerequisite' => 'The writer needs existing workflow state: run ' . $this->cliPath() . ' setup scaffold, then rerun the wizard for a current apply command.',
+                'prerequisite' => 'The writer needs existing workflow state: run ' . $this->command() . ' setup scaffold, then rerun the wizard for a current apply command.',
             ];
         }
         $digest = (new InitPlanCommand($this->rootPath))->inspect($language)['evidence_sha256'];
 
         return [
             'status' => 'supported',
-            'preview' => $this->cliPath() . sprintf(' setup apply --language=%s --evidence-sha256=%s --accept=prompting.language --dry-run', $language, $digest),
-            'command' => $this->cliPath() . sprintf(' setup apply --language=%s --evidence-sha256=%s --accept=prompting.language --yes', $language, $digest),
+            'preview' => $this->command() . sprintf(' setup apply --language=%s --evidence-sha256=%s --accept=prompting.language --dry-run', $language, $digest),
+            'command' => $this->command() . sprintf(' setup apply --language=%s --evidence-sha256=%s --accept=prompting.language --yes', $language, $digest),
         ];
     }
 
     /** The command that runs in this project: a project without Composer has no vendor/bin/agent-loop. */
-    private function cliPath(): string
+    private function command(): string
     {
-        return (new RepositoryActivation($this->rootPath))->cliPath();
+        return (new RepositoryActivation($this->rootPath))->command();
     }
 
     /** @return array<string, mixed> */
@@ -1303,14 +1303,14 @@ final readonly class InitWizardCommand
                 'prerequisite' => 'No user state directory is known: set ' . HostSessionBinding::DIRECTORY_VARIABLE . ' (or HOME), then rerun the wizard.',
             ];
         }
-        $command = $this->cliPath() . ' workflow interaction --default-language=' . $language;
+        $command = $this->command() . ' workflow interaction --default-language=' . $language;
         if (!$hasSharedDefault) {
             // The default language is stored with the shared default mode, which must exist first.
             return [
                 'status' => 'prerequisite_required',
                 'prerequisite' => sprintf(
                     'A default language needs a shared default mode: run %s workflow interaction %s <collaborative|autonomous> first.',
-                    $this->cliPath(),
+                    $this->command(),
                     $session->sessionId === null ? '<host-session-id>' : escapeshellarg($session->sessionId),
                 ),
                 'then' => $command,

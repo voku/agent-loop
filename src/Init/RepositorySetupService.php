@@ -1223,7 +1223,7 @@ final readonly class RepositorySetupService
         }
 
         if ($integration->policy === RepositorySetupIntegrationState::MISSING) {
-            $command = (new RepositoryActivation($this->rootPath))->cliPath() . ' setup sync-policy --agent=' . $host;
+            $command = (new RepositoryActivation($this->rootPath))->command() . ' setup sync-policy --agent=' . $host;
 
             return [
                 'kind' => RepositorySetupNextActionKind::COMMAND,
@@ -1318,7 +1318,7 @@ final readonly class RepositorySetupService
     {
         $activation = new RepositoryActivation($this->rootPath);
 
-        return $activation->cliPath() . ' setup install-assets --agent=' . $host
+        return $activation->command() . ' setup install-assets --agent=' . $host
             . ($adoptExisting ? ' --adopt-existing' : '') . $activation->installAssetsGitSuffix();
     }
 
@@ -1351,7 +1351,7 @@ final readonly class RepositorySetupService
         }
         $layout = new ProjectLayout($this->rootPath);
         if (!is_file($layout->configPath())) {
-            $scaffold = (new RepositoryActivation($this->rootPath))->cliPath() . ' setup scaffold --prefix=';
+            $scaffold = (new RepositoryActivation($this->rootPath))->command() . ' setup scaffold --prefix=';
             $prefix = $this->derivedBoardPrefix();
             if ($prefix === null) {
                 return [
