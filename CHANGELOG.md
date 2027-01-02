@@ -7,6 +7,8 @@
 ### Fixed
 
 - `workflow scope` says that there can be more files when code outside the scope uses the listed files. The search stops after two steps, and until now the list looked complete.
+- `finish` of a `quick` task names the CLI of the project also in the command that turns the task into a Contract, and in
+  the one that records a Finding. Both named `agent-loop`, which a Composer install does not have on `PATH`.
 - `workflow plan` and `quick` warn about a check such as `php vendor/bin/phpstan` when that program is not installed. Only `vendor/bin/phpstan` without `php` was noticed, so the gap showed after the approval.
 
 ## [0.29.14] - 2027-01-02
