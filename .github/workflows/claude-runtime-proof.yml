@@ -1,16 +1,12 @@
 name: Claude runtime proof
 
 on:
+  # For a release, and when the check itself changes. Other pull requests skip it: AGENTS.md, "Releases".
   pull_request:
     paths:
-      - '.github/workflows/claude-runtime-proof.yml'
-      - 'src/Init/**'
-      - 'src/AgentGuidance/**'
-      - 'resources/hooks/claude/**'
-      - 'resources/instructions/**'
-      - 'resources/skills/**'
-      - 'resources/subagents/**'
+      - '.release/**'
       - 'tools/Dogfood/claude-runtime-proof-*.py'
+      - '.github/workflows/claude-runtime-proof.yml'
   workflow_dispatch:
 
 permissions:

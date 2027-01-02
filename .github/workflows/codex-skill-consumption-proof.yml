@@ -1,12 +1,11 @@
 name: Codex skill consumption proof
 
 on:
+  # For a release, and when the check itself changes. Other pull requests skip it: AGENTS.md, "Releases".
   pull_request:
     paths:
+      - '.release/**'
       - '.github/workflows/codex-skill-consumption-proof.yml'
-      - 'resources/skills/agent-loop-workflow/**'
-      - 'resources/skills/agent-loop-setup/**'
-      - 'src/Init/**'
   workflow_dispatch:
 
 permissions:

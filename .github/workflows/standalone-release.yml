@@ -7,24 +7,20 @@ name: Standalone distribution
 # Installation and verification: docs/standalone.md.
 
 on:
+  # For a release, and when the check itself changes. Other pull requests skip it: AGENTS.md, "Releases".
   pull_request:
     paths:
-      - '.github/workflows/standalone-release.yml'
+      - '.release/**'
       - 'tools/standalone/**'
-      - 'composer.json'
-      - 'composer.lock'
-      - 'src/**'
-      - 'resources/**'
+      - '.github/workflows/standalone-release.yml'
+  # Main keeps the runtime cache that pull requests read.
   push:
     branches: [main]
     tags: ['[0-9]+.[0-9]+.[0-9]+']
     paths:
-      - '.github/workflows/standalone-release.yml'
+      - '.release/**'
       - 'tools/standalone/**'
-      - 'composer.json'
-      - 'composer.lock'
-      - 'src/**'
-      - 'resources/**'
+      - '.github/workflows/standalone-release.yml'
   workflow_dispatch:
     inputs:
       tag:

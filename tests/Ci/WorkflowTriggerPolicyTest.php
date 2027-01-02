@@ -13,9 +13,32 @@ use Symfony\Component\Yaml\Parser;
  *
  * Path filters belong only on optional workflows. A required remote-acceptance workflow
  * that skipped a docs-only change would leave the trusted CI run missing.
+ *
+ * The checks of the installed product run for a release, on the pull request that adds its
+ * .release marker: a tag is never changed, so they have to pass before it.
  */
 final class WorkflowTriggerPolicyTest extends TestCase
 {
+    /** Workflow => the files that only this check uses, and for a refactoring check the code it proves. */
+    private const array RELEASE_CHECKS = [
+        'acceptance-criteria-candidate.yml' => ['tools/acceptance-criteria-dogfood.php'],
+        'claude-runtime-proof.yml' => ['tools/Dogfood/claude-runtime-proof-*.py'],
+        'codex-runtime-proof.yml' => ['tools/Dogfood/codex-implicit-router-provider-proof.py'],
+        'codex-skill-consumption-proof.yml' => [],
+        'docker-smoke.yml' => ['Dockerfile', 'Dockerfile.agent-ui', '.dockerignore', 'compose.yaml', 'docker/**'],
+        'downstream-agent-ui-projection.yml' => [],
+        'guidance-consistency-dogfood.yml' => ['tools/guidance-consistency-dogfood.php', 'tools/Dogfood/GuidanceConsistencyDogfood.php'],
+        'init-recommend-dogfood.yml' => ['tools/init-recommend-dogfood.sh'],
+        'installed-class-constant-refactor.yml' => ['src/Edit/**', 'src/Map/**'],
+        'installed-class-constant-removal-refactor.yml' => ['src/Edit/**', 'src/Map/**'],
+        'installed-edit-lifecycle.yml' => ['src/Edit/**', 'src/Map/**', 'tools/installed-edit-lifecycle.sh'],
+        'installed-property-removal-refactor.yml' => ['src/Edit/**', 'src/Map/**'],
+        'php-setup-skill-dogfood.yml' => [],
+        'prompt-primitives-candidate.yml' => ['tools/prompt-primitives-dogfood.php'],
+        'release-upgrade.yml' => ['tools/release-upgrade-dogfood.php'],
+        'standalone-release.yml' => ['tools/standalone/**'],
+    ];
+
     public function testRequiredCiWorkflowStillRunsOnEveryPullRequest(): void
     {
         $workflow = $this->workflow('ci.yml');
@@ -84,14 +107,31 @@ final class WorkflowTriggerPolicyTest extends TestCase
         );
     }
 
-    public function testOptionalAlwaysOnWorkflowsNowSkipUnrelatedChanges(): void
+    public function testEveryOtherPullRequestWorkflowSkipsUnrelatedChanges(): void
     {
-        foreach (['skill-checks.yml', 'guidance-consistency-dogfood.yml', 'release-upgrade.yml'] as $file) {
+        foreach ($this->workflows() as $file => $workflow) {
+            $triggers = $this->triggers($workflow);
+            if ($file === 'ci.yml' || !array_key_exists('pull_request', $triggers)) {
+                continue;
+            }
+            self::assertNotEmpty($triggers['pull_request']['paths'] ?? [], $file . ' must skip unrelated pull requests: each job waits for a free machine.');
+            self::assertArrayNotHasKey('paths-ignore', $triggers['pull_request'], $file . ' should use an allow-list of relevant paths.');
+        }
+    }
+
+    public function testReleaseChecksRunForAReleaseAndForTheirOwnChanges(): void
+    {
+        foreach (self::RELEASE_CHECKS as $file => $own) {
             $triggers = $this->triggers($this->workflow($file));
-            $pullRequest = $triggers['pull_request'] ?? null;
-            self::assertIsArray($pullRequest, $file . ' must keep a pull_request trigger.');
-            self::assertNotEmpty($pullRequest['paths'] ?? [], $file . ' must skip docs-only or unrelated pull requests.');
-            self::assertArrayNotHasKey('paths-ignore', $pullRequest, $file . ' should use an allow-list of relevant paths.');
+            $expected = ['.release/**', ...$own, '.github/workflows/' . $file];
+            self::assertEqualsCanonicalizing($expected, $triggers['pull_request']['paths'] ?? [], $file);
+            self::assertArrayHasKey('workflow_dispatch', $triggers, $file . ' must be startable by hand for a pull request that skips it.');
+            if ($file === 'standalone-release.yml') {
+                self::assertEqualsCanonicalizing($expected, $triggers['push']['paths'] ?? [], $file);
+
+                continue;
+            }
+            self::assertArrayNotHasKey('push', $triggers, $file . ' ran on the release pull request already.');
         }
     }
 
