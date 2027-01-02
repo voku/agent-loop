@@ -95,6 +95,25 @@ step "Lint parses without executing (PHP_BINARY -n -l)"
 mkdir -p "$work/lint"
 "$php_bin" -n "$here/lint-probe.php" "$work/lint" || fail "lint probe failed"
 
+step "Outside PATH, what is printed runs from a path with spaces"
+# A desktop app starts the launcher by its path. Text is for a shell, `executable` starts without one.
+without="$(tr ':' '\n' <<<"$PATH" | grep -Fxv -- "$path_dir" | paste -sd: -)"
+mkdir -p "$work/called by path"
+cd "$work/called by path"
+git init -q
+PATH="$without" "$install/agent-loop" enter DEMO-1 --format=json >"$work/by-path.json" || true
+"$php_bin" -n -r '
+    $answer = json_decode((string) file_get_contents($argv[1]), true);
+    $command = (string) $answer["next_action"];
+    [$word] = preg_split("~ (?=setup |workflow )~", $command);
+    exec($word . " --version 2>&1", $text, $shell);
+    $process = proc_open([$answer["next_action_invocation"]["executable"], "--version"], [1 => ["pipe", "w"]], $pipes);
+    stream_get_contents($pipes[1]);
+    $direct = proc_close($process);
+    fwrite(STDERR, $command . "\n");
+    exit($shell === 0 && $direct === 0 ? 0 : 1);
+' "$work/by-path.json" || { cat "$work/by-path.json"; fail "the printed next action does not run outside PATH"; }
+
 step "Setup in a fresh project"
 project="$work/project dir"
 mkdir -p "$project/src"
