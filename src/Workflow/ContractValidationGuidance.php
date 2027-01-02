@@ -21,7 +21,9 @@ use voku\AgentLoop\PathResolver;
  *   while no declared `contract.validation.prepare` command comes before it. A Run that validates a
  *   tracked-files export has no ignored files, so that entry would exit 127 there;
  * - `not_runnable`: the entry's executable is neither on this machine's `PATH`, a shell builtin, nor an
- *   existing file, for example prose such as "Exact-head consumer workflow passes".
+ *   existing file, for example prose such as "Exact-head consumer workflow passes", or it is an interpreter whose
+ *   script is a Git-ignored file that is missing, such as `php vendor/bin/phpstan` without PHPStan. A missing script
+ *   that Git would track is not judged, because the task may be the one that adds it.
  *
  * The declared guidance is read from `.agent-loop/init.json` as committed at the Contract's base commit, like
  * `contract.focused_test_paths`, so an uncommitted edit cannot change it. The other two checks describe this
@@ -89,6 +91,11 @@ final readonly class ContractValidationGuidance
             $executable = self::executable($command);
             if ($executable !== null) {
                 $code = $this->executableFinding($executable, $declared['prepare'] !== [], $preparedSoFar);
+                $script = $code === null && !$preparedSoFar ? self::script($comparable[$index]) : null;
+                if ($script !== null && !is_file($this->rootPath . '/' . $script) && GitWorkTree::ignores($this->rootPath, $script)) {
+                    $code = self::NOT_RUNNABLE;
+                    $executable = $script;
+                }
                 if ($code !== null) {
                     $findings[] = ['code' => $code, 'entry' => $index + 1, 'command' => $command, 'executable' => $executable];
                 }
@@ -208,6 +215,12 @@ final readonly class ContractValidationGuidance
         $unquoted = preg_replace('/\\\\.|\'[^\']*+\'|"(?:[^"\\\\]++|\\\\.)*+"/s', 'x', $command) ?? $command;
 
         return preg_match('/[^\s|>]\|[^\s|]/', $unquoted) === 1;
+    }
+
+    /** The script of a command such as `php vendor/bin/phpstan analyse`: a plain path below the project, right after its interpreter. */
+    private static function script(string $command): ?string
+    {
+        return preg_match('~^(?:php|python|node|ruby|perl|bash|sh)[\d.]*[ \t]+(?:-d[ \t]*[\w.=-]+[ \t]+)*+(?:\./)*+([\w.@][\w.@+-]*(?:/[\w.@+-]+)+)(?=[ \t]|$)~D', $command, $match) === 1 ? $match[1] : null;
     }
 
     private function executableFinding(string $executable, bool $prepareDeclared, bool $preparedSoFar): ?string
