@@ -114,6 +114,33 @@ final class ContractValidationGuidanceTest extends TestCase
         self::assertSame([], $this->guidance()->evaluate(['vendor/bin/phpunit', './vendor/bin/phpunit'], $base)['findings']);
     }
 
+    public function testAMissingDependencyBehindAnInterpreterIsNamed(): void
+    {
+        $base = $this->commit('{}');
+        $this->addInterpreters();
+        $commands = ['php vendor/bin/phpstan analyse', 'XDEBUG_MODE=off php8.3 -d memory_limit=-1 ./vendor/bin/phpstan'];
+
+        foreach ($commands as $command) {
+            $findings = $this->guidance()->evaluate([$command], $base)['findings'];
+            self::assertSame([['code' => 'not_runnable', 'entry' => 1, 'command' => $command, 'executable' => 'vendor/bin/phpstan']], $findings);
+        }
+        self::assertStringContainsString('vendor/bin/phpstan does not exist', ContractValidationGuidance::warningLines($findings)[0]);
+
+        mkdir($this->root . '/vendor/bin', 0o775, true);
+        file_put_contents($this->root . '/vendor/bin/phpstan', "<?php\n");
+        self::assertSame([], $this->guidance()->evaluate($commands, $base)['findings'], 'An interpreter needs no execute bit.');
+    }
+
+    public function testAScriptThatTheTaskMayAddOrThatIsNotPlainIsNotJudged(): void
+    {
+        $base = $this->commit('{}');
+
+        $this->addInterpreters();
+        self::assertSame([], $this->guidance()->evaluate(['php tests/new.php', 'php -l vendor/a.php', 'php "$DIR/vendor/a.php"', 'php ../vendor/a.php', 'php -r "echo 1;"', 'sh -c "vendor/bin/a"'], $base)['findings']);
+        $prepared = $this->commit('{"schema_version":1,"contract":{"validation":{"prepare":["composer install"]}}}');
+        self::assertSame([], $this->guidance()->evaluate(['composer install', 'php vendor/bin/phpstan'], $prepared)['findings']);
+    }
+
     public function testABackslashInAUnixFileNameIsPartOfTheName(): void
     {
         if (DIRECTORY_SEPARATOR !== '/') {
@@ -325,6 +352,14 @@ final class ContractValidationGuidanceTest extends TestCase
         self::assertMatchesRegularExpression('/^\[WARN\] workflow plan: init config: contract\.validation\.external_ci .*' . preg_quote($reason, '/') . '.*committed at the Contract base commit\)$/m', $text);
         self::assertStringContainsString('  - The Contract omits the project check: composer ci', $text);
         self::assertStringNotContainsString('Left to external CI', $text);
+    }
+
+    private function addInterpreters(): void
+    {
+        foreach (['php', 'php8.3', 'sh'] as $name) {
+            copy($this->bin . '/composer', $this->bin . '/' . $name);
+            chmod($this->bin . '/' . $name, 0o755);
+        }
     }
 
     private function guidance(): ContractValidationGuidance
