@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "1f01d7fa4c2059ff79ebe9ee59180bfd",
+    "content-hash": "70bbafdb4bfb80e1c1a6ed95796b4956",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1117,16 +1117,16 @@
         },
         {
             "name": "voku/agent-map",
-            "version": "0.26.37",
+            "version": "0.26.38",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-map.git",
-                "reference": "e142a0e8a1d9eb1e873e48bc1198d7179de3a736"
+                "reference": "184b248292387444b09653b00b6dbb9c5f765d43"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-map/zipball/e142a0e8a1d9eb1e873e48bc1198d7179de3a736",
-                "reference": "e142a0e8a1d9eb1e873e48bc1198d7179de3a736",
+                "url": "https://api.github.com/repos/voku/agent-map/zipball/184b248292387444b09653b00b6dbb9c5f765d43",
+                "reference": "184b248292387444b09653b00b6dbb9c5f765d43",
                 "shasum": ""
             },
             "require": {
@@ -1190,7 +1190,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2027-01-01T21:25:14+00:00"
+            "time": "2027-01-01T23:08:01+00:00"
         },
         {
             "name": "voku/agent-recall-compiler",
@@ -6165,16 +6165,16 @@
         },
         {
             "name": "voku/agent-edit",
-            "version": "0.9.0",
+            "version": "0.9.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-edit.git",
-                "reference": "26bb73290e33c7a2e48e5b78f80df7d4f9c577a8"
+                "reference": "98c3509345093e87006dc13a74619bdcbff240f0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-edit/zipball/26bb73290e33c7a2e48e5b78f80df7d4f9c577a8",
-                "reference": "26bb73290e33c7a2e48e5b78f80df7d4f9c577a8",
+                "url": "https://api.github.com/repos/voku/agent-edit/zipball/98c3509345093e87006dc13a74619bdcbff240f0",
+                "reference": "98c3509345093e87006dc13a74619bdcbff240f0",
                 "shasum": ""
             },
             "require": {
@@ -6225,7 +6225,7 @@
                 "issues": "https://github.com/voku/agent-edit/issues",
                 "source": "https://github.com/voku/agent-edit"
             },
-            "time": "2026-12-28T00:34:21+00:00"
+            "time": "2027-01-01T23:08:11+00:00"
         },
         {
             "name": "voku/itp-context",
