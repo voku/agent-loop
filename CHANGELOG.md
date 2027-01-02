@@ -16,6 +16,16 @@
   it does not have.
 - `board` in a project without a board names the command that adds one. It named files of another layout.
 - `map build` says which PHP extension is missing. It said "could not find driver".
+- A standalone install that is not on `PATH`, as in a desktop app that brings one, prints its own path in commands. It
+  printed `agent-loop`, which did not run there.
+- A standalone install keeps the path in the tracked files of a project that installs agent-loop in a folder such as
+  `tools/agent-loop`. It rewrote them to `agent-loop`.
+- The installed skills name commands that exist: `agent-learning` and `agent-learning-note` get the path of an isolated
+  install, and `agent-loop learn`, `agent-loop learn note` and `agent-loop recall` for a standalone one.
+- `AGENTS.md` and a Git hook say how to install agent-loop when it is missing, such as after a fresh clone. The hooks also
+  find a program that is only on the `PATH` of the shell that commits.
+- `setup install-assets --with-hooks` refuses without PHP on `PATH`. It reported success for hooks that could not run.
+- An unknown agent is answered with the names there are, and a missing agent-edit with the command that fits the install.
 - A file or folder that cannot be written is one sentence, and no PHP stack trace.
 
 ## [0.29.12] - 2027-01-02

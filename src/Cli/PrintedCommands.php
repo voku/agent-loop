@@ -45,8 +45,11 @@ final class PrintedCommands
     {
         $activation = new RepositoryActivation($rootPath);
         $cliPath = $activation->cliPath();
-        if ($cliPath === RepositoryActivation::STANDALONE_COMMAND || !$activation->cliAvailable()) {
-            // Installed for the whole machine, so the plain name is the command. A path would be a guess.
+        if ($cliPath === RepositoryActivation::STANDALONE_COMMAND) {
+            // On PATH the plain name is the command. Elsewhere, as in a desktop app that brings it, only its path is.
+            $cliPath = RepositoryActivation::launcherOutsidePath();
+        }
+        if ($cliPath === null || !$activation->cliAvailable()) {
             return;
         }
         $printed = new self($cliPath);

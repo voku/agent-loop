@@ -85,6 +85,17 @@ final class MissingPrerequisitesTest extends TestCase
         self::assertStringNotContainsString('no board yet', $this->agentLoop(['board', 'card', 'show', 'SHOP-9'])->getErrorOutput());
     }
 
+    public function testHostHooksAreNotInstalledWithoutThePhpThatRunsThem(): void
+    {
+        $this->git('init', '-q');
+        $process = new Process([PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'setup', 'install-assets', '--agent=claude', '--with-hooks'], $this->root, ['PATH' => $this->root]);
+        $process->run();
+
+        self::assertSame(1, $process->getExitCode());
+        self::assertStringContainsString('there is no php on PATH', $process->getOutput());
+        self::assertDirectoryDoesNotExist($this->root . '/.claude');
+    }
+
     private function setUpHost(): void
     {
         $this->agentLoop(['setup', 'scaffold', '--prefix=TASK', '--agent=claude']);

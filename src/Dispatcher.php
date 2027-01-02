@@ -10,6 +10,7 @@ use voku\AgentKanban\Exception\AgentKanbanException;
 use voku\AgentKanban\Repository\BoardContextResolver;
 use voku\AgentLearning\Cli as LearningCli;
 use voku\AgentLearning\FindingExporter;
+use voku\AgentLearning\LearningNoteCli;
 use voku\AgentMap\Cli\CliApplication as AgentMapCli;
 use voku\AgentLoop\Analyzer\AnalyzersCommand;
 use voku\AgentLoop\Cli\CommandCatalog;
@@ -154,6 +155,10 @@ final class Dispatcher
         if ($command === 'capture') {
             $rest[0] = 'finding-capture';
         }
+        // A standalone install has no program agent-learning-note beside it.
+        if ($command === 'note') {
+            return (new LearningNoteCli())->run($this->subArgv($scriptName, array_slice($rest, 1)));
+        }
 
         if (!in_array($command, ['help', '--help', '-h', ''], true) && !$this->hasOption($rest, 'root')) {
             $layout = $this->layout();
@@ -164,6 +169,7 @@ final class Dispatcher
         $exit = (new LearningCli())->run($this->subArgv($scriptName, $rest));
         if ($exit === 0 && in_array($command, ['help', '--help', '-h', ''], true)) {
             echo "\nagent-loop extension:\n";
+            echo "  note ...   the commands of agent-learning-note; note help lists them\n";
             echo "  capture --task TASK --by ACTOR --observation TEXT --hypothesis TEXT --evidence TEXT [--scope PATH]\n";
             echo "  finding-export --target-package PACKAGE --source-repository OWNER/REPO [--root PATH]\n";
         }

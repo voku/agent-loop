@@ -67,18 +67,28 @@ final readonly class RepositoryActivation
     /**
      * The CLI path written into tracked project assets (skills, subagents, the instruction router), as opposed to
      * {@see cliPath()}, the command that runs here and now (#1562). A project whose composer.json declares
-     * voku/agent-loop gets the path its Composer install provides, even when that install has not run yet and the
-     * standalone binary does the projecting; otherwise a standalone run in a fresh clone would rewrite tracked
+     * voku/agent-loop, or that of one folder below tools/, gets the path its Composer install provides, even when that
+     * install has not run yet and the standalone binary does the projecting; otherwise a standalone run in a fresh clone would rewrite tracked
      * assets to the bare command and the next Composer-side sync would rewrite them back.
      */
     public function projectedCliPath(): string
     {
         $cliPath = $this->cliPath();
-        if ($cliPath !== $this->standaloneCommand || !$this->declaresComposerDependency()) {
+        if ($cliPath !== $this->standaloneCommand) {
             return $cliPath;
         }
+        if (self::declaresAgentLoop($this->composerManifest('composer.json'))) {
+            return $this->isRootPackage() ? 'bin/agent-loop' : 'vendor/bin/agent-loop';
+        }
+        $tools = [];
+        foreach (glob($this->absolute('tools/*/composer.json')) ?: [] as $manifest) {
+            $manifest = PathResolver::relativeTo($this->rootPath, $manifest);
+            if (self::declaresAgentLoop($this->composerManifest($manifest))) {
+                $tools[] = dirname($manifest) . '/vendor/bin/agent-loop';
+            }
+        }
 
-        return $this->isRootPackage() ? 'bin/agent-loop' : 'vendor/bin/agent-loop';
+        return count($tools) === 1 ? $tools[0] : $cliPath;
     }
 
     public function cliAvailable(): bool
@@ -535,6 +545,46 @@ final readonly class RepositoryActivation
         return self::STANDALONE_COMMAND;
     }
 
+    /** The launcher of the standalone install that runs now, ready for a shell, when its name is not a command on PATH. */
+    public static function launcherOutsidePath(): ?string
+    {
+        if (self::runningStandaloneCommand() === null) {
+            return null;
+        }
+        foreach (explode(PATH_SEPARATOR, (string) getenv('PATH')) as $directory) {
+            if ($directory !== '' && is_executable($directory . '/' . self::STANDALONE_COMMAND)) {
+                return null;
+            }
+        }
+        $launcher = dirname(\Phar::running(false)) . '/' . self::STANDALONE_COMMAND;
+        if (!is_executable($launcher)) {
+            return null;
+        }
+
+        return preg_match('~^[\w@%+=:,./-]+$~D', $launcher) === 1 ? $launcher : escapeshellarg($launcher);
+    }
+
+    /** How a fresh clone gets the CLI that the project files name. */
+    public function installInstruction(): string
+    {
+        $cliPath = $this->projectedCliPath();
+
+        return match (true) {
+            $cliPath === self::STANDALONE_COMMAND => 'install it as https://github.com/voku/agent-loop/blob/main/docs/standalone.md says',
+            str_ends_with($cliPath, '/vendor/bin/agent-loop') => 'run `composer install --working-dir=' . dirname($cliPath, 3) . '`',
+            default => 'run `composer install`',
+        };
+    }
+
+    /** The Composer command that adds a package where agent-loop itself is installed. */
+    public function composerRequireDev(string $package): string
+    {
+        $cliPath = $this->projectedCliPath();
+
+        return 'composer require --dev ' . $package
+            . (str_ends_with($cliPath, '/vendor/bin/agent-loop') ? ' --working-dir=' . dirname($cliPath, 3) : '');
+    }
+
     /**
      * The program that runs now, when it was started from a folder of this project that no rule above knows, such as
      * a shared tools/vendor/bin. What is running exists, which a guess does not.
@@ -578,13 +628,16 @@ final readonly class RepositoryActivation
 
     private function isRootPackage(): bool
     {
-        return ($this->composerManifest()['name'] ?? null) === 'voku/agent-loop';
+        return ($this->composerManifest('composer.json')['name'] ?? null) === 'voku/agent-loop';
     }
 
-    /** Whether composer.json is voku/agent-loop itself or requires it, in `require` or `require-dev`. */
-    private function declaresComposerDependency(): bool
+    /**
+     * Whether a composer.json is voku/agent-loop itself or requires it, in `require` or `require-dev`.
+     *
+     * @param array<mixed> $manifest
+     */
+    private static function declaresAgentLoop(array $manifest): bool
     {
-        $manifest = $this->composerManifest();
         if (($manifest['name'] ?? null) === 'voku/agent-loop') {
             return true;
         }
@@ -599,9 +652,9 @@ final readonly class RepositoryActivation
     }
 
     /** @return array<mixed> the decoded composer.json, or an empty array when it is missing or unreadable */
-    private function composerManifest(): array
+    private function composerManifest(string $relativePath): array
     {
-        $composerFile = $this->absolute('composer.json');
+        $composerFile = $this->absolute($relativePath);
         if (!is_file($composerFile)) {
             return [];
         }
