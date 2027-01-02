@@ -509,6 +509,22 @@ exactly that candidate.
 A pass `finish` itself already recorded on the same implementation snapshot
 stays current, as it does without `--workspace`: that snapshot is the reviewed content, wherever it was observed.
 That pass may itself be one an earlier plain `finish` reused from verify.
+It stops counting, and `finish` runs the command again, when commits since then
+changed a file outside the approved scope, for example after another branch was
+merged. Files of the scope, the board's cards, the Learning root and
+`.agent-loop/` do not count for this. An approval, a review and its
+acknowledgement stay as they are, because the reviewed files are the same. Only
+a Learning decision that was recorded on the earlier result is asked for once
+more. While another command has failed, nothing runs again without
+`--revalidate`, also after the cause was repaired in another branch, and a risk
+can be accepted only after that. `--revalidate` runs an outdated pass again
+even when a command before it fails once more. When `finish` repeats a command,
+its passes behind that command run again too, because they can depend on it,
+like tests on `composer install`. When others commit while the command runs,
+its pass is already outdated: then run `finish` again, or work in a worktree of
+its own. A pass without a recorded commit (from an older version) counts while
+nothing else was committed since the Contract's base commit. A closed task is
+not reopened.
 Declared validation (in `finish`, verify and the `pre-review-validation` and
 `pre-independent-validation` stages) and the review diff do not follow the
 inherited Git location variables in `GitLocationEnvironment::KEYS`, such as
@@ -597,7 +613,9 @@ This is optimistic validation, not isolation:
   worktree) rules that out.
 - The scoped identity covers the approved files, not every input of a
   validation command. Loop never claims an earlier PASS for changed scoped
-  inputs, but it does not track other inputs either.
+  inputs, nor after commits that changed other files. It does not track other
+  inputs: uncommitted files outside the scope, ignored files such as installed
+  dependencies, the runtime and the network.
 - A dedicated candidate worktree is the isolation option. It keeps whole-tree
   identity: any change there, inside or outside the scope, is a changed
   candidate, and a change outside the scope gets host work, not recovery.

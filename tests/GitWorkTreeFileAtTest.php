@@ -7,7 +7,7 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\GitWorkTree;
 
-/** One command reads the configuration of its base commit dozens of times: Git is asked once, and never answers wrongly for it. */
+/** What is read from commits, also for a project in a subdirectory. One command asks for the configuration of its base commit dozens of times: Git is asked once, and never answers wrongly for it. */
 final class GitWorkTreeFileAtTest extends TestCase
 {
     private string $root = '';
@@ -73,6 +73,36 @@ final class GitWorkTreeFileAtTest extends TestCase
             self::assertSame('app', GitWorkTree::fileAt($this->root . '/repo/app', $commit, 'config.json'));
             self::assertNull(GitWorkTree::fileAt($this->root . '/repo/app', $onlyRoot, 'only-root.json'));
             self::assertSame('root', GitWorkTree::fileAt($this->root . '/repo', $onlyRoot, 'only-root.json'));
+        }
+    }
+
+    public function testTheChangedPathsCoverTheWholeRepositoryAlsoFromASubdirectory(): void
+    {
+        $from = $this->commit('app/scoped.php', 'before');
+        $this->commit('app/scoped.php', 'after');
+        $this->commit('scoped.php', 'same name as the excluded file, but outside the project');
+        $to = $this->commit('app/other.php', 'other');
+
+        self::assertSame(['app/other.php', 'scoped.php'], GitWorkTree::changedPathsBetween($this->root . '/repo/app', $from, $to, ['scoped.php']));
+        self::assertSame([], GitWorkTree::changedPathsBetween($this->root . '/repo/app', $to, $to, []));
+        self::assertNull(GitWorkTree::changedPathsBetween($this->root . '/repo/app', str_repeat('0', 40), $to, []), 'an unknown commit');
+        self::assertNull(GitWorkTree::changedPathsBetween($this->root . '/repo/app', substr($from, 0, 12), $to, []), 'a short id');
+    }
+
+    public function testASubmoduleThatGitIsToldToIgnoreIsAChangedPath(): void
+    {
+        $module = $this->commit('.gitmodules', "[submodule \"lib\"]\n\tpath = lib\n\turl = ./lib\n\tignore = all\n");
+        $this->git('repo', 'update-index', '--add', '--cacheinfo', '160000,' . $module . ',lib');
+        $from = $this->commit('a.php', 'a');
+        $this->git('repo', 'update-index', '--cacheinfo', '160000,' . $from . ',lib');
+        $to = $this->commit('a.php', 'b');
+
+        self::assertSame(['lib'], GitWorkTree::changedPathsBetween($this->root . '/repo', $from, $to, ['a.php']));
+        putenv('GIT_LITERAL_PATHSPECS=1');
+        try {
+            self::assertSame(['lib'], GitWorkTree::changedPathsBetween($this->root . '/repo', $from, $to, ['a.php']), 'also when the environment turns pathspecs off');
+        } finally {
+            putenv('GIT_LITERAL_PATHSPECS');
         }
     }
 

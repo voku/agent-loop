@@ -4,19 +4,27 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
+use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
+use voku\AgentLoop\Workflow\PassOutsideScope;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowCloseCommand;
+use voku\AgentLoop\Workflow\ValidationDiagnosticStore;
 use voku\AgentLoop\Workflow\WorkflowReviewPreparer;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
+use voku\AgentLoop\Workflow\WorkflowValidationRunner;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
+use voku\AgentSession\ValidationEvidence;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
@@ -297,17 +305,316 @@ final class WorkflowFinishValidationConvergenceTest extends TestCase
         );
     }
 
+    /** The task's test reads src/Other.php, which the task never touches and another branch changes. */
+    private const string USES_OTHER = 'php -r "exit(require \'src/Other.php\');"';
+
+    public function testAPassDoesNotCountAfterACommitOfAnotherBranchBreaksIt(): void
+    {
+        $session = $this->prepareCommittedRun('FOREIGN-BREAKS');
+        $review = $this->finishedOnce('FOREIGN-BREAKS');
+        $this->commitOfAnotherBranch('src/Other.php', "<?php\nreturn 1;\n");
+
+        $result = $this->finish('FOREIGN-BREAKS', $this->closing($review));
+
+        self::assertSame([ValidationStatus::PASSED, ValidationStatus::FAILED], $this->results($session));
+        self::assertFalse($result['payload']['complete'] ?? true, 'a task must not close on a test that fails now');
+        self::assertSame('host_work', $result['payload']['next_action_kind'] ?? null);
+        self::assertNotSame('decided', $result['payload']['manifest']['references']['learning']['state'] ?? null);
+    }
+
+    public function testAPassAfterACommitOfAnotherBranchKeepsTheApprovalAndTheReview(): void
+    {
+        $session = $this->prepareCommittedRun('FOREIGN-HARMLESS');
+        $approved = (new TaskContractStore($this->root))->load('FOREIGN-HARMLESS');
+        $review = $this->finishedOnce('FOREIGN-HARMLESS');
+        $this->commitOfAnotherBranch('src/Other.php', "<?php\nreturn 0; // harmless\n");
+
+        // The review that was read before the other commit is still the current one: nothing in the scope changed.
+        $result = $this->finish('FOREIGN-HARMLESS', $this->closing($review));
+
+        self::assertSame([ValidationStatus::PASSED, ValidationStatus::PASSED], $this->results($session));
+        self::assertTrue($result['payload']['complete'] ?? false, json_encode($result['payload'], JSON_THROW_ON_ERROR));
+        self::assertEquals($approved, (new TaskContractStore($this->root))->load('FOREIGN-HARMLESS'));
+
+        $this->commitOfAnotherBranch('src/Other.php', "<?php\nreturn 1;\n");
+        $later = $this->finish('FOREIGN-HARMLESS', []);
+        self::assertTrue($later['payload']['complete'] ?? false, 'a later commit does not reopen a closed task');
+        self::assertCount(2, $this->results($session));
+    }
+
+    public function testALearningDecisionFromBeforeTheRerunIsRecordedOnceMore(): void
+    {
+        $session = $this->prepareCommittedRun('FOREIGN-LEARNING');
+        $meta = $this->root . '/.agent-loop/recall/FOREIGN-LEARNING/meta.json';
+        $recall = json_decode((string) file_get_contents($meta), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($recall);
+        file_put_contents($meta, json_encode(['selected_guidance' => ['G-1']] + $recall, JSON_THROW_ON_ERROR));
+        $review = $this->finishedOnce('FOREIGN-LEARNING');
+        // Only the outcome of the used guidance is missing, so the task stays open.
+        $open = $this->finish('FOREIGN-LEARNING', $this->closing($review));
+        self::assertSame(['warn', 'decided'], $this->judgments($open));
+
+        $this->commitOfAnotherBranch('src/Other.php', "<?php\nreturn 0; // harmless\n");
+        self::assertSame(['warn', 'stale'], $this->judgments($this->finish('FOREIGN-LEARNING', [])), 'it was decided on the earlier test result');
+
+        self::assertSame(['warn', 'decided'], $this->judgments($this->finish('FOREIGN-LEARNING', array_slice($this->closing($review), 2))));
+        self::assertCount(2, $this->results($session));
+    }
+
+    public function testAnOutdatedPassWaitsForRevalidateWhileAnotherCommandFails(): void
+    {
+        $session = $this->prepareCommittedRun('FOREIGN-MIXED', [self::USES_OTHER, 'php -r "exit(3);"']);
+        $this->finish('FOREIGN-MIXED', []);
+        $this->commitOfAnotherBranch('src/Other.php', "<?php\nreturn 0; // harmless\n");
+
+        $this->finish('FOREIGN-MIXED', []);
+        self::assertSame([ValidationStatus::PASSED, ValidationStatus::FAILED], $this->results($session), 'finish does not repeat a failure');
+        self::assertStringContainsString('stale post-execution evidence cannot be accepted as risk', $this->closeWithRisk('FOREIGN-MIXED'));
+
+        $this->finish('FOREIGN-MIXED', ['--revalidate']);
+        self::assertSame([ValidationStatus::PASSED, ValidationStatus::FAILED, ValidationStatus::PASSED, ValidationStatus::FAILED], $this->results($session));
+        self::assertStringNotContainsString('stale post-execution evidence', $this->closeWithRisk('FOREIGN-MIXED'));
+    }
+
+    public function testRevalidateAlsoRunsAnOutdatedPassBehindACommandThatStillFails(): void
+    {
+        $session = $this->prepareCommittedRun('FOREIGN-LATER', [self::USES_OTHER, 'php -r "exit(0);"', 'php -r "exit(2 * require \'src/Other.php\');"']);
+        $this->finish('FOREIGN-LATER', []);
+        $this->commitOfAnotherBranch('src/Other.php', "<?php\nreturn 1;\n");
+
+        $this->finish('FOREIGN-LATER', []);
+        $before = [ValidationStatus::PASSED, ValidationStatus::PASSED, ValidationStatus::PASSED, ValidationStatus::FAILED];
+        self::assertSame($before, $this->results($session), 'the first failure still ends a finish');
+        self::assertStringContainsString('stale post-execution evidence cannot be accepted as risk', $this->closeWithRisk('FOREIGN-LATER'));
+
+        $this->finish('FOREIGN-LATER', ['--revalidate']);
+        self::assertSame([...$before, ValidationStatus::FAILED, ValidationStatus::PASSED, ValidationStatus::FAILED], $this->results($session));
+        $diagnostic = (new ValidationDiagnosticStore($this->root))->find('FOREIGN-LATER');
+        self::assertSame(self::USES_OTHER, $diagnostic?->command, 'the failure stays the one to repair');
+        self::assertStringNotContainsString('stale post-execution evidence', $this->closeWithRisk('FOREIGN-LATER'));
+    }
+
+    /** Like `composer install` before the tests: the second command reads what the first one wrote. */
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testACommandRunsAgainBehindARepeatedOneThatItMayDependOn(bool $interrupted): void
+    {
+        $setup = 'php -r "is_file(\'ready\') && copy(\'src/Other.php\', \'installed.php\') || exit(1);"';
+        $test = 'php -r "exit(require \'installed.php\');"';
+        touch($this->root . '/ready');
+        $session = $this->prepareCommittedRun('FOREIGN-SETUP', [$setup, $test]);
+        $review = $this->finishedOnce('FOREIGN-SETUP');
+        $this->commitOfAnotherBranch('src/Other.php', "<?php\nreturn 1;\n");
+        unlink($this->root . '/ready');
+        $this->finish('FOREIGN-SETUP', []);
+        $this->finish('FOREIGN-SETUP', ['--revalidate']);
+        self::assertSame(['passed', 'passed', 'failed', 'failed', 'passed'], array_column($this->results($session), 'value'), 'the test ran on the old setup');
+
+        touch($this->root . '/ready');
+        if ($interrupted) {
+            // The setup ran again and passed, and finish was stopped before the test.
+            copy($this->root . '/src/Other.php', $this->root . '/installed.php');
+            $contract = (new TaskContractStore($this->root))->load('FOREIGN-SETUP');
+            (new ValidationEvidenceStore())->record($session, $contract->revision, $setup, ValidationStatus::PASSED, 0, recordedBy: WorkflowValidationRunner::RECORDED_BY, implementationSnapshot: ImplementationSnapshot::capture($this->root, $contract)->digest, headCommit: GitWorkTree::headCommit($this->root));
+        }
+        $result = $this->finish('FOREIGN-SETUP', ['--revalidate', ...$this->closing($review)]);
+
+        self::assertSame(['passed', 'failed'], array_slice(array_column($this->results($session), 'value'), 5));
+        self::assertFalse($result['payload']['complete'] ?? true, 'the test fails on the new setup');
+    }
+
+    public function testACommitThatArrivesWhileTheCommandRunsEndsItsPass(): void
+    {
+        $session = $this->prepareCommittedRun('FOREIGN-DURING', 'php -r "is_file(\'late\') && unlink(\'late\') && passthru(\'git commit -q -m late -- src/Other.php\');"');
+        file_put_contents($this->root . '/src/Other.php', "<?php\nreturn 1;\n");
+        touch($this->root . '/late');
+        $started = GitWorkTree::headCommit($this->root);
+
+        $this->finish('FOREIGN-DURING', []);
+        self::assertSame([$started], array_column((new ValidationEvidenceStore())->all($session), 'headCommit'));
+        self::assertNotSame($started, GitWorkTree::headCommit($this->root));
+
+        $this->finish('FOREIGN-DURING', []);
+        $this->finish('FOREIGN-DURING', []);
+        self::assertCount(2, $this->results($session), 'it runs once more, on the new commit');
+    }
+
+    public function testAPassDoesNotCountWhenGitNoLongerReadsTheRepository(): void
+    {
+        $session = $this->prepareCommittedRun('FOREIGN-UNREADABLE');
+        $this->finishedOnce('FOREIGN-UNREADABLE');
+        $pass = (new ValidationEvidenceStore())->all($session)[0];
+        $contract = (new TaskContractStore($this->root))->load('FOREIGN-UNREADABLE');
+        rename($this->root . '/.git', $this->root . '/git-moved');
+
+        self::assertSame('it cannot be compared with commit ' . $pass->headCommit . ', on which it passed', (new PassOutsideScope($this->root, $contract))->outdated($pass, [$pass]));
+        $this->finish('FOREIGN-UNREADABLE', []);
+        $this->finish('FOREIGN-UNREADABLE', []);
+        self::assertCount(2, $this->results($session), 'without Git, a pass without a commit counts as before');
+    }
+
+    #[DataProvider('provideChangesThatKeepAPass')]
+    public function testAPassStaysWhenNoOtherCommitChangedAFileOutsideTheScope(string $path, string $content, bool $commit): void
+    {
+        $session = $this->prepareCommittedRun('FOREIGN-NONE');
+        $review = $this->finishedOnce('FOREIGN-NONE');
+        file_put_contents($this->root . '/' . $path, $content);
+        if ($commit) {
+            $this->git('add -A', 'commit -q -m change');
+        }
+
+        $result = $this->finish('FOREIGN-NONE', $this->closing($review));
+
+        self::assertCount(1, $this->results($session), 'the command must not run a second time');
+        self::assertTrue($result['payload']['complete'] ?? false, json_encode($result['payload'], JSON_THROW_ON_ERROR));
+    }
+
+    /** @return iterable<string, array{string, string, bool}> */
+    public static function provideChangesThatKeepAPass(): iterable
+    {
+        yield 'the task commits its own file' => ['src/New.php', "<?php\nreturn 0;\n", true];
+        yield 'a card is committed' => ['todo/cards/CARD-1.md', "# CARD-1: moved\n", true];
+        yield 'the state of Agent Loop is committed' => ['.agent-loop/learning/note.md', "A note.\n", true];
+        yield 'another task has a change that is not committed' => ['src/Other.php', "<?php\nreturn 1;\n", false];
+    }
+
+    public function testAPassWithoutACommitCountsOnlyWhileNoOtherCommitArrivedSinceTheContract(): void
+    {
+        $session = $this->prepareCommittedRun('FOREIGN-UNKNOWN');
+        $contract = (new TaskContractStore($this->root))->load('FOREIGN-UNKNOWN');
+        $record = fn () => (new ValidationEvidenceStore())->record($session, $contract->revision, self::USES_OTHER, ValidationStatus::PASSED, 0, recordedBy: 'host', implementationSnapshot: ImplementationSnapshot::capture($this->root, $contract)->digest);
+        $record();
+        $this->finish('FOREIGN-UNKNOWN', []);
+        self::assertCount(1, $this->results($session), 'nothing else was committed since the Contract');
+
+        $this->commitOfAnotherBranch('src/Other.php', "<?php\nreturn 1;\n");
+        $this->finish('FOREIGN-UNKNOWN', []);
+
+        self::assertSame([ValidationStatus::PASSED, ValidationStatus::FAILED], $this->results($session));
+    }
+
+    public function testThePlaceOfTheProjectAndOfItsStateDoesNotEndAPass(): void
+    {
+        $session = $this->prepareCommittedRun('FOREIGN-PLACES');
+        $contract = (new TaskContractStore($this->root))->load('FOREIGN-PLACES');
+        $this->finishedOnce('FOREIGN-PLACES');
+        $pass = (new ValidationEvidenceStore())->all($session)[0];
+        $link = $this->root . '-link';
+        $shared = $this->root . '-shared';
+        try {
+            self::assertTrue(symlink($this->root, $link));
+            $this->commitOfAnotherBranch('todo/cards/CARD-1.md', "# CARD-1: moved\n");
+            self::assertNull((new PassOutsideScope($link, $contract))->outdated($pass, [$pass]), 'a card, in a project behind a link');
+
+            putenv('AGENT_LOOP_TRUSTED_EXTERNAL_STATE_PATHS=' . json_encode([realpath(dirname($shared)) . '/' . basename($shared)], JSON_THROW_ON_ERROR));
+            file_put_contents($this->root . '/.agent-loop/init.json', json_encode(['version' => 1, 'paths' => ['learning_root' => '../' . basename($shared)]], JSON_THROW_ON_ERROR));
+            self::assertNull((new PassOutsideScope($this->root, $contract))->outdated($pass, [$pass]), 'learnings beside the project, before the first one');
+            self::assertTrue(mkdir($shared));
+            self::assertNull((new PassOutsideScope($this->root, $contract))->outdated($pass, [$pass]), 'learnings beside the project');
+        } finally {
+            putenv('AGENT_LOOP_TRUSTED_EXTERNAL_STATE_PATHS');
+            @unlink($link);
+            $this->removeDirectory($shared);
+        }
+    }
+
+    public function testTheReasonOfAnOutdatedPassIsReadableForAnyFileName(): void
+    {
+        $session = $this->prepareCommittedRun('FOREIGN-LATIN1');
+        $this->finishedOnce('FOREIGN-LATIN1');
+        $this->git('update-index --add --cacheinfo 100644,$(git -C ' . escapeshellarg($this->root) . ' rev-parse HEAD:src/Other.php),"$(printf \'src/caf\\351.php\')"', 'commit -q -m latin1');
+
+        $reason = (new PassOutsideScope($this->root, (new TaskContractStore($this->root))->load('FOREIGN-LATIN1')))->outdated((new ValidationEvidenceStore())->all($session)[0], []);
+
+        self::assertSame('commits after its pass changed 1 file outside the approved scope: src/caf?.php', $reason);
+    }
+
     /** @param string|list<string> $validation */
-    private function prepareRun(string $taskId, string|array $validation = 'php -r "exit(0);"'): Session
+    private function prepareCommittedRun(string $taskId, string|array $validation = self::USES_OTHER): Session
+    {
+        mkdir($this->root . '/todo/cards', 0o775, true);
+        file_put_contents($this->root . '/todo/cards/CARD-1.md', "# CARD-1\n");
+        file_put_contents($this->root . '/src/Other.php', "<?php\nreturn 0;\n");
+        $this->git('init -q -b main', 'config user.name fixture', 'config user.email fixture@example.invalid', 'add src todo', 'commit -q -m base');
+        $session = $this->prepareRun($taskId, $validation, ['src/Foo.php', 'src/New.php'], GitWorkTree::headCommit($this->root));
+        file_put_contents($this->root . '/src/New.php', "<?php\nreturn 0;\n");
+
+        return $session;
+    }
+
+    /** finish has run the validation and prepared the review; the digest of that review. */
+    private function finishedOnce(string $taskId): string
+    {
+        $review = $this->finish($taskId, [])['payload']['manifest']['references']['review']['source']['sha256'] ?? null;
+        self::assertIsString($review);
+
+        return $review;
+    }
+
+    /** @return list<string> */
+    private function closing(string $review): array
+    {
+        return ['--reviewed-report-sha256', $review, '--learning', 'no_durable_learning', '--learning-reason', 'No durable learning.', '--by', 'fixture-reviewer'];
+    }
+
+    /**
+     * @param array{exit: int, payload: array<string, mixed>} $result
+     * @return list<mixed> the state of the review report (`unacknowledged` until somebody accepted it) and of the Learning decision
+     */
+    private function judgments(array $result): array
+    {
+        $references = $result['payload']['manifest']['references'] ?? [];
+
+        return [$references['review']['state'] ?? null, $references['learning']['state'] ?? null];
+    }
+
+    private function closeWithRisk(string $taskId): string
+    {
+        ob_start();
+        try {
+            (new WorkflowCloseCommand($this->root))->run([$taskId, '--status', 'done', '--accept-risk', 'known', '--accept-risk-by', 'fixture-maintainer']);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+
+        return $output;
+    }
+
+    private function commitOfAnotherBranch(string $path, string $content): void
+    {
+        file_put_contents($this->root . '/' . $path, $content);
+        $this->git('commit -q -m other -- ' . $path);
+    }
+
+    private function git(string ...$commands): void
+    {
+        foreach ($commands as $command) {
+            exec('git -C ' . escapeshellarg($this->root) . ' ' . $command . ' 2>&1', $output, $exit);
+            self::assertSame(0, $exit, $command . ': ' . implode("\n", $output));
+        }
+    }
+
+    /** @return list<ValidationStatus> */
+    private function results(Session $session): array
+    {
+        return array_map(static fn (ValidationEvidence $evidence): ValidationStatus => $evidence->status, (new ValidationEvidenceStore())->all($session));
+    }
+
+    /**
+     * @param string|list<string> $validation
+     * @param list<string>        $scope
+     */
+    private function prepareRun(string $taskId, string|array $validation = 'php -r "exit(0);"', array $scope = ['src/Foo.php'], ?string $baseCommit = null): Session
     {
         $contracts = new TaskContractStore($this->root);
         $contracts->create(
             $taskId,
             'Keep finish validation reconciliation independent of review ordering.',
-            ['src/Foo.php'],
+            $scope,
             [],
             is_array($validation) ? $validation : [$validation],
             'fixture-planner',
+            $baseCommit,
         );
         $contract = $contracts->approve($taskId, 'fixture-approver', $contracts->load($taskId)->revision);
         $session = (new SessionStore())->create($this->root . '/.agent-loop/sessions', $taskId, by: 'fixture-agent');

@@ -18,6 +18,7 @@ final readonly class PostExecutionEvidenceBoundary
     /**
      * @param list<ValidationEvidence|null> $validationEvidence
      * @param list<string> $staleValidationCommands
+     * @param array<string, string> $outdatedPasses why a pass of a stale command on this snapshot does not count
      * @param array{
      *   exists: bool,
      *   status: string|null,
@@ -32,6 +33,7 @@ final readonly class PostExecutionEvidenceBoundary
         public array $validationEvidence,
         public array $staleValidationCommands,
         public array $review,
+        private array $outdatedPasses,
     ) {
     }
 
@@ -39,8 +41,10 @@ final readonly class PostExecutionEvidenceBoundary
     {
         $implementation = ImplementationSnapshot::capture($rootPath, $contract);
         $all = (new ValidationEvidenceStore())->all($session);
+        $outside = new PassOutsideScope($rootPath, $contract);
         $selected = [];
         $stale = [];
+        $outdated = [];
         foreach ($contract->validation as $command) {
             $sameObligation = array_values(array_filter(
                 $all,
@@ -51,8 +55,14 @@ final readonly class PostExecutionEvidenceBoundary
                 $sameObligation,
                 static fn (ValidationEvidence $item): bool => $item->implementationSnapshot === $implementation->digest,
             ));
-            $selected[] = $current === [] ? null : $current[count($current) - 1];
-            if ($current === [] && $sameObligation !== []) {
+            $latest = $current === [] ? null : $current[count($current) - 1];
+            $reason = $latest === null ? null : $outside->outdated($latest, $all);
+            if ($reason !== null) {
+                $latest = null;
+                $outdated[$command] = $reason;
+            }
+            $selected[] = $latest;
+            if ($latest === null && $sameObligation !== []) {
                 $stale[] = $command;
             }
         }
@@ -62,6 +72,7 @@ final readonly class PostExecutionEvidenceBoundary
             $selected,
             $stale,
             (new WorkflowReviewReportReader($rootPath))->read($contract->taskId),
+            $outdated,
         );
     }
 
@@ -96,6 +107,10 @@ final readonly class PostExecutionEvidenceBoundary
     {
         $failures = [];
         foreach ($this->staleValidationCommands as $command) {
+            if (isset($this->outdatedPasses[$command])) {
+                $failures[] = sprintf("stale validation evidence for '%s': %s", $command, $this->outdatedPasses[$command]);
+                continue;
+            }
             $failures[] = sprintf(
                 "stale validation evidence for '%s': no observation is bound to current implementation snapshot %s",
                 $command,
