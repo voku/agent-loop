@@ -2,6 +2,8 @@
 
 ### Changed
 
+- The standalone archive brings `voku/agent-edit` 0.9.2, `voku/agent-kanban` 0.6.6 and `voku/agent-session` 0.7.9, whose errors name
+  what is missing and a command that works.
 - The README names one way to install for each kind of project, with the version in the command, and UPGRADING says what
   every update needs.
 
