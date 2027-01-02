@@ -19,7 +19,7 @@
     "helgesverre/toon": "^3.1",
     "voku/agent-kanban": "^0.6.1",
     "voku/agent-learning": "^0.28.0",
-    "voku/agent-map": "^0.26.37",
+    "voku/agent-map": "^0.26.38",
     "voku/agent-recall-compiler": "^0.32.0",
     "voku/agent-session": "^0.7.8",
     "voku/agent-skills": "^0.3.8",
@@ -32,7 +32,7 @@
     "phpstan/phpstan": "^2.1",
     "phpunit/phpunit": "^12.0.1",
     "symfony/yaml": "^7.4",
-    "voku/agent-edit": "^0.9.0",
+    "voku/agent-edit": "^0.9.1",
     "voku/itp-context": "^0.4.0",
     "voku/phpstan-agent-format": "^0.3.1 || ^0.4.0 || ^0.6.0 || ^0.7.0 || ^0.8.0"
   },
@@ -105,11 +105,11 @@
     "sort-packages": true
   },
   "conflict": {
-    "voku/agent-edit": "<0.9.0 || >=0.10.0"
+    "voku/agent-edit": "<0.9.1 || >=0.10.0"
   },
   "suggest": {
     "ext-curl": "Reads Jira issues and downloads issue attachments for `agent-loop board card context`.",
-    "voku/agent-edit": "Needed by `agent-loop edit`, which applies agent-map plans for PHP renames, moves and removals (^0.9.0).",
+    "voku/agent-edit": "Needed by `agent-loop edit`, which applies the rename plans of agent-map, and its plans for PHP moves and removals (^0.9.1).",
     "voku/housekeeping": "Standalone cron runner to auto-run agent-loop maintenance tasks against a target repository."
   },
   "extra": {
