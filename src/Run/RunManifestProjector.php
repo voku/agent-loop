@@ -79,8 +79,6 @@ final class RunManifestProjector
     /** @var array<string, list<Session>>|null */
     private ?array $batchSessionsByTask = null;
 
-    private ?MapReadiness $batchMapReadiness = null;
-
     /** @var array<'sessions'|'board', string>|null layout roots (and their symlink checks) resolved once per batch */
     private ?array $batchLayoutRoots = null;
 
@@ -112,21 +110,14 @@ final class RunManifestProjector
         $this->batchProjectionActive = true;
         $this->batchArtifactCache = [];
         $this->batchSessionsByTask = null;
-        $this->batchMapReadiness = null;
         $this->batchLayoutRoots = [];
 
         try {
-            $manifests = [];
-            foreach ($taskIds as $taskId) {
-                $manifests[] = $this->project($taskId);
-            }
-
-            return $manifests;
+            return MapReadinessObservation::during($this->rootPath, fn (): array => array_map($this->project(...), $taskIds));
         } finally {
             $this->batchProjectionActive = false;
             $this->batchArtifactCache = null;
             $this->batchSessionsByTask = null;
-            $this->batchMapReadiness = null;
             $this->batchLayoutRoots = null;
         }
     }
@@ -203,7 +194,7 @@ final class RunManifestProjector
             }
         }
 
-        $mapReadiness = $this->mapReadiness();
+        $mapReadiness = MapReadinessObservation::current($this->rootPath);
         // One read of the blind-spot report per projection: the review
         // reference and the verification alignment guard must agree.
         $reviewDetail = (new WorkflowReviewReportReader($this->rootPath))->detail($taskId);
@@ -315,7 +306,7 @@ final class RunManifestProjector
     /** The same projection with the map as it is now, after a step that may have rebuilt it. */
     public function withCurrentMap(RunManifest $manifest): RunManifest
     {
-        $readiness = $this->mapReadiness();
+        $readiness = MapReadinessObservation::current($this->rootPath);
 
         return new RunManifest(
             $manifest->taskId,
@@ -332,20 +323,6 @@ final class RunManifestProjector
             $manifest->nextActionKind,
             $manifest->nextActionInvocation,
         );
-    }
-
-    private function mapReadiness(): MapReadiness
-    {
-        if ($this->batchProjectionActive && $this->batchMapReadiness !== null) {
-            return $this->batchMapReadiness;
-        }
-
-        $readiness = MapReadinessObservation::current($this->rootPath);
-        if ($this->batchProjectionActive) {
-            $this->batchMapReadiness = $readiness;
-        }
-
-        return $readiness;
     }
 
     /**
@@ -1926,8 +1903,9 @@ final class RunManifestProjector
             $readiness->mapSnapshot,
             $readiness->mapFailure,
         );
-        if (is_file($readiness->mapPath)) {
-            $reference['source'] = $this->artifact($readiness->mapPath);
+        $digest = MapReadinessObservation::mapFileDigest($this->rootPath, $readiness);
+        if ($digest !== null) {
+            $reference['source'] = ['path' => PathResolver::relativeTo($this->rootPath, $readiness->mapPath), 'sha256' => 'sha256:' . $digest];
         }
         if ($readiness->staleEntries !== []) {
             $totalStale = count($readiness->staleEntries);
