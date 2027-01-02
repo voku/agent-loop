@@ -80,7 +80,7 @@ final readonly class DecisionExplanationHtmlRenderer
         return '<div class="banner banner--' . self::e($binding->status) . '" role="' . ($binding->isCurrent() ? 'status' : 'alert') . '">'
             . '<strong>' . self::e($w->text($binding->status . '.title')) . '</strong>'
             . '<p>' . self::e($w->text('cause.' . $binding->cause) . ' ' . $w->text($binding->status . '.body')) . '</p>'
-            . '<p>' . self::e($w->text('recheck')) . ' <code>' . self::e(PrintedCommands::inFile('agent-loop enter ' . $taskId)) . "</code></p></div>\n";
+            . '<p>' . self::e($w->text('recheck')) . ' <code>' . self::e(PrintedCommands::own('agent-loop enter ' . $taskId)) . "</code></p></div>\n";
     }
 
     private function authority(ExplanationWording $w, DecisionBinding $binding): string
@@ -125,7 +125,7 @@ final readonly class DecisionExplanationHtmlRenderer
             foreach ($choices as $choice) {
                 $command = $choice->optional('command');
                 $html .= '<div class="choice"><h3>' . self::e($choice->text('label')) . '</h3><p>' . self::e($choice->text('effect')) . '</p>'
-                    . ($command === null ? '' : '<pre><code>' . self::e(PrintedCommands::inFile($command)) . '</code></pre>') . '</div>';
+                    . ($command === null ? '' : '<pre><code>' . self::e(PrintedCommands::own($command)) . '</code></pre>') . '</div>';
             }
             $html .= '</div>';
         }
