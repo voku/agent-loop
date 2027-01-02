@@ -8,6 +8,11 @@
 
 ### Fixed
 
+- `finish` no longer closes a task with a validation that passed before another
+  branch was merged. When commits since that pass changed a file outside the
+  approved scope, `finish` runs the command again, and a failure keeps the task
+  open. Approvals, reviews and their acknowledgements stay as they are, and a
+  closed task is not reopened.
 - `setup status` and `setup host-status` of a standalone that is not on `PATH`, such as the one an application brings, say so and
   name the command that links it. Setup reported `[OK] CLI: agent-loop`, and then the first commit with the Git hooks and
   every agent that followed `AGENTS.md` ended with `command not found`. `setup host-status --format=json` has both in the new

@@ -303,6 +303,35 @@ final class WorkflowFinishValidationReuseTest extends TestCase
         }
     }
 
+    public function testAFinishedReviewStaysValidWhenAnotherCommitMakesFinishRunTheCommandAgain(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $this->completePipeline($fixture, [$this->countingCommand($counter = $this->counter())]);
+            $this->runFinishValidation($fixture);
+            $failures = function () use ($fixture): array {
+                $run = (new GovernedRunStore($fixture->root))->find('VER-1');
+                self::assertNotNull($run);
+                $readiness = (new WorkflowCloseReadinessInspector($fixture->root))->inspect((new TaskContractStore($fixture->root))->load('VER-1'), $run, $this->session($fixture));
+
+                return array_column($readiness->nonWaivableFailures, 'detail');
+            };
+            $before = $failures();
+
+            file_put_contents($fixture->root . '/other.php', "<?php\n");
+            $fixture->git($fixture->root, 'add', 'other.php');
+            $fixture->git($fixture->root, 'commit', '-q', '-m', 'other', '--', 'other.php');
+            self::assertStringContainsString('commits after its pass changed 1 file outside the approved scope: other.php', implode("\n", array_diff($failures(), $before)));
+
+            $this->runFinishValidation($fixture);
+
+            self::assertSame(2, $this->executions($counter));
+            self::assertSame($before, $failures(), 'the pipeline and its reviews are not asked for again');
+        } finally {
+            $fixture->remove();
+        }
+    }
+
     public function testAReusedPassIsShownAsReusedNeverAsExecutedByFinish(): void
     {
         $fixture = new VerifyStageRunFixture(inPlace: true);

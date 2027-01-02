@@ -224,6 +224,28 @@ final readonly class GitWorkTree
     }
 
     /**
+     * The files that differ between the commits $from and $to, without those in $except (files or directories relative
+     * to $rootPath), or null when Git cannot tell. Covers the whole repository, also when $rootPath is a directory in
+     * it, and names a renamed file with both paths. Compares committed trees only, never the working tree.
+     *
+     * @param list<string> $except
+     * @return list<string>|null
+     */
+    public static function changedPathsBetween(string $rootPath, string $from, string $to, array $except): ?array
+    {
+        if (preg_match('/^[0-9a-f]{40,64}$/D', $from) !== 1 || preg_match('/^[0-9a-f]{40,64}$/D', $to) !== 1) {
+            return null;
+        }
+        $pathspecs = [':(top)'];
+        foreach ($except as $path) {
+            $pathspecs[] = ':(exclude,literal)' . rtrim($path, '/');
+        }
+        $output = self::ask($rootPath, ['git', '--no-replace-objects', '--no-literal-pathspecs', 'diff-tree', '-r', '-z', '--name-only', '--no-renames', '--ignore-submodules=none', $from, $to, '--', ...$pathspecs]);
+
+        return $output === null ? null : array_values(array_filter(explode("\0", $output), static fn (string $path): bool => $path !== ''));
+    }
+
+    /**
      * Whether the trees of the commits $from and $to differ. False when they are the same tree (an empty commit), and
      * also when either is not a full commit id or Git cannot tell: callers use it to allow something.
      */

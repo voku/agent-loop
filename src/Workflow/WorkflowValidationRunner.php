@@ -6,16 +6,19 @@ namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitValidationReuseSettings;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentSession\Session;
+use voku\AgentSession\ValidationEvidence;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
 
 /**
  * Executes only the validation obligations already authorized by the approved Contract.
  *
- * The runner observes exit codes and binds them to the exact implementation snapshot. A test run that executed no test
+ * The runner observes exit codes and binds them to the exact implementation snapshot and to the commit that is checked
+ * out: a pass counts until a later commit changes a file outside the approved scope. A test run that executed no test
  * is a failure, also with exit code 0.
  * It never upgrades a failed command, invents a command, or accepts risk.
  *
@@ -25,7 +28,7 @@ use voku\AgentSession\ValidationStatus;
  */
 final readonly class WorkflowValidationRunner
 {
-    private const string RECORDED_BY = 'agent-loop.finish';
+    public const string RECORDED_BY = 'agent-loop.finish';
 
     /** recorded_by of a pass finish reused from the pipeline instead of executing; report, review and close readiness show it as reused. */
     public const string RECORDED_BY_REUSED = 'agent-loop.finish.reused';
@@ -51,19 +54,20 @@ final readonly class WorkflowValidationRunner
             $contract->validation,
         );
 
-        /** @var array<string, true> $currentPasses */
-        $currentPasses = [];
+        /** @var array<string, ValidationEvidence> $passes the latest result of a command on this snapshot, when it is a pass */
+        $passes = [];
         // A result finish already observed on this snapshot that is not a pass (a failure, before --revalidate) is
         // newer than any pre-review pass, so nothing is reused in this run: the commands really execute again.
         $observedNonPass = false;
         // A pass finish itself executed on this snapshot (for example before an interruption) counts as "a command
         // executed": as within one call, the commands after it execute too, across finish calls.
         $executedByFinish = false;
+        $outside = new PassOutsideScope($this->rootPath, $contract);
         foreach ($contract->validation as $command) {
             $current = $selection->currentFor($command);
             if ($current?->status === ValidationStatus::PASSED) {
-                $currentPasses[$command] = true;
-                $executedByFinish = $executedByFinish || $current->recordedBy === self::RECORDED_BY;
+                $passes[$command] = $current;
+                $executedByFinish = $executedByFinish || ($current->recordedBy === self::RECORDED_BY && $outside->outdated($current, $store->all($session)) === null);
             } elseif ($current !== null) {
                 $observedNonPass = true;
             }
@@ -78,12 +82,18 @@ final readonly class WorkflowValidationRunner
         // (#1724), so a pass from anywhere else executes.
         $mayReuse = !$observedNonPass && !$executedByFinish;
         $boundWorkspace = ObservedWorkspace::bound($this->rootPath);
+        $failed = false;
 
         foreach ($contract->validation as $command) {
-            if ($currentPasses[$command] ?? false) {
+            // Asked again for each command: one that ran in this call ends the passes behind it. Behind a failure only such
+            // passes are replaced, because no risk can be accepted next to them.
+            $pass = $passes[$command] ?? null;
+            if ($pass === null ? $failed : $outside->outdated($pass, $store->all($session)) === null) {
                 continue;
             }
 
+            // Read before the command, so a commit that arrives while it runs ends this pass.
+            $headCommit = GitWorkTree::headCommit(ObservedWorkspace::contentRoot($this->rootPath));
             $reused = $mayReuse ? $gateway->finishReusableValidation($contract->taskId, $command, $boundWorkspace) : null;
             // The reused pass is bound to the snapshot captured above, so the scope must still be that snapshot now.
             if (is_array($reused) && hash_equals($snapshot->digest, ImplementationSnapshot::capture($this->rootPath, $contract)->digest)) {
@@ -122,8 +132,8 @@ final readonly class WorkflowValidationRunner
                         ),
                     },
                     implementationSnapshot: $snapshot->digest,
+                    headCommit: $headCommit,
                 );
-                $currentPasses[$command] = true;
                 continue;
             }
             $mayReuse = false;
@@ -152,6 +162,7 @@ final readonly class WorkflowValidationRunner
                 self::RECORDED_BY,
                 $exitCode === 0 ? $execResult['failure'] : null,
                 implementationSnapshot: $snapshot->digest,
+                headCommit: $headCommit,
             );
 
             if ($execResult['failure'] !== null) {
@@ -162,15 +173,21 @@ final readonly class WorkflowValidationRunner
                     $exitCode,
                     $output,
                 );
-                $diagStore->record($diag);
-
-                return;
+                // The first failure is the one to repair.
+                if (!$failed) {
+                    $diagStore->record($diag);
+                }
+                $failed = true;
+                // Only --revalidate goes on: without it, the first failure ends finish.
+                if (!$observedNonPass) {
+                    return;
+                }
             }
-
-            $currentPasses[$command] = true;
         }
 
-        $diagStore->clear($contract->taskId);
+        if (!$failed) {
+            $diagStore->clear($contract->taskId);
+        }
     }
 
     private function assertBinding(TaskContract $contract, GovernedRun $run, Session $session): void
