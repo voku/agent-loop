@@ -7,6 +7,11 @@
   Saved records keep the plain name.
 - An install in a folder that agent-loop did not know, such as a shared `tools/vendor/bin`, is named by the path it was
   started with. Setup named `vendor/bin/agent-loop` there, which does not exist.
+- Started in a folder below the project, a command stops and names the command that runs in the project. It took the
+  folder as a project of its own: an approved task was `unplanned`, and `quick` and `workflow plan` wrote a second
+  `.agent-loop` there. `setup scaffold` still sets up a folder on purpose, except in the folder that only installs
+  agent-loop, such as `tools/agent-loop`.
+- A file or folder that cannot be written is one sentence, and no PHP stack trace.
 
 ## [0.29.12] - 2027-01-02
 

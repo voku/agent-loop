@@ -553,6 +553,14 @@ final readonly class RepositoryActivation
             : null;
     }
 
+    /** The absolute directory of the Composer project that only installs agent-loop, such as tools/agent-loop, or null. */
+    public static function toolDirectory(string $rootPath): ?string
+    {
+        $cliPath = (new self($rootPath))->isolatedToolCliPath();
+
+        return $cliPath === null ? null : PathResolver::join($rootPath, dirname($cliPath, 3));
+    }
+
     private function isolatedToolCliPath(): ?string
     {
         $matches = glob($this->absolute('tools/*/vendor/bin/agent-loop'));
