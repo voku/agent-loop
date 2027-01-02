@@ -16,7 +16,8 @@ use voku\AgentLoop\Init\RepositoryActivation;
  * The output also holds text of others: a goal, an answer, a finding, what a test printed. A finished text does not say
  * who wrote which part, and a changed goal would be approved as something else than what is saved. So the name is only
  * replaced where agent-loop itself puts a command: in the fields and on the lines named here, and by {@see self::own()}.
- * A command anywhere else keeps the plain name.
+ * Such a line can quote a check of the project, so there only the command that starts it or follows a word like "run"
+ * is replaced. A command anywhere else keeps the plain name.
  */
 final class PrintedCommands
 {
@@ -29,14 +30,17 @@ final class PrintedCommands
         CommandId::Edit, CommandId::Analyzers, CommandId::Verify,
     ];
 
-    private const string JSON_FIELDS = 'next_action|action|amendment_action|repair_action|effect|_guide|envelope|review_round_guidance';
+    private const string JSON_FIELDS = 'next_action|action|amendment_action|repair_action|_guide|envelope|review_round_guidance';
 
     /** What stands before a command on a line of its own. */
     private const string LABELS = 'Next|Next action|Next \(your change\)|next \[\w+\]|Approval action|Full report|Offline view|Nothing is approved by this\. Read the decision'
-        . '|Nächster Schritt|Vollständiger Bericht';
+        . '|More|Nächster Schritt|Vollständiger Bericht';
+
+    /** The words with which a sentence of agent-loop names a command. A quoted check or test output stands after other words. */
+    private const string SPOKEN = '\b(?:[Rr]un(?: first)?:?|[Uu]se|[Tt]ry|[Ww]ith|calling|then|or) (?:[`\']|\\\\?")?';
 
     /** The commands of a decision, which nobody else writes in this form. */
-    private const string DECISION = 'workflow (?:approve|reject|request-changes|retire|execution-profile) \S+ --(?:revision|profile)\b';
+    private const string DECISION = 'workflow (?:approve|reject|request-changes|retire|execution-profile|attention) \S+ --(?:revision|profile|run|resolve)\b';
 
     /** How many output buffers belong to the process itself and not to a caller that reads the text. */
     private static int $level = 0;
@@ -110,15 +114,13 @@ final class PrintedCommands
         if (!str_contains($text, RepositoryActivation::STANDALONE_COMMAND . ' ')) {
             return $text;
         }
-        $command = 'agent-loop (?=(?:' . $this->names . ')(?![\w-]))';
-        $word = addcslashes(self::shellWord($this->cliPath), '\\$');
-        $text = preg_replace('~^(\h*(?:\[NEXT\]|(?:' . self::LABELS . '):) )' . $command . '~m', '${1}' . $word . ' ', $text) ?? $text;
+        $word = self::shellWord($this->cliPath);
         $text = preg_replace_callback('~^Next:\n(?:\h+(?:\|-- )?agent-loop .*(?:\n|$))+~m', fn (array $list): string => $this->inOwnText($list[0]), $text) ?? $text;
 
         // Such a line is a sentence of agent-loop, except where it repeats the question of a stage.
         return preg_replace_callback(
-            '~^(?:' . ($refusal ? 'ERROR: |\[(?:FAIL|ERROR)\] |' : '') . '\[(?:WARN|NOTE|OK|ACTION REQUIRED)\] )(?!.*\battention:).*$~m',
-            fn (array $line): string => $this->inOwnText($line[0]),
+            '~^\h*(?:\[NEXT\]|(?:' . self::LABELS . '):|' . ($refusal ? 'ERROR:|\[(?:FAIL|ERROR)\]|' : '') . '\[(?:WARN|NOTE|OK|ACTION REQUIRED)\](?!.*\battention:)) \K.*$~m',
+            fn (array $line): string => $this->inSentence($line[0], $word),
             $text,
         ) ?? $text;
     }
@@ -136,9 +138,15 @@ final class PrintedCommands
         $json = preg_replace('~("executable"\s*:\s*")agent-loop(?=")~', '${1}' . $executable, $json) ?? $json;
         $json = preg_replace('~("command"\s*:\s*")agent-loop (?=' . self::DECISION . ')~', '${1}' . addcslashes($word, '\\$') . ' ', $json) ?? $json;
 
+        $json = preg_replace_callback(
+            '~("effect"\s*:\s*")((?:[^"\\\\]++|\\\\.)*+)(?=")~',
+            fn (array $field): string => $field[1] . $this->replaced($field[2], $word),
+            $json,
+        ) ?? $json;
+
         return preg_replace_callback(
             '~("(?:' . self::JSON_FIELDS . ')"\s*:\s*")((?:[^"\\\\]++|\\\\.)*+)(?=")~',
-            fn (array $field): string => $field[1] . $this->replaced($field[2], $word),
+            fn (array $field): string => $field[1] . $this->inSentence($field[2], $word),
             $json,
         ) ?? $json;
     }
@@ -147,6 +155,16 @@ final class PrintedCommands
     public static function shellWord(string $argument): string
     {
         return preg_match('~^[\w@%+=:,./-]+$~D', $argument) === 1 ? $argument : escapeshellarg($argument);
+    }
+
+    /** A sentence of agent-loop can quote a check of the project or what it printed, so only the command it starts with or tells to run is meant. */
+    private function inSentence(string $text, string $word): string
+    {
+        return preg_replace(
+            '~(^|' . self::SPOKEN . ')agent-loop (?=(?:' . $this->names . ')(?![\w-]))~',
+            '${1}' . addcslashes($word, '\\$') . ' ',
+            $text,
+        ) ?? $text;
     }
 
     private function replaced(string $text, string $word): string
