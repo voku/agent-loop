@@ -1,7 +1,11 @@
 ## [Unreleased]
 
+## [0.29.15] - 2027-01-03
+
 ### Changed
 
+- The standalone archive brings `voku/agent-edit` 0.9.3, `voku/agent-kanban` 0.6.7 and `voku/agent-session` 0.7.10. A fresh
+  clone keeps its board when the last card was archived, and letters such as "Å" stay whole in the handoff and in a refused edit.
 - Only for work on agent-loop itself: a pull request starts about 10 CI jobs instead of up to 40. It tests PHP 8.3 and 8.5, and main tests PHP 8.4. The checks of the installed product (standalone archives, Docker images, hosts, setup, upgrade) run on the pull request of a release.
 
 ### Fixed
