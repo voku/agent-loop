@@ -32,7 +32,7 @@ final class PrintedCommandsFilter extends php_user_filter
         while (($bucket = stream_bucket_make_writeable($in)) !== null) {
             $consumed = $consumed + (int) $bucket->datalen;
             if ($this->params instanceof PrintedCommands) {
-                $bucket->data = PrintedCommands::shown($this->params->inText($bucket->data));
+                $bucket->data = $this->params->inText($bucket->data, true);
             }
             stream_bucket_append($out, $bucket);
         }
