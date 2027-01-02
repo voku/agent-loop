@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+### Added
+
+- `map function-rename-plan` and `edit refactor` rename a function in Blood, TypeScript and JavaScript too, such as `src/cart.ts#total`. The compiler of the project finds the places, for TypeScript up to version 6. The plan is `blocked` when the new name is taken, and `review_required` when a use is unclear. Nothing checks the changed files afterwards, so run the compiler and the tests. Not in the standalone distribution for TypeScript and JavaScript, which cannot read these languages yet.
+
+### Changed
+
+- Requires `voku/agent-map` 0.26.38. `edit refactor` needs `voku/agent-edit` 0.9.1 when that optional package is installed. A project with 0.9.0 updates both together: `composer update voku/agent-loop voku/agent-edit --with-all-dependencies`.
+
+### Fixed
+
+- The map has no files below `.agent-edit` and `.agent-loop` any more. Before, a map of the whole project held the copies that an edit keeps, so a second rename was only `review_required`.
+
 ## [0.29.8] - 2027-01-01
 
 ### Changed
