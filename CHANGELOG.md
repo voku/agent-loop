@@ -4,6 +4,11 @@
 
 - `tool` in `map.readers` names a program of the project that answers `map callers` and `map function-rename-plan` for its language, for a language without a server or with something better.
 - `quick` names the command that lists the callers of a declaration in the goal for other languages than PHP too.
+- `map callers` takes a function of PHP. Before, it only took `Class::method`.
+
+### Fixed
+
+- `map function-rename-plan` of a PHP function said `safe` for plans that break the program: a call in other letter case, `total(...)`, the name as a text as in `array_map('total', ...)`, or a new name that means something else already. The plan has these uses now, or it is `review_required` or `blocked` and says why.
 
 ## [0.29.11] - 2027-01-02
 
