@@ -119,7 +119,7 @@ minimum is lower, so keep the project's own lint or PHPStan run in its validatio
    agent-loop commit;
 4. packs each archive and runs `tools/standalone/acceptance.sh` on it in an environment without
    PHP or Composer (a `debian:bookworm-slim` container on Linux, a clean PATH on macOS);
-5. on a release tag, uploads the archives and `SHA256SUMS` to the GitHub release and attests
+5. on a release tag, uploads the archives, the [sources](#licences-and-sources) and `SHA256SUMS` to the GitHub release and attests
    their build provenance.
 
 The acceptance script fails on a missing extension, unusable SQLite FTS5, lint that executes the
@@ -133,6 +133,13 @@ Tags created with the default `GITHUB_TOKEN` do not start other workflows, so th
 workflow starts this build for each tag it creates. The archives are published some minutes after
 the tag. To publish them for an older tag, use **Run workflow** on *Standalone distribution* and
 enter the tag.
+
+## Licences and sources
+
+`THIRD_PARTY_NOTICES.md` in the archive has the licence of every part. Two parts of `runtime/php` are under the
+LGPL: libiconv, and the libmbfl that comes with PHP's mbstring. Each release has their source, as the build used it,
+in `agent-loop-<version>-runtime-sources.tar.gz`, with the recipe of the build. To run agent-loop with a PHP you
+built yourself, replace `runtime/php`.
 
 ## Build locally
 

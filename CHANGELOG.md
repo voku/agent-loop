@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Added
+
+- A release has `agent-loop-<version>-runtime-sources.tar.gz`: the source of PHP and of libiconv that the PHP of the
+  standalone archives was built from. Two parts of it, libiconv and libmbfl, are under the LGPL, and until now no release
+  said where their source is.
+
 ### Changed
 
 - The README recommends two ways to install: the standalone distribution for production code, and a folder of its own,

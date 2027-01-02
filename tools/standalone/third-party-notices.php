@@ -98,6 +98,9 @@ foreach ($runtimeFiles as $file) {
     $lines[] = '- ' . $component;
     $texts[] = ['### ' . $component, (string) file_get_contents($file)];
 }
+$lines[] = '';
+$lines[] = 'libiconv, and the libmbfl in PHP\'s mbstring, are under the LGPL. Their source, as it was built, is in';
+$lines[] = '`agent-loop-<version>-runtime-sources.tar.gz` beside this archive: https://github.com/voku/agent-loop/releases';
 
 $lines[] = '';
 $lines[] = '## Licence texts';
