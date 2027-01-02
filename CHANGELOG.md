@@ -3,6 +3,7 @@
 ### Added
 
 - `analyzers` finds slop-scan by its configuration file: the one for PHP and the one for JavaScript and TypeScript.
+- `quick` names the command that lists the callers of a declaration in the goal for other languages than PHP too.
 
 ### Changed
 
