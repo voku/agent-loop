@@ -32,7 +32,7 @@ final class PrintedCommandsTest extends TestCase
     #[DataProvider('texts')]
     public function testACommandGetsThePathOfTheProjectAndASentenceKeepsItsWords(string $text, string $printed): void
     {
-        self::assertSame($printed, (new PrintedCommands('vendor/bin/agent-loop'))->inText($text));
+        self::assertSame($printed, (new PrintedCommands('vendor/bin/agent-loop'))->inOwnText($text));
     }
 
     /** @return iterable<string, array{string, string}> */
@@ -50,12 +50,40 @@ final class PrintedCommandsTest extends TestCase
         yield 'a longer word' => ['agent-loop map-tools', 'agent-loop map-tools'];
     }
 
-    public function testJsonChangesOnlyTheFieldsThatHoldACommandOrAMessage(): void
+    /** In the output of a workflow stand lines of agent-loop next to what people wrote and what tests printed. */
+    #[DataProvider('lines')]
+    public function testOnlyALineOfAgentLoopIsChanged(string $line, ?string $printed = null): void
+    {
+        self::assertSame("a\n" . ($printed ?? $line) . "\nb", (new PrintedCommands('vendor/bin/agent-loop'))->inText("a\n" . $line . "\nb"));
+    }
+
+    /** @return iterable<string, array{0: string, 1?: string}> */
+    public static function lines(): iterable
+    {
+        yield 'the next step' => ['Next: agent-loop enter A-1', 'Next: vendor/bin/agent-loop enter A-1'];
+        yield 'the next step in German' => ['Nächster Schritt: agent-loop enter A-1', 'Nächster Schritt: vendor/bin/agent-loop enter A-1'];
+        yield 'the next step of a task in a list' => ['    next [command]: agent-loop enter A-1', '    next [command]: vendor/bin/agent-loop enter A-1'];
+        yield 'several steps' => ["Next:\n  agent-loop session show S-1\n  agent-loop enter A-1", "Next:\n  vendor/bin/agent-loop session show S-1\n  vendor/bin/agent-loop enter A-1"];
+        yield 'a note' => ['[NOTE] To choose another, run first: agent-loop workflow status A-1', '[NOTE] To choose another, run first: vendor/bin/agent-loop workflow status A-1'];
+        yield 'a goal' => ['Goal: Then agent-loop enter A-1 and describe it. Then agent-loop enter A-1 …'];
+        yield 'a criterion' => ['  No `agent-loop finish` without vendor/bin is left; run agent-loop board verify'];
+        yield 'a validation command' => ['  agent-loop verify --all'];
+        yield 'a planned validation command' => ['    planned: agent-loop verify --all'];
+        yield 'a question' => ['  1. Should the page say "agent-loop enter" or: agent-loop finish?'];
+        yield 'a stopped stage' => ['[WARN] attention:12ab: run agent-loop enter A-1 or agent-loop finish A-1?'];
+        yield 'a failed test' => ["[FAIL] Expected: agent-loop enter A-1\n  Actual: agent-loop enter A-1"];
+        yield 'a finding' => ['  [major] docs/a.md:3 The page tells to run agent-loop enter A-1.'];
+    }
+
+    public function testJsonChangesOnlyTheFieldsThatHoldACommandOfAgentLoop(): void
     {
         $answer = [
             'next_action' => 'agent-loop enter A-1',
             'next_action_invocation' => ['executable' => 'agent-loop', 'arguments' => ['enter', 'agent-loop setup']],
-            'message' => "Two lines\nagent-loop setup migrate",
+            'effect' => "Two lines\nagent-loop setup migrate",
+            'choices' => [['command' => 'agent-loop workflow approve A-1 --revision 1']],
+            'message' => 'Run agent-loop enter A-1, as the reviewer wrote',
+            'command' => 'agent-loop verify --all',
             'goal' => 'agent-loop enter A-1 stays as the developer wrote it: "next_action": "agent-loop enter A-1"',
             'owner' => 'agent-loop',
         ];
@@ -67,7 +95,10 @@ final class PrintedCommandsTest extends TestCase
             self::assertSame([
                 'next_action' => '\'tools/a "b"/vendor/bin/agent-loop\' enter A-1',
                 'next_action_invocation' => ['executable' => 'tools/a "b"/vendor/bin/agent-loop', 'arguments' => ['enter', 'agent-loop setup']],
-                'message' => "Two lines\n'tools/a \"b\"/vendor/bin/agent-loop' setup migrate",
+                'effect' => "Two lines\n'tools/a \"b\"/vendor/bin/agent-loop' setup migrate",
+                'choices' => [['command' => '\'tools/a "b"/vendor/bin/agent-loop\' workflow approve A-1 --revision 1']],
+                'message' => $answer['message'],
+                'command' => $answer['command'],
                 'goal' => $answer['goal'],
                 'owner' => 'agent-loop',
             ], $decoded);
