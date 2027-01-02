@@ -54,6 +54,47 @@ final class RepositoryActivationTest extends TestCase
         self::assertSame('[OK] CLI: agent-loop', $activation->cliCheck()->render());
     }
 
+    /** An application starts its standalone by path, while the files of the project call `agent-loop`. */
+    public function testAStandaloneOutsidePathSaysHowToLinkIt(): void
+    {
+        $this->writeComposerName('acme/app');
+        $activation = new RepositoryActivation($this->root, 'agent-loop');
+
+        $launcher = '/opt/My App/agent-loop';
+        $command = ", for example: mkdir -p ~/.local/bin && ln -sf '/opt/My App/agent-loop' ~/.local/bin/agent-loop";
+        $before = ['HOME' => (string) getenv('HOME'), 'PATH' => (string) getenv('PATH')];
+        $bin = $this->root . '/.local/bin';
+        try {
+            putenv('HOME=' . $this->root);
+            self::assertNull($activation->linkInstruction(null));
+            self::assertStringEndsWith('into a directory on PATH (~/.local/bin is not on PATH yet)' . $command, (string) $activation->linkInstruction($launcher));
+
+            putenv('PATH=' . $bin . PATH_SEPARATOR . $before['PATH']);
+            self::assertStringEndsWith('into a directory on PATH' . $command, (string) $activation->linkInstruction($launcher));
+
+            // The link is there, and only PATH is missing: the same command again would change nothing.
+            putenv('PATH=' . $before['PATH']);
+            mkdir($bin, 0o777, true);
+            file_put_contents($bin . '/agent-loop', "#!/bin/sh\n");
+            chmod($bin . '/agent-loop', 0o755);
+            $said = (string) $activation->linkInstruction($launcher);
+            self::assertStringNotContainsString('ln -s', $said);
+            self::assertStringEndsWith('export PATH="$HOME/.local/bin:$PATH"', $said);
+        } finally {
+            foreach ($before as $name => $value) {
+                putenv($name . '=' . $value);
+            }
+        }
+    }
+
+    /** The files of a project that installs agent-loop with Composer name that path, so nothing has to be linked. */
+    public function testAStandaloneOutsidePathIsNotLinkedForAComposerInstall(): void
+    {
+        file_put_contents($this->root . '/composer.json', '{"name":"acme/app","require-dev":{"voku/agent-loop":"*"}}');
+
+        self::assertNull((new RepositoryActivation($this->root, 'agent-loop'))->linkInstruction('/opt/app/agent-loop'));
+    }
+
     /** #1562: a standalone run before `composer install` projects the path that install will provide, not the bare command. */
     public function testAStandaloneRunProjectsTheComposerPathOfAProjectThatRequiresAgentLoop(): void
     {

@@ -76,8 +76,8 @@ assets.
 
 #### In a folder of its own
 
-For a project whose own PHP is older than 8.3, or whose packages conflict with the ones of agent-loop. The machine needs
-PHP 8.3+ with `pdo_sqlite`; the project keeps its version.
+Recommended for open source projects: agent-loop stays out of the dependencies of the project, which keeps its own PHP
+version, and everybody gets the same release. The machine needs PHP 8.3+ with `pdo_sqlite`.
 
 ```bash
 mkdir -p tools/agent-loop
@@ -88,6 +88,31 @@ tools/agent-loop/vendor/bin/agent-loop setup scaffold --prefix=EMAIL --agent=cla
 
 Commit `tools/agent-loop/composer.json` and its `composer.lock`. A fresh clone then runs
 `composer install --working-dir=tools/agent-loop`. Start every command in the project, not in `tools/agent-loop`.
+
+#### Change agent-loop while you use it
+
+This turns the installed agent-loop packages into Git checkouts of the same versions:
+
+```bash
+composer reinstall 'voku/agent-*' --prefer-source --working-dir=tools/agent-loop
+```
+
+Then edit any PHP file below `tools/agent-loop/vendor/voku/`. The next command of the project already runs the change, and
+no file that the project tracks is touched. To keep a fix, commit it on a branch there and push it:
+
+```bash
+git -C tools/agent-loop/vendor/voku/agent-kanban switch -c my-fix
+```
+
+`composer install` leaves your changes alone. Composer refuses to update or reinstall a package with uncommitted changes
+or with a branch that was not pushed. After a refused `reinstall` other packages can be missing: bring them back as
+checkouts with `composer install --prefer-source --working-dir=tools/agent-loop`. Without `--prefer-source` they have no
+Git of their own, and the next `reinstall` deletes your edits without a question.
+
+Composer does not notice a new file that Git does not know yet, and `reinstall` deletes it: commit first. To go back to the
+released files, push your changes, or drop them together with the branch, and run the same `reinstall` with `--prefer-dist`.
+
+An edited agent-loop is for experiments. What it recorded for a task does not prove what the released version would say.
 
 ### First setup without a preferences interview
 

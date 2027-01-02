@@ -791,6 +791,7 @@ final readonly class RepositorySetupService
         }
 
         $host = $selection['host'];
+        $link = (new RepositoryActivation($this->rootPath))->linkInstruction(RepositoryActivation::launcherOutsidePath());
         $runtime = $probe->probe($host);
         $pending = ProjectMigration::pending($this->rootPath);
         if ($pending !== null) {
@@ -811,6 +812,7 @@ final readonly class RepositorySetupService
                 nextAction: $pending->conflicts === [] ? ProjectMigration::COMMAND : $pending->summary(),
                 contributors: $contributors,
                 nextActionEffects: $pending->conflicts === [] ? $pending->summary() : null,
+                link: $link,
             );
         }
         $policy = $this->policyStatus($host);
@@ -854,7 +856,7 @@ final readonly class RepositorySetupService
             $next = ['kind' => RepositorySetupNextActionKind::HOST_WORK, 'action' => $otherVersion];
         }
         if ($next['kind'] === RepositorySetupNextActionKind::NONE) {
-            $next = $this->firstUseAction($host, $policy['path']) ?? $next;
+            $next = $this->firstUseAction($host, $policy['path'], $link) ?? $next;
         }
 
         return new RepositorySetupProjection(
@@ -874,6 +876,7 @@ final readonly class RepositorySetupService
             contributors: $contributors,
             outdated: [...$skills['outdated'], ...$subagents['outdated']],
             nextActionEffects: $next['effects'] ?? null,
+            link: $link,
         );
     }
 
@@ -1348,7 +1351,7 @@ final readonly class RepositorySetupService
      *
      * @return array{kind:RepositorySetupNextActionKind,action:non-empty-string}|null
      */
-    private function firstUseAction(string $host, ?string $policyPath): ?array
+    private function firstUseAction(string $host, ?string $policyPath, ?string $link): ?array
     {
         if (GitWorkTree::ignores($this->rootPath, ProjectLayout::CONFIG_RELATIVE)) {
             return null;
@@ -1397,6 +1400,8 @@ final readonly class RepositorySetupService
         if ($setup === []) {
             return null;
         }
+        // No step of its own: whoever does not want the link still gets through the setup.
+        $linkFirst = $link === null ? '' : ' Before the commit, because Git hooks need it too, ask the developer once about this, since it writes outside the project: ' . $link;
         $setupList = implode(', ', array_values(array_filter($setupRoots, static fn (string $root): bool => isset($setup[$root]))));
         if ($other !== []) {
             $shown = array_slice($other, 0, 10);
@@ -1407,7 +1412,7 @@ final readonly class RepositorySetupService
                 'action' => 'Ask the developer once how to commit the Agent Loop setup: ' . $setupList
                     . ' are uncommitted together with other changes (' . implode(', ', $shown) . $more . '). '
                     . 'Commit only the setup paths, and only with the developer\'s authorization; a setup default never authorizes a commit.'
-                    . $this->commitPolicyQuestion(),
+                    . $this->commitPolicyQuestion() . $linkFirst,
             ];
         }
 
@@ -1415,7 +1420,7 @@ final readonly class RepositorySetupService
             'kind' => RepositorySetupNextActionKind::HOST_WORK,
             'action' => 'Commit the Agent Loop setup so a Contract\'s base commit contains it: commit only ' . $setupList
                 . ', and only if the developer already authorized commits; otherwise ask the developer once whether you may.'
-                . $this->commitPolicyQuestion() . ' A setup default never authorizes a commit.',
+                . $this->commitPolicyQuestion() . ' A setup default never authorizes a commit.' . $linkFirst,
         ];
     }
 
