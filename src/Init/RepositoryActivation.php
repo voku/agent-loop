@@ -545,7 +545,7 @@ final readonly class RepositoryActivation
         return self::STANDALONE_COMMAND;
     }
 
-    /** The launcher of the standalone install that runs now, ready for a shell, when its name is not a command on PATH. */
+    /** The path of the standalone launcher that runs now, when its name is not a command on PATH. */
     public static function launcherOutsidePath(): ?string
     {
         if (self::runningStandaloneCommand() === null) {
@@ -557,11 +557,8 @@ final readonly class RepositoryActivation
             }
         }
         $launcher = dirname(\Phar::running(false)) . '/' . self::STANDALONE_COMMAND;
-        if (!is_executable($launcher)) {
-            return null;
-        }
 
-        return preg_match('~^[\w@%+=:,./-]+$~D', $launcher) === 1 ? $launcher : escapeshellarg($launcher);
+        return is_executable($launcher) ? $launcher : null;
     }
 
     /** How a fresh clone gets the CLI that the project files name. */
