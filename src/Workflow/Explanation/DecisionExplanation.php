@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow\Explanation;
 
+use voku\AgentLoop\Cli\PrintedCommands;
 use voku\AgentLoop\Presentation\Mermaid\MermaidDiagram;
 use voku\AgentLoop\Presentation\Mermaid\MermaidSubsetValidator;
 use voku\AgentLoop\Workflow\WorkflowTaskId;
@@ -59,6 +60,8 @@ final readonly class DecisionExplanation
         if (!is_array($document) || ($document === [] ? !str_starts_with(ltrim($json), '{') : array_is_list($document))) {
             throw new DecisionExplanationInvalid(['document must be a JSON object']);
         }
+
+        PrintedCommands::keep($document);
 
         /** @var array<string, mixed> $document */
         return self::fromArray($document);

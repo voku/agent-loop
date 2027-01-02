@@ -4,7 +4,7 @@
 
 - A printed command runs as it is printed: `next_action`, the choices of a decision and the refusals name the CLI of
   the project, such as `vendor/bin/agent-loop`, and not `agent-loop`, which a Composer install does not have on PATH.
-  Saved records keep the plain name.
+  Saved records keep the plain name, and a goal, a criterion or an explanation is printed as it was written.
 - An install in a folder that agent-loop did not know, such as a shared `tools/vendor/bin`, is named by the path it was
   started with. Setup named `vendor/bin/agent-loop` there, which does not exist.
 - Started in a folder below the project, a command stops and names the command that runs in the project. It took the

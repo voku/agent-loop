@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Workflow;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\Cli\PrintedCommands;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Presentation\TerminalText;
@@ -60,6 +61,7 @@ final readonly class WorkflowProposeCommand
         $contract = (new TaskContractStore($this->rootPath))->find($task);
         if ($contract === null) {
             $card = BoardRunSync::listedCard($this->rootPath, $task)['card'] ?? null;
+            PrintedCommands::keep([$card->title ?? '']);
 
             return [
                 'replaces' => null,
