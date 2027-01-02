@@ -1,16 +1,11 @@
 name: Release upgrade/resume proof
 
 on:
+  # For a release, and when the check itself changes. Other pull requests skip it: AGENTS.md, "Releases".
   pull_request:
     paths:
-      - 'src/**'
-      - 'bin/**'
-      - 'resources/**'
-      - 'composer.json'
-      - 'composer.lock'
+      - '.release/**'
       - 'tools/release-upgrade-dogfood.php'
-      - '.agent-loop/**'
-      - 'UPGRADING.md'
       - '.github/workflows/release-upgrade.yml'
   workflow_dispatch:
     inputs:

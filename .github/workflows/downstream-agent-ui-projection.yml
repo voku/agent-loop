@@ -10,14 +10,10 @@ name: Downstream agent-ui projection
 # It cannot block: agent-ui can only adapt to a released version.
 
 on:
+  # For a release, and when the check itself changes. Other pull requests skip it: AGENTS.md, "Releases".
   pull_request:
     paths:
-      - 'resources/skills/**'
-      - 'resources/subagents/**'
-      - 'resources/instructions/**'
-      - 'src/**'
-      - 'composer.json'
-      - 'composer.lock'
+      - '.release/**'
       - '.github/workflows/downstream-agent-ui-projection.yml'
   workflow_dispatch:
 

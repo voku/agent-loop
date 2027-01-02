@@ -108,7 +108,12 @@ case "$scenario" in
     file=src/Greeter.php
     expected_changed='["src/Greeter.php"]'
     php_file src/Greeter.php 'Fixture' $'final class Greeter\n{\n    /** Owned metadata must leave with the method. */\n    private function obsolete(): string\n    {\n        return \'obsolete\';\n    }\n\n    public function greet(string $name): string\n    {\n        return \'Hello \' . $name;\n    }\n}'
-    post_check() { ! grep -q 'obsolete' src/Greeter.php && ! grep -q 'Owned metadata must leave' src/Greeter.php && grep -q 'public function greet' src/Greeter.php; }
+    plan_check='(.blind_spots == []) and ((.not_observable | length) >= 1) and ((.edits | length) == 1) and (.edits[0].replacement == "") and (.edits[0].role == "method_declaration_removal")'
+    verify_check='(.checks.target_absent == "passed") and (.checks.source_hashes == "passed")'
+    post_check() {
+      ! grep -q 'obsolete' src/Greeter.php && ! grep -q 'Owned metadata must leave' src/Greeter.php && grep -q 'public function greet' src/Greeter.php \
+        && test "$(php -r 'require "src/Greeter.php"; echo (new Fixture\Greeter())->greet("Agent");')" = 'Hello Agent'
+    }
     ;;
   class-removal)
     plan_command=(class-removal-plan 'Fixture\Legacy')
@@ -219,6 +224,7 @@ jq -e --arg type "$plan_type" '
   (.type == $type) and (.contract_version == "1.0") and (.status == "safe")
   and (.stale_evidence == []) and (.blockers == [])
 ' "$bundle/plan.json" >/dev/null
+jq -e "${plan_check:-true}" "$bundle/plan.json" >/dev/null
 
 snapshot() { find src -type f -name '*.php' -print0 | sort -z | xargs -0 sha256sum; }
 before="$(snapshot)"
@@ -267,6 +273,7 @@ else
     and (.checks.execution_binding == "passed") and (.checks.current_map == "passed")
     and (.checks.changed_files == "passed")
   ' "$bundle/verification-result.json" >/dev/null
+  jq -e "${verify_check:-true}" "$bundle/verification-result.json" >/dev/null
 fi
 
 composer test

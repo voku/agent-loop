@@ -379,9 +379,10 @@ final class ProjectConfigurationCoverageTest extends TestCase
     }
 
     /**
-     * #1974: this repository lets a trusted CI run stand for `composer ci`. The declared jobs are the whole matrix, by the
-     * names GitHub reports, and they check out the pull request's head, not its merge. For every PHP version their parts
-     * are all of `composer ci`: its two scripts, and every share of the tests.
+     * #1974: this repository lets a trusted CI run stand for `composer ci`. The declared jobs are the whole matrix of a pull
+     * request, by the names GitHub reports, and they check out its head, not its merge. For PHP 8.3 their parts are all of
+     * `composer ci`: its two scripts, and every share of the tests. PHP 8.5 leaves out the static script, and main runs
+     * all parts on PHP 8.4.
      */
     public function testTheDeclaredRemoteAcceptanceMatchesTheCiWorkflow(): void
     {
@@ -396,11 +397,15 @@ final class ProjectConfigurationCoverageTest extends TestCase
         self::assertArrayNotHasKey('name', $tests, 'a job name would replace the declared ones');
         self::assertArrayNotHasKey('if', $tests);
         $matrix = $tests['strategy']['matrix'];
-        self::assertSame(['php', 'part'], array_keys($matrix));
+        self::assertSame(['php', 'part', 'exclude'], array_keys($matrix));
+        self::assertSame('${{ fromJSON(github.event_name == \'pull_request\' && \'["8.3", "8.5"]\' || \'["8.4"]\') }}', $matrix['php']);
+        self::assertSame([['php' => '8.5', 'part' => 'static']], $matrix['exclude'], 'every other left out part is a part that no pull request runs');
         $jobs = [];
-        foreach ($matrix['php'] as $php) {
+        foreach (['8.3', '8.5'] as $php) {
             foreach ($matrix['part'] as $part) {
-                $jobs[] = 'tests (' . $php . ', ' . $part . ')';
+                if (!in_array(['php' => $php, 'part' => $part], $matrix['exclude'], true)) {
+                    $jobs[] = 'tests (' . $php . ', ' . $part . ')';
+                }
             }
         }
         self::assertSame(['composer ci' => array_fill_keys($jobs, ['Run this part of composer ci'])], $declared['covers']);

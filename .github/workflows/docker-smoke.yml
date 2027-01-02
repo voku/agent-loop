@@ -1,27 +1,17 @@
 name: Docker image smoke
 
 on:
+  # For a release, and when the check itself changes. Other pull requests skip it: AGENTS.md, "Releases".
   pull_request:
     paths:
-      - Dockerfile
-      - Dockerfile.agent-ui
-      - .dockerignore
-      - composer.json
-      - composer.lock
-      - compose.yaml
-      - docker/**
-      - .github/workflows/docker-smoke.yml
-  push:
-    branches: [main]
-    paths:
-      - Dockerfile
-      - Dockerfile.agent-ui
-      - .dockerignore
-      - composer.json
-      - composer.lock
-      - compose.yaml
-      - docker/**
-      - .github/workflows/docker-smoke.yml
+      - '.release/**'
+      - 'Dockerfile'
+      - 'Dockerfile.agent-ui'
+      - '.dockerignore'
+      - 'compose.yaml'
+      - 'docker/**'
+      - '.github/workflows/docker-smoke.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
