@@ -11,6 +11,11 @@
   folder as a project of its own: an approved task was `unplanned`, and `quick` and `workflow plan` wrote a second
   `.agent-loop` there. `setup scaffold` still sets up a folder on purpose, except in the folder that only installs
   agent-loop, such as `tools/agent-loop`.
+- A project without Git or without a first commit is told so at the start: by `setup host-status`, by `quick` before it
+  creates a Contract, and as a warning by `workflow plan`. `enter` refused after the approval, and named an option that
+  it does not have.
+- `board` in a project without a board names the command that adds one. It named files of another layout.
+- `map build` says which PHP extension is missing. It said "could not find driver".
 - A file or folder that cannot be written is one sentence, and no PHP stack trace.
 
 ## [0.29.12] - 2027-01-02

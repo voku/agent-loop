@@ -105,7 +105,7 @@ Requirements: PHP 8.3+ and Composer (or the [Docker setup](docs/docker.md)).
 
 ```bash
 composer require --dev voku/agent-loop
-vendor/bin/agent-loop setup scaffold
+vendor/bin/agent-loop setup scaffold --prefix=SHOP   # the first part of your card ids, such as SHOP-1
 ```
 
 Or create the tutorial board and task, then run the two commands against it:

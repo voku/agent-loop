@@ -1881,6 +1881,8 @@ final class TaskValidityTest extends TestCase
                 . "\n- **Lane:** READY\n- **Status:** Selected\n\n## Agent Task Brief\n\nFix the greeting.\n");
         }
         $this->board(['archive', 'KAN-78', '--disposition=dropped']);
+        exec('cd ' . escapeshellarg($this->root) . ' && git init -q -b main && git add -A && git -c user.name=Test -c user.email=test@example.com commit -qm base', result_code: $git);
+        self::assertSame(0, $git);
         $before = $this->stateSnapshot();
 
         foreach (['KAN-77' => TaskValidity::CARD_MISSING, 'KAN-78' => TaskValidity::CARD_DROPPED] as $taskId => $code) {

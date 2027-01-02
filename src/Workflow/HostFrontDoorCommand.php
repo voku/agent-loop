@@ -2958,6 +2958,10 @@ final readonly class HostFrontDoorCommand
         }
 
         $baseCommit = GitWorkTree::headCommit($this->rootPath);
+        if ($baseCommit === null) {
+            // finish reads the change from Git: without a commit it refused after the work was done.
+            throw new InvalidArgumentException(GitWorkTree::missingCommit($this->rootPath) . ' quick created no Contract; run the same command again afterwards.');
+        }
         // quick selects manual; a committed required reviewer, or a review section that cannot be read, forbids
         // that, so refuse here, while a retry still finds no Contract.
         $required = (new InitReviewPolicySettings($this->rootPath))->committedRequiredReviewers($baseCommit);
