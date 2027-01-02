@@ -14,6 +14,7 @@ use voku\AgentMap\Index\FileEntry;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\Index\ResolvedMethod;
+use voku\AgentMap\Language\FindsCallers;
 use voku\AgentMap\Language\PhpLanguage;
 use voku\AgentMap\Search\QueryPlanner;
 use voku\AgentRecallCompiler\ExclusionReason;
@@ -111,7 +112,7 @@ final readonly class QuickTaskContext
         }
 
         $named = $this->namedMethods($map, $files, $contract->goal);
-        $lines = self::namedDeclarations($files, $contract->goal);
+        $lines = $this->namedDeclarations($files, $contract->goal);
         if ($named === [] && $lines === []) {
             $lines = ['Method to change: unknown, the goal names no single method of these files in the map as Class::method. Search the source.'];
         }
@@ -196,12 +197,16 @@ final readonly class QuickTaskContext
      * @param list<FileEntry> $files
      * @return list<string>
      */
-    private static function namedDeclarations(array $files, string $goal): array
+    private function namedDeclarations(array $files, string $goal): array
     {
         $found = [];
+        $languages = (new ProjectLayout($this->rootPath))->mapLanguages();
         foreach ($files as $file) {
             foreach ($file->language === PhpLanguage::NAME ? [] : $file->symbols as $symbol) {
-                $place = sprintf('Named in the goal: %s %s:%d-%d', $symbol->name, $file->path, $symbol->lineStart, $symbol->lineEnd);
+                $place = [sprintf('Named in the goal: %s %s:%d-%d', $symbol->name, $file->path, $symbol->lineStart, $symbol->lineEnd)];
+                if ($languages->ofPath($file->path) instanceof FindsCallers) {
+                    $place[] = '  callers: not looked up here, agent-loop map callers ' . escapeshellarg($symbol->fqn);
+                }
                 $last = preg_replace('~\A.*[.:]~', '', $symbol->name);
                 if ($last !== $symbol->name && preg_match('~(?<![\p{L}\p{N}_.:$-])' . preg_quote($symbol->name, '~') . '(?![\p{L}\p{N}_-])~u', $goal) === 1) {
                     $found[$symbol->name][] = $place;
@@ -211,7 +216,9 @@ final readonly class QuickTaskContext
             }
         }
 
-        return array_slice(array_merge(...array_values(array_filter($found, static fn (array $places): bool => count($places) === 1))), 0, self::MAX_METHODS);
+        $single = array_filter($found, static fn (array $places): bool => count($places) === 1);
+
+        return array_merge(...array_merge(...array_slice(array_values($single), 0, self::MAX_METHODS)));
     }
 
     private static function callers(AgentMapIndex $map, ResolvedMethod $method): string

@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `quick` names the command that lists the callers of a declaration in the goal for other languages than PHP too.
+
 ## [0.29.11] - 2027-01-02
 
 ### Added

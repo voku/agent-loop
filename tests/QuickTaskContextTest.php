@@ -149,6 +149,10 @@ final class QuickTaskContextTest extends TestCase
         ] as $goal => $line) {
             [$text, $context] = $this->context($this->quick('SHOP-' . ++$number, $goal, ['--verify=true'], file: 'app/cart.blood'));
             self::assertSame($line, $context[0], $text);
+            if (str_starts_with($line, 'Named')) {
+                $name = $number === 1 ? 'clear' : 'Cart.save';
+                self::assertSame("  callers: not looked up here, agent-loop map callers 'app/cart.blood#" . $name . "'", $context[1]);
+            }
         }
     }
 
