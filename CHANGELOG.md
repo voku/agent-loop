@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Only for work on agent-loop itself: a pull request starts about 10 CI jobs instead of up to 40. It tests PHP 8.3 and 8.5, and main tests PHP 8.4. The checks of the installed product (standalone archives, Docker images, hosts, setup, upgrade) run on the pull request of a release.
+
 ### Fixed
 
 - `finish` of a `quick` task names the CLI of the project also in the command that turns the task into a Contract, and in

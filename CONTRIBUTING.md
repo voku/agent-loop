@@ -79,11 +79,16 @@ composer ci
 ```
 
 GitHub Actions runs `composer ci` in parts, on one machine each: `composer ci:static` (everything but the tests) and the
-test files in three shares. To run one share as it does there:
+test files in three shares. A pull request runs the tests on PHP 8.3 and 8.5, and main runs them on PHP 8.4 after the merge.
+To run one share as it does there:
 
 ```bash
 mkdir -p build && php tools/test-part.php 1/3 > build/phpunit-part.xml && composer test -- --configuration=build/phpunit-part.xml
 ```
+
+The checks of the installed product (standalone archives, Docker images, hosts, setup, upgrade) run on the pull request of a
+release, and on one that changes the check itself. To run one of them for another branch, start it by hand:
+`gh workflow run standalone-release.yml --ref <branch>`.
 
 ### Why some tests are slow
 
