@@ -3,6 +3,7 @@
 ### Added
 
 - `tool` in `map.readers` names a program of the project that answers `map callers` and `map function-rename-plan` for its language, for a language without a server or with something better.
+- `quick` names the command that lists the callers of a declaration in the goal for other languages than PHP too.
 
 ## [0.29.11] - 2027-01-02
 
