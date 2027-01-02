@@ -104,7 +104,7 @@ Universal Ctags reads these. The package is `universal-ctags` on Debian, Ubuntu 
   "map": {
     "languages": ["php", "ruby", "rules"],
     "readers": [
-      {"name": "ruby", "files": [".rb"]},
+      {"name": "ruby", "files": [".rb"], "server": ["ruby-lsp"]},
       {"name": "rules", "files": [".rule"], "command": ["tools/rule-declarations"]}
     ]
   }
@@ -114,6 +114,7 @@ Universal Ctags reads these. The package is `universal-ctags` on Debian, Ubuntu 
 - `name`: lower case letters, digits and `-`.
 - `files`: how the names of its files end.
 - `command`: the program and its arguments, for a language that ctags does not know or does not read well enough. Without it ctags reads the files.
+- `server`: the [language server](https://microsoft.github.io/language-server-protocol/implementors/servers/) of the language and its arguments, such as an editor uses. With it, `map callers` names who uses a declaration, and `map function-rename-plan` plans a rename. Nothing else needs it. `go`, `python` and `rust` have theirs already: `gopls`, `pyright-langserver` and `rust-analyzer`, when they are on `PATH`.
 
 A name of the list above can be used too, and then the reader of the project takes its place. Only `php` cannot be replaced.
 
@@ -123,7 +124,7 @@ The command gets the paths of the files on its standard input, one a line, and w
 {"_type": "tag", "name": "total", "path": "rules/order.rule", "line": 13, "kind": "function"}
 ```
 
-The other fields, such as `end`, `scope` and `signature`, are in [agent-map's documentation](https://github.com/voku/agent-map/blob/main/docs/building-a-map.md). **The command runs in the project with every build of the map, so also when `enter` builds one or a command that reads the map renews it.** Check it as you would check a Composer script. It runs without a shell. When it fails, the map is not built and the reason is shown.
+The other fields, such as `end`, `scope` and `signature`, are in [agent-map's documentation](https://github.com/voku/agent-map/blob/main/docs/building-a-map.md). **The command runs in the project with every build of the map, so also when `enter` builds one or a command that reads the map renews it.** Check it as you would check a Composer script. It runs without a shell. When it fails, the map is not built and the reason is shown. The server runs in the project too, but only for those two commands.
 
 When the setting cannot be read, the whole declaration is invalid, as for an unknown language. `setup recommend` and the wizard then offer the language like the others.
 
@@ -158,7 +159,7 @@ Each of them runs what a build runs: PHPStan, the TypeScript compiler of the pro
 ## What does not work
 
 - **Deterministic `agent-loop edit`.** It works on PHP methods only and needs the optional package `voku/agent-edit`. It refuses a target of another language (`src/file.ts#Class::method`) and refuses to use, refresh or rebuild a map that indexes one. Edit such files directly within the governed Contract scope. The one exception is the rename of a function, see the next point.
-- **Call relations.** The map of another language holds declarations only, and for TypeScript `extends` and `implements`: no callers, callees or checker-resolved types. For Blood and for TypeScript and JavaScript (TypeScript up to version 6), `agent-loop map callers` asks the compiler who uses a declaration; for the other languages it says that the callers are unknown. Removal, move and scaffold plans stay PHP-only, and so does every rename except that of a function in Blood, TypeScript or JavaScript: `agent-loop map function-rename-plan 'src/cart.ts#total' sum --format=json > plan.json`, then `agent-loop edit refactor plan.json --task ID`. The compiler of the project finds the places, and the plan says when a use is unclear. Run the compiler and the tests afterwards: nothing else checks the changed files.
+- **Call relations.** The map of another language holds declarations only, and for TypeScript `extends` and `implements`: no callers, callees or checker-resolved types. For Blood and for TypeScript and JavaScript (TypeScript up to version 6), `agent-loop map callers` asks the compiler who uses a declaration; for the other languages it says that the callers are unknown. Removal, move and scaffold plans stay PHP-only, and so does every rename except that of a function in Blood, TypeScript or JavaScript: `agent-loop map function-rename-plan 'src/cart.ts#total' sum --format=json > plan.json`, then `agent-loop edit refactor plan.json --task ID`. The compiler of the project finds the places, for TypeScript and JavaScript up to version 6 of TypeScript, and the plan says when a use is unclear. Run the compiler and the tests afterwards: nothing else checks the changed files.
 - **Semantic backend.** PHPStan analyses PHP files only. A map without PHP is always structural.
 
 The index file keeps its name, `.agent-loop/map/php-symbols.json`, also when it holds symbols of other languages.
