@@ -586,6 +586,8 @@ final class HostFrontDoorCommandTest extends TestCase
         if (!mkdir($this->root . '/.agent-loop/learning', 0o775, true) && !is_dir($this->root . '/.agent-loop/learning')) {
             throw new RuntimeException('Unable to create learning directory.');
         }
+        exec('cd ' . escapeshellarg($this->root) . ' && git init -q -b main && git add -A && git -c user.name=Test -c user.email=test@example.com commit -qm base', result_code: $git);
+        self::assertSame(0, $git);
 
         $result = $this->runBinary([
             'quick',
@@ -659,7 +661,7 @@ final class HostFrontDoorCommandTest extends TestCase
 
     public function testQuickFinishDoesNotAutoCloseWithoutDiffEvidence(): void
     {
-        // No Git checkout: the Contract has no base commit, so the fast-path
+        // quick needs a commit. When Git is gone afterwards, the fast-path
         // scope and line ceilings cannot be verified. Unverifiable evidence
         // must not be treated as a clean micro-task.
         $sourceDirectory = $this->root . '/src';
@@ -670,6 +672,8 @@ final class HostFrontDoorCommandTest extends TestCase
         if (!mkdir($this->root . '/.agent-loop/learning', 0o775, true) && !is_dir($this->root . '/.agent-loop/learning')) {
             throw new RuntimeException('Unable to create learning directory.');
         }
+        exec('cd ' . escapeshellarg($this->root) . ' && git init -q -b main && git add -A && git -c user.name=Test -c user.email=test@example.com commit -qm base', result_code: $git);
+        self::assertSame(0, $git);
 
         $quickResult = $this->runBinary([
             'quick',
@@ -680,7 +684,7 @@ final class HostFrontDoorCommandTest extends TestCase
             '--format=json',
         ]);
         self::assertSame(0, $quickResult['exit'], $quickResult['stderr']);
-        self::assertNull((new TaskContractStore($this->root))->load('QUICK-NODIFF-1')->baseCommit);
+        rename($this->root . '/.git', $this->root . '/git-is-gone');
 
         // An out-of-scope change the fast path would refuse if it could see it.
         file_put_contents($sourceDirectory . '/Undeclared.php', "<?php\nfinal class Undeclared {}\n");
@@ -688,7 +692,7 @@ final class HostFrontDoorCommandTest extends TestCase
         $finishResult = $this->runBinary(['finish', 'QUICK-NODIFF-1', '--format=json']);
         $finishPayload = $this->json($finishResult['stdout']);
         self::assertFalse($finishPayload['complete'], $finishResult['stdout']);
-        self::assertStringContainsString('Fast-path auto-close requires diff evidence', $finishResult['stdout'] . $finishResult['stderr']);
+        self::assertSame(1, $finishResult['exit'], $finishResult['stdout']);
     }
 
     public function testQuickFinishIgnoresUnchangedPreexistingOutOfScopeChanges(): void

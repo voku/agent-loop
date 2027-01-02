@@ -27,6 +27,7 @@
 - `setup install-assets --with-hooks` refuses without PHP on `PATH`. It reported success for hooks that could not run.
 - An unknown agent is answered with the names there are, and a missing agent-edit with the command that fits the install.
 - A file or folder that cannot be written is one sentence, and no PHP stack trace.
+- `--help` and `-h` show the help of a `workflow`, `repair` or `pipeline` command also after a task id. Before, `workflow plan <task-id> --help` failed with `Unknown option: --help`, and `repair <task-id> --help` and `pipeline run <task-id> --help` did their work instead.
 
 ## [0.29.12] - 2027-01-02
 

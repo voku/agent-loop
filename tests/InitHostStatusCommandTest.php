@@ -12,6 +12,7 @@ use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\Dogfood\ProcessRunner;
 use voku\AgentLoop\Init\HostRuntimeProbe;
+use Symfony\Component\Process\Process;
 use voku\AgentLoop\Init\InitAgent;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitHostStatusCommand;
@@ -151,6 +152,7 @@ final class InitHostStatusCommandTest extends TestCase
         self::assertSame(0, $policy['exit'], $policy['output']);
         self::assertFileExists($this->root . '/opencode.json');
 
+        $this->commitProject();
         $ready = $this->hostStatus();
         self::assertSame('ready', $ready['integration']['policy'] ?? null);
         self::assertSame('none', $ready['next_action_kind']);
@@ -164,6 +166,7 @@ final class InitHostStatusCommandTest extends TestCase
         $this->writeInitConfig(['host_policy' => ['publication' => 'host_managed', 'reason' => 'Cloud sessions push and merge after green exact-head CI.']]);
         $this->installAssets('opencode');
 
+        $this->commitProject();
         $status = $this->hostStatus();
         self::assertSame('waived', $status['integration']['policy'] ?? null);
         self::assertSame('none', $status['next_action_kind']);
@@ -332,6 +335,7 @@ final class InitHostStatusCommandTest extends TestCase
         $sync = $this->capture(fn (): int => (new InitSyncGitHooksCommand($this->root))->run([]));
         self::assertSame(0, $sync['exit'], $sync['output']);
 
+        $this->commitProject();
         $converged = $this->hostStatus();
         self::assertSame('ready', $converged['integration']['git_integration'] ?? null);
         self::assertSame('none', $converged['next_action_kind']);
@@ -366,6 +370,7 @@ final class InitHostStatusCommandTest extends TestCase
 
         $this->installAssets('gemini');
 
+        $this->commitProject();
         $ready = $this->hostStatus(['--agent=gemini', '--format=json']);
         self::assertSame([
             'instructions' => 'ready',
@@ -407,6 +412,7 @@ final class InitHostStatusCommandTest extends TestCase
         $policy = $this->capture(fn (): int => (new InitSyncPolicyCommand($this->root))->run(['--agent=cursor']));
         self::assertSame(0, $policy['exit'], $policy['output']);
 
+        $this->commitProject();
         $ready = $this->hostStatus(['--agent=cursor', '--format=json']);
         self::assertSame([
             'instructions' => 'ready',
@@ -775,6 +781,17 @@ final class InitHostStatusCommandTest extends TestCase
         self::assertSame('ambiguous', $status['selection']);
         self::assertSame('decision_required', $status['next_action_kind']);
         self::assertStringContainsString('--agent=<claude|opencode>', (string) $status['next_action']);
+    }
+
+    /** host-status ends with a committed setup, because a task is compared with a commit. */
+    private function commitProject(): void
+    {
+        if (!is_file($this->root . '/.agent-loop/init.json')) {
+            $this->writeInitConfig([]);
+        }
+        foreach ([['init', '-q'], ['add', '-A'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'Project', '--no-verify']] as $arguments) {
+            (new Process(['git', ...$arguments], $this->root))->mustRun();
+        }
     }
 
     private function installAssets(string $agent, bool $expectsPackageAssets = true): void
