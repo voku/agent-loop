@@ -432,6 +432,14 @@ jobs:
           tar -C "$RUNNER_TEMP/accept" -xzf "$RUNNER_TEMP/parity/project.tar.gz"
           cp "$RUNNER_TEMP/parity/reference-php-symbols.json" "$RUNNER_TEMP/accept/"
           cp -R tools/standalone "$RUNNER_TEMP/accept/tools"
+      - name: Node.js and the locked TypeScript for acceptance
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          mkdir -p "$RUNNER_TEMP/accept/typescript/node_modules" "$RUNNER_TEMP/accept/node"
+          cp -R node_modules/typescript "$RUNNER_TEMP/accept/typescript/node_modules/"
+          cp "$(node -p process.execPath)" "$RUNNER_TEMP/accept/node/node"
       - name: Acceptance in a container without PHP or Composer
         if: runner.os == 'Linux'
         run: |
@@ -453,6 +461,7 @@ jobs:
           docker run --pull=never --rm -v "$RUNNER_TEMP/accept:/accept" "$image" bash -euo pipefail -c '
             apt-get update -qq
             apt-get install -qq -y --no-install-recommends git ca-certificates >/dev/null
+            export PATH="/accept/node:$PATH" ACCEPTANCE_TYPESCRIPT=/accept/typescript
             ACCEPTANCE_PATH_DIR=/usr/local/bin /accept/tools/acceptance.sh /accept/agent-loop /accept/parity-project /accept/reference-php-symbols.json'
       - name: Acceptance without PHP or Composer on PATH
         if: runner.os == 'macOS'
