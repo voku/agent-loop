@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.29.13] - 2027-01-02
+
 ### Changed
 
 - Requires `voku/agent-map` 0.26.42 and `voku/agent-kanban` 0.6.5. An existing map is renewed once, by `map refresh` or by the next command that needs a current one.
