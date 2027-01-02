@@ -60,8 +60,8 @@ final readonly class StartDirectory
             return null;
         }
 
-        return new self($project, 'cd ' . self::word($project) . ' && ' . implode(' ', array_map(
-            self::word(...),
+        return new self($project, 'cd ' . PrintedCommands::shellWord($project) . ' && ' . implode(' ', array_map(
+            PrintedCommands::shellWord(...),
             [(new RepositoryActivation($project))->cliPath(), ...$arguments],
         )));
     }
@@ -109,10 +109,5 @@ final readonly class StartDirectory
         }
 
         return [$project, $directory];
-    }
-
-    private static function word(string $argument): string
-    {
-        return preg_match('~^[\w@%+=:,./-]+$~D', $argument) === 1 ? $argument : escapeshellarg($argument);
     }
 }
