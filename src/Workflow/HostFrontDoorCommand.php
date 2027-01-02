@@ -1932,7 +1932,7 @@ final readonly class HostFrontDoorCommand
             // Git does not say whose work a change is. Undoing a file that came from another branch takes that work out of
             // the result, and no later merge brings it back.
             return sprintf(
-                'Fast-path scope violated: modified undeclared file(s): %s. Undo your change there and run finish again, but keep work that came from another branch, such as by a merge, a pull or a rebase: `git log -p %s.. -- <file>` shows where a change comes from. To keep a change, escalate %s',
+                'Fast-path scope violated: modified undeclared file(s): %s. Undo your change there and run finish again, but keep work that came from another branch, such as by a merge, a pull or a rebase: `git log -p %s.. -- :/<file>` shows where a change comes from. To keep a change, escalate %s',
                 implode(', ', $unexpected),
                 substr((string) $contract->baseCommit, 0, 12),
                 $escalation,
