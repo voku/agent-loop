@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Init;
 
 use InvalidArgumentException;
+use voku\AgentLoop\Cli\PrintedCommands;
 use voku\AgentLoop\GitHooks\CommitMessageExamples;
 use voku\AgentLoop\GitHooks\GitHookConfig;
 use voku\AgentLoop\GitWorkTree;
@@ -137,10 +138,16 @@ final readonly class RepositoryActivation
         return $tokens;
     }
 
+    /** {@see cliPath()} as the first word of a shell command. The path itself is for a file check or a process without a shell. */
+    public function command(): string
+    {
+        return PrintedCommands::shellWord($this->cliPath());
+    }
+
     /** @return non-empty-string */
     public function syncGitHooksCommand(): string
     {
-        return $this->cliPath() . ' ' . implode(' ', ['setup', 'sync-githooks', ...$this->syncGitHooksTokens()]);
+        return $this->command() . ' ' . implode(' ', ['setup', 'sync-githooks', ...$this->syncGitHooksTokens()]);
     }
 
     /**
@@ -159,7 +166,7 @@ final readonly class RepositoryActivation
 
     public function installAssetsCommand(): string
     {
-        return $this->cliPath() . ' setup install-assets --agent=<' . implode('|', InitAgent::canonicalNames()) . '>'
+        return $this->command() . ' setup install-assets --agent=<' . implode('|', InitAgent::canonicalNames()) . '>'
             . $this->installAssetsGitSuffix();
     }
 
@@ -235,7 +242,7 @@ final readonly class RepositoryActivation
 
         return $where . '; pointing core.hooksPath at ' . $hooksDir . ' would disable them. '
             . 'Whose hooks run is the repository owner\'s decision: either review them, then run git config core.hooksPath ' . $hooksDir
-            . ' and ' . ($hooksDir === $this->gitHooksDirectory() ? $this->syncGitHooksCommand() : $this->cliPath() . ' setup sync-githooks --hooks-dir=' . $hooksDir)
+            . ' and ' . ($hooksDir === $this->gitHooksDirectory() ? $this->syncGitHooksCommand() : $this->command() . ' setup sync-githooks --hooks-dir=' . $hooksDir)
             . '; or keep them and remove ' . self::HOOK_POLICY_FILE . ' so this repository stops declaring agent-loop Git hooks';
     }
 
@@ -376,7 +383,7 @@ final readonly class RepositoryActivation
 
         return InitCheckResult::warn(
             'Git hook rules: ' . count($problems) . ' example(s) do not behave as declared (first: ' . $problems[0]
-            . '); run ' . $this->cliPath() . ' githooks verify',
+            . '); run ' . $this->command() . ' githooks verify',
         );
     }
 
@@ -548,9 +555,12 @@ final readonly class RepositoryActivation
         $directory = realpath(dirname($script));
         $root = realpath($this->rootPath);
 
-        return is_string($directory) && is_string($root) && str_starts_with($directory . '/', $root . '/')
-            ? substr($directory . '/agent-loop', strlen($root) + 1)
-            : null;
+        if (!is_string($directory) || !is_string($root) || !str_starts_with($directory . '/', $root . '/')) {
+            return null;
+        }
+
+        // In the root itself the bare name would mean the program on PATH.
+        return $directory === $root ? './agent-loop' : substr($directory . '/agent-loop', strlen($root) + 1);
     }
 
     /** The absolute directory of the Composer project that only installs agent-loop, such as tools/agent-loop, or null. */
