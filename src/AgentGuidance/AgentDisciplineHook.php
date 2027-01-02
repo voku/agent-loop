@@ -104,7 +104,7 @@ final readonly class AgentDisciplineHook
         if ($this->isUnboundedMapDump($command)) {
             return $this->deny(
                 'Unbounded read of generated agent-map state is blocked.',
-                'Use ' . $this->cliPath() . ' map query, related, file, changed, or stats. Generated map state is navigation state, not prompt evidence.',
+                'Use ' . $this->command() . ' map query, related, file, changed, or stats. Generated map state is navigation state, not prompt evidence.',
             );
         }
         if ($this->isInPlaceSedEdit($command)) {
@@ -196,9 +196,9 @@ final readonly class AgentDisciplineHook
             return '';
         }
         $hint = "## Host interaction\nHost session identity: `" . $sessionId . "`.\n"
-            . "Read task context with `AGENT_LOOP_HOST_SESSION_ID=" . $sessionId . " " . $this->cliPath() . " workflow context <task-id> --format=json` (a task ID is required; the host session is distinct from the task Session).\n"
-            . "Set a preference with `" . $this->cliPath() . " workflow interaction <host-session-id> <collaborative|autonomous> [task-id]`; clear a task override with `" . $this->cliPath() . " workflow interaction <host-session-id> inherit <task-id>`.\n"
-            . "Present decision cards in this session's language with `" . $this->cliPath() . " workflow interaction <host-session-id> --language=<BCP47>` (after a mode is set); keep `AGENT_LOOP_HOST_SESSION_ID=" . $sessionId . "` set for `enter`, `finish` and `workflow plan` so the card uses it.\n";
+            . "Read task context with `AGENT_LOOP_HOST_SESSION_ID=" . $sessionId . " " . $this->command() . " workflow context <task-id> --format=json` (a task ID is required; the host session is distinct from the task Session).\n"
+            . "Set a preference with `" . $this->command() . " workflow interaction <host-session-id> <collaborative|autonomous> [task-id]`; clear a task override with `" . $this->command() . " workflow interaction <host-session-id> inherit <task-id>`.\n"
+            . "Present decision cards in this session's language with `" . $this->command() . " workflow interaction <host-session-id> --language=<BCP47>` (after a mode is set); keep `AGENT_LOOP_HOST_SESSION_ID=" . $sessionId . "` set for `enter`, `finish` and `workflow plan` so the card uses it.\n";
         $directory = HostSessionBinding::preferenceDirectory();
         if ($directory === null) {
             return $hint . "No preference directory is configured. Reuse the developer's stated preference.\n\n";
@@ -217,9 +217,9 @@ final readonly class AgentDisciplineHook
     }
 
     /** The command that runs in this project: a project without Composer has no vendor/bin/agent-loop. */
-    private function cliPath(): string
+    private function command(): string
     {
-        return (new RepositoryActivation($this->repositoryRoot))->cliPath();
+        return (new RepositoryActivation($this->repositoryRoot))->command();
     }
 
     /** @return array<string, mixed> */
@@ -341,7 +341,7 @@ final readonly class AgentDisciplineHook
             // surface. Bootstrap context still must not fail, so it is reported.
             return $this->learningObservation([
                 '- the Learning owner could not project its attention state: ' . $exception->getMessage(),
-                '- `' . $this->cliPath() . ' learn validate` reports this authoritatively.',
+                '- `' . $this->command() . ' learn validate` reports this authoritatively.',
             ]);
         }
         if ($candidates === [] && $unconsolidated === []) {
@@ -360,7 +360,7 @@ final readonly class AgentDisciplineHook
                 '- observed: %d validated finding(s) need downstream Learning handling.',
                 count($unconsolidated),
             );
-            $lines[] = '- `' . $this->cliPath() . ' learn backlog` lists validated downstream work; consolidation stays an explicit decision.';
+            $lines[] = '- `' . $this->command() . ' learn backlog` lists validated downstream work; consolidation stays an explicit decision.';
         }
 
         return $this->learningObservation($lines);
@@ -396,7 +396,7 @@ final readonly class AgentDisciplineHook
                 '## Agent Loop Dream',
                 '',
                 '- the automatic Dream preview failed: ' . $exception->getMessage(),
-                '- `' . $this->cliPath() . ' learn dream --dry-run` reproduces it.',
+                '- `' . $this->command() . ' learn dream --dry-run` reproduces it.',
                 '',
                 '',
             ]);
@@ -443,7 +443,7 @@ final readonly class AgentDisciplineHook
             $lines[] = sprintf(
                 '- %d Dream review decision(s) are candidates, not decisions: `%s learn dream --dry-run` shows them, a named human decides.',
                 $digest['reviewDecisions'],
-                $this->cliPath(),
+                $this->command(),
             );
         }
 
@@ -518,12 +518,12 @@ final readonly class AgentDisciplineHook
             $taskId = $unfinished[0]['task_id'];
             $lines[] = sprintf(
                 '- before any governed mutation: `%s workflow status %s --format=toon`.',
-                $this->cliPath(),
+                $this->command(),
                 $taskId,
             );
         } else {
             $lines[] = '- multiple unfinished tasks exist. Resolve the task from the current request/repository context; do not guess.';
-            $lines[] = '- before any governed mutation, run `' . $this->cliPath() . ' workflow status <task-id> --format=toon` for the resolved task.';
+            $lines[] = '- before any governed mutation, run `' . $this->command() . ' workflow status <task-id> --format=toon` for the resolved task.';
         }
 
         $lines[] = '- do not infer approval, validation, review, learning, intent, or a next command from this hint.';
