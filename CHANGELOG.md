@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Added
+
+- `analyzers` finds slop-scan by its configuration file: the one for PHP and the one for JavaScript and TypeScript.
+
+### Changed
+
+- The setup skill is called `agent-loop-setup` and says that it is for projects in every language. Its name was `agent-loop-php-setup`, and an agent told the developer of a Go project that it is not needed there. The next `setup install-assets` replaces the old one. A setup page such as the one of agent-ui does not remove an installed skill: it stops there and names that command.
+
 ### Fixed
 
 - The standalone distribution reads TypeScript and JavaScript: the map, `map callers` and `map function-rename-plan` work there too. Before, `map build` stopped with `TypeScript extraction helper is missing from the agent-map package`. Requires `voku/agent-map` 0.26.39.

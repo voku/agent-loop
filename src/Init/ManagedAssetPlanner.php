@@ -73,7 +73,7 @@ final readonly class ManagedAssetPlanner
                     $target->kind,
                     $entry,
                     rtrim($target->targetRoot, '/') . '/' . $entry,
-                    'This managed entry is no longer part of the desired projection. Safe install keeps its ownership evidence intact; review or remove it explicitly.',
+                    'This managed entry is no longer part of the desired projection. Safe install keeps its ownership evidence intact; review or remove it explicitly. `agent-loop setup install-assets --agent=' . $target->host . '` removes it; add `--dry-run` to see what it does.',
                 );
             }
 
