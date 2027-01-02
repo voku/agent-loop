@@ -59,7 +59,7 @@ final readonly class CommitMessageExamples
 
     private function firstLine(string $message): string
     {
-        $lines = preg_split('/\R/', $message) ?: [];
+        $lines = preg_split('/(*BSR_ANYCRLF)\R/', $message) ?: [];
 
         return trim($lines[0] ?? '');
     }

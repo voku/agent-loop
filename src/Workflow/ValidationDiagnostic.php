@@ -289,7 +289,7 @@ final readonly class ValidationDiagnostic
             case self::TOOL_PHPUNIT:
                 // Name, message up to the next blank line (its diff is part of it), then the location: a line that is
                 // only the absolute path of a PHP file and a line number. Anything else is still the test's own text.
-                if (preg_match_all('/\d+\)\s+([^\r\n]+)[\r\n]+([^\r\n]+)((?:\R[^\r\n]++)*+)(?:[\r\n]+((?:[A-Za-z]:)?[\\\\\/][^\r\n:]+\.(?:php|phpt|inc)):(\d+)(?=[\r\n]|\z))?/', $output, $matches, PREG_SET_ORDER)) {
+                if (preg_match_all('/(*BSR_ANYCRLF)\d+\)\s+([^\r\n]+)[\r\n]+([^\r\n]+)((?:\R[^\r\n]++)*+)(?:[\r\n]+((?:[A-Za-z]:)?[\\\\\/][^\r\n:]+\.(?:php|phpt|inc)):(\d+)(?=[\r\n]|\z))?/', $output, $matches, PREG_SET_ORDER)) {
                     foreach ($matches as $index => $match) {
                         $err = [
                             'message' => trim($match[1]) . ': ' . trim($match[2])

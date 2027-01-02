@@ -366,7 +366,7 @@ final readonly class WorkflowDecisionBrief
             default => null,
         };
         // The card's warning names a command of several lines by its number in the whole list.
-        $numbered = preg_grep('/\R/', array_map(trim(...), $card->proof['validation']['planned'])) !== [];
+        $numbered = preg_grep('/(*BSR_ANYCRLF)\R/', array_map(trim(...), $card->proof['validation']['planned'])) !== [];
 
         $names = true;
         foreach (is_array($subject['owner_attributions'] ?? null) ? $subject['owner_attributions'] : [] as $attribution) {
