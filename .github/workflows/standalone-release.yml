@@ -438,12 +438,17 @@ jobs:
         if: matrix.platform == 'linux-x86_64'
         env:
           RELEASE_VERSION: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
         run: |
           set -euo pipefail
           version="${RELEASE_VERSION:-dev-${GITHUB_SHA:0:12}}"
           name="agent-loop-$version-runtime-sources"
           mkdir -p "$RUNNER_TEMP/src/$name"
-          cp "$RUNNER_TEMP"/runtime/sources/* tools/standalone/SOURCES.md .github/workflows/standalone-release.yml "$RUNNER_TEMP/src/$name/"
+          cp "$RUNNER_TEMP"/runtime/sources/* "$RUNNER_TEMP/src/$name/"
+          # The recipe is the workflow that runs, which for an older tag is not the one of the tag.
+          git fetch --quiet --depth=1 origin "$WORKFLOW_SHA"
+          git show "$WORKFLOW_SHA:.github/workflows/standalone-release.yml" > "$RUNNER_TEMP/src/$name/standalone-release.yml"
+          git show "$WORKFLOW_SHA:tools/standalone/SOURCES.md" > "$RUNNER_TEMP/src/$name/SOURCES.md"
           php=$("$RUNNER_TEMP/dist/agent-loop/runtime/php" -n -r 'echo PHP_VERSION;')
           iconv=$("$RUNNER_TEMP/dist/agent-loop/runtime/php" -n -r 'echo ICONV_VERSION;')
           # The sources have to be those of the PHP in the archives.
