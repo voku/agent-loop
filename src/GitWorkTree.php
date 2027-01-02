@@ -199,6 +199,41 @@ final readonly class GitWorkTree
     }
 
     /**
+     * The commits that were merged into this branch after $commit, the last merge first. Merges that came with another
+     * merge are not listed.
+     *
+     * @return list<string>
+     */
+    public static function mergedSince(string $rootPath, string $commit): array
+    {
+        if (preg_match('/^[0-9a-f]{40,64}$/D', $commit) !== 1) {
+            return [];
+        }
+        $merged = [];
+        foreach (explode("\n", self::ask($rootPath, ['git', '--no-replace-objects', 'rev-list', '--first-parent', '--merges', '--parents', $commit . '..HEAD']) ?? '') as $line) {
+            array_push($merged, ...array_slice(explode(' ', trim($line)), 2));
+        }
+
+        return $merged;
+    }
+
+    /**
+     * The paths of tracked files, relative to $rootPath, that differ between $commit and the files as they are now;
+     * null when Git cannot tell.
+     *
+     * @return list<string>|null
+     */
+    public static function changedSince(string $rootPath, string $commit): ?array
+    {
+        if (preg_match('/^[0-9a-f]{40,64}$/D', $commit) !== 1) {
+            return null;
+        }
+        $paths = self::ask($rootPath, ['git', '--no-replace-objects', 'diff', '--no-ext-diff', '--no-renames', '--relative', '--name-only', '-z', $commit]);
+
+        return $paths === null ? null : array_values(array_filter(explode("\0", $paths), static fn (string $path): bool => $path !== ''));
+    }
+
+    /**
      * Whether no repository-relative path in $paths (a file or a directory, relative to $rootPath) differs between the
      * commits $from and $to. False when any differs, and also when a commit is not a full commit id, a path is not
      * normalized or Git cannot tell. Compares committed trees only, never the working tree.
