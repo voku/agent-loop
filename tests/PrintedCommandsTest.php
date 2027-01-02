@@ -1,0 +1,142 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Tests;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Process;
+use voku\AgentLoop\Cli\PrintedCommands;
+
+/**
+ * What agent-loop prints as a command has to run when it is copied (found in six real projects on 0.29.11: none of
+ * them has an `agent-loop` on PATH).
+ */
+final class PrintedCommandsTest extends TestCase
+{
+    private string $root;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/agent-loop-printed-' . bin2hex(random_bytes(6));
+        mkdir($this->root, 0o775, true);
+    }
+
+    protected function tearDown(): void
+    {
+        (new Filesystem())->remove($this->root);
+    }
+
+    #[DataProvider('texts')]
+    public function testACommandGetsThePathOfTheProjectAndASentenceKeepsItsWords(string $text, string $printed): void
+    {
+        self::assertSame($printed, (new PrintedCommands('vendor/bin/agent-loop'))->inText($text));
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function texts(): iterable
+    {
+        yield 'alone' => ['agent-loop enter A-1', 'vendor/bin/agent-loop enter A-1'];
+        yield 'after a label' => ['Next: agent-loop setup migrate', 'Next: vendor/bin/agent-loop setup migrate'];
+        yield 'on every line of a list' => ["Next:\n  agent-loop board verify\n  |-- agent-loop enter A-1", "Next:\n  vendor/bin/agent-loop board verify\n  |-- vendor/bin/agent-loop enter A-1"];
+        yield 'in quotes' => ['Run "agent-kanban migrate", or "agent-loop setup migrate".', 'Run "agent-kanban migrate", or "vendor/bin/agent-loop setup migrate".'];
+        yield 'with its environment' => ['`AGENT_LOOP_HOST_SESSION_ID=x agent-loop workflow context A-1`', '`AGENT_LOOP_HOST_SESSION_ID=x vendor/bin/agent-loop workflow context A-1`'];
+        yield 'after a sentence' => ['Nothing is recorded. agent-loop enter A-1 shows it again.', 'Nothing is recorded. vendor/bin/agent-loop enter A-1 shows it again.'];
+        yield 'a name in a sentence' => ["Use this repository's agent-loop workflow.", "Use this repository's agent-loop workflow."];
+        yield 'no command follows' => ['Run agent-loop outside the repository', 'Run agent-loop outside the repository'];
+        yield 'a path already' => ['Run vendor/bin/agent-loop enter A-1', 'Run vendor/bin/agent-loop enter A-1'];
+        yield 'a longer word' => ['agent-loop map-tools', 'agent-loop map-tools'];
+    }
+
+    public function testJsonChangesOnlyTheFieldsThatHoldACommandOrAMessage(): void
+    {
+        $answer = [
+            'next_action' => 'agent-loop enter A-1',
+            'next_action_invocation' => ['executable' => 'agent-loop', 'arguments' => ['enter', 'agent-loop setup']],
+            'message' => "Two lines\nagent-loop setup migrate",
+            'goal' => 'agent-loop enter A-1 stays as the developer wrote it: "next_action": "agent-loop enter A-1"',
+            'owner' => 'agent-loop',
+        ];
+        $printed = new PrintedCommands('tools/a "b"/vendor/bin/agent-loop');
+
+        foreach ([JSON_PRETTY_PRINT, 0] as $flags) {
+            $decoded = json_decode($printed->inJson(json_encode($answer, $flags | JSON_THROW_ON_ERROR)), true, 512, JSON_THROW_ON_ERROR);
+
+            self::assertSame([
+                'next_action' => 'tools/a "b"/vendor/bin/agent-loop enter A-1',
+                'next_action_invocation' => ['executable' => 'tools/a "b"/vendor/bin/agent-loop', 'arguments' => ['enter', 'agent-loop setup']],
+                'message' => "Two lines\ntools/a \"b\"/vendor/bin/agent-loop setup migrate",
+                'goal' => $answer['goal'],
+                'owner' => 'agent-loop',
+            ], $decoded);
+        }
+    }
+
+    #[DataProvider('installs')]
+    public function testTheNextActionRunsAsItIsPrinted(string $cli): void
+    {
+        $this->install($cli);
+
+        $answer = $this->agentLoop($cli, ['enter', 'A-1', '--format=json']);
+        $payload = json_decode($answer->getOutput(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+        self::assertIsArray($payload['next_action_invocation'] ?? null);
+        self::assertSame($cli, $payload['next_action_invocation']['executable'] ?? null);
+        self::assertIsString($payload['next_action'] ?? null);
+        self::assertStringStartsWith($cli . ' workflow plan A-1 ', $payload['next_action']);
+
+        $text = $this->agentLoop($cli, ['enter', 'A-1'])->getOutput();
+        self::assertStringContainsString("\nNext: " . $cli . ' workflow plan A-1 ', $text);
+    }
+
+    public function testAProjectWithoutItsOwnInstallKeepsThePlainName(): void
+    {
+        $outside = new Process([PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'enter', 'A-1'], $this->root);
+        $outside->run();
+
+        self::assertStringContainsString("\nNext: agent-loop workflow plan A-1 ", $outside->getOutput());
+    }
+
+    #[DataProvider('installs')]
+    public function testARefusalNamesACommandThatExists(string $cli): void
+    {
+        $this->install($cli);
+        mkdir($this->root . '/.agent-loop/todo', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/todo/kanban.config.json', '{"projectPrefix":"A","legacyCardDirectory":"cards"}');
+
+        $refusal = $this->agentLoop($cli, ['enter', 'A-1'])->getErrorOutput();
+        self::assertStringContainsString('Next: ' . $cli . ' setup migrate ', $refusal);
+        self::assertStringContainsString('"' . $cli . ' setup migrate"', $this->agentLoop($cli, ['board', 'summary'])->getErrorOutput());
+
+        self::assertSame(0, $this->agentLoop($cli, ['setup', 'migrate'])->getExitCode());
+        self::assertSame(0, $this->agentLoop($cli, ['board', 'summary'])->getExitCode());
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function installs(): iterable
+    {
+        yield 'with Composer' => ['vendor/bin/agent-loop'];
+        yield 'as a tool of its own' => ['tools/agent-loop/vendor/bin/agent-loop'];
+        yield 'together with other tools' => ['tools/vendor/bin/agent-loop'];
+        yield 'with a Composer bin plugin' => ['vendor-bin/agent-loop/vendor/bin/agent-loop'];
+    }
+
+    /** What Composer puts there: a file that runs the program of the package. */
+    private function install(string $cli): void
+    {
+        mkdir(dirname($this->root . '/' . $cli), 0o775, true);
+        file_put_contents($this->root . '/' . $cli, "#!/usr/bin/env php\n<?php\nreturn require " . var_export(dirname(__DIR__) . '/bin/agent-loop', true) . ";\n");
+        chmod($this->root . '/' . $cli, 0o775);
+    }
+
+    /** @param list<string> $arguments */
+    private function agentLoop(string $cli, array $arguments): Process
+    {
+        $process = new Process([PHP_BINARY, $cli, ...$arguments], $this->root);
+        $process->run();
+
+        return $process;
+    }
+}

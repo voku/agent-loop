@@ -34,7 +34,8 @@ final readonly class RepositoryActivation
     /** One entry that only the package-owned hook set installs. */
     private const string HOOK_MARKER_ENTRY = 'lib/agent-loop-hooks.sh';
 
-    private const string STANDALONE_COMMAND = 'agent-loop';
+    /** The name of the program itself: what a standalone install is called on PATH. */
+    public const string STANDALONE_COMMAND = 'agent-loop';
 
     private ?string $standaloneCommand;
 
@@ -60,7 +61,7 @@ final readonly class RepositoryActivation
         }
 
         // A repository-local CLI always wins, so a Composer install keeps its own paths.
-        return $this->isolatedToolCliPath() ?? $this->standaloneCommand ?? $expected;
+        return $this->isolatedToolCliPath() ?? $this->runningCliPath() ?? $this->standaloneCommand ?? $expected;
     }
 
     /**
@@ -532,6 +533,24 @@ final readonly class RepositoryActivation
         }
 
         return self::STANDALONE_COMMAND;
+    }
+
+    /**
+     * The program that runs now, when it was started from a folder of this project that no rule above knows, such as
+     * a shared tools/vendor/bin. What is running exists, which a guess does not.
+     */
+    private function runningCliPath(): ?string
+    {
+        $script = $_SERVER['argv'][0] ?? null;
+        if (!is_string($script) || basename($script) !== 'agent-loop' || !is_file($script)) {
+            return null;
+        }
+        $directory = realpath(dirname($script));
+        $root = realpath($this->rootPath);
+
+        return is_string($directory) && is_string($root) && str_starts_with($directory . '/', $root . '/')
+            ? substr($directory . '/agent-loop', strlen($root) + 1)
+            : null;
     }
 
     private function isolatedToolCliPath(): ?string

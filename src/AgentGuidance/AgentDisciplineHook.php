@@ -104,7 +104,7 @@ final readonly class AgentDisciplineHook
         if ($this->isUnboundedMapDump($command)) {
             return $this->deny(
                 'Unbounded read of generated agent-map state is blocked.',
-                'Use agent-loop map query, related, file, changed, or stats. Generated map state is navigation state, not prompt evidence.',
+                'Use ' . $this->cliPath() . ' map query, related, file, changed, or stats. Generated map state is navigation state, not prompt evidence.',
             );
         }
         if ($this->isInPlaceSedEdit($command)) {
@@ -196,9 +196,9 @@ final readonly class AgentDisciplineHook
             return '';
         }
         $hint = "## Host interaction\nHost session identity: `" . $sessionId . "`.\n"
-            . "Read task context with `AGENT_LOOP_HOST_SESSION_ID=" . $sessionId . " agent-loop workflow context <task-id> --format=json` (a task ID is required; the host session is distinct from the task Session).\n"
-            . "Set a preference with `agent-loop workflow interaction <host-session-id> <collaborative|autonomous> [task-id]`; clear a task override with `agent-loop workflow interaction <host-session-id> inherit <task-id>`.\n"
-            . "Present decision cards in this session's language with `agent-loop workflow interaction <host-session-id> --language=<BCP47>` (after a mode is set); keep `AGENT_LOOP_HOST_SESSION_ID=" . $sessionId . "` set for `enter`, `finish` and `workflow plan` so the card uses it.\n";
+            . "Read task context with `AGENT_LOOP_HOST_SESSION_ID=" . $sessionId . " " . $this->cliPath() . " workflow context <task-id> --format=json` (a task ID is required; the host session is distinct from the task Session).\n"
+            . "Set a preference with `" . $this->cliPath() . " workflow interaction <host-session-id> <collaborative|autonomous> [task-id]`; clear a task override with `" . $this->cliPath() . " workflow interaction <host-session-id> inherit <task-id>`.\n"
+            . "Present decision cards in this session's language with `" . $this->cliPath() . " workflow interaction <host-session-id> --language=<BCP47>` (after a mode is set); keep `AGENT_LOOP_HOST_SESSION_ID=" . $sessionId . "` set for `enter`, `finish` and `workflow plan` so the card uses it.\n";
         $directory = HostSessionBinding::preferenceDirectory();
         if ($directory === null) {
             return $hint . "No preference directory is configured. Reuse the developer's stated preference.\n\n";

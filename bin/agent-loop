@@ -3,6 +3,7 @@
 
 declare(strict_types=1);
 
+use voku\AgentLoop\Cli\PrintedCommands;
 use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\GitCandidateEvidenceCommand;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
@@ -31,6 +32,7 @@ if (!class_exists(Dispatcher::class)) {
 }
 
 \voku\AgentLoop\MemoryLimit::raiseIfNeeded();
+PrintedCommands::start(getcwd(), array_slice($argv, 1));
 
 $frontDoor = $argv[1] ?? null;
 if (in_array($frontDoor, ['enter', 'finish', 'quick', 'repair', 'pipeline'], true)) {
