@@ -1,19 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- A PHP message goes to stdout on many hosts and breaks the JSON of a command, so a deprecation fails the tests. -->
-<phpunit bootstrap="vendor/autoload.php" colors="true" defaultTestSuite="agent-loop" failOnDeprecation="true" displayDetailsOnTestsThatTriggerDeprecations="true">
+<phpunit bootstrap="tests/bootstrap.php" colors="true" defaultTestSuite="agent-loop" failOnDeprecation="true" displayDetailsOnTestsThatTriggerDeprecations="true">
   <php>
     <!-- Never read the developer's host session or stored preferences in tests. -->
     <env name="CLAUDE_CODE_SESSION_ID" value="" force="true"/>
     <env name="AGENT_LOOP_HOST_SESSION_ID" value="" force="true"/>
     <env name="AGENT_LOOP_INTERACTION_DIR" value="" force="true"/>
     <env name="XDG_STATE_HOME" value="/nonexistent/agent-loop-tests-state" force="true"/>
-    <!-- Git starts its maintenance in the background after a commit. It outlives the command and removes its lock
-         file while a test deletes the same repository. -->
-    <env name="GIT_CONFIG_COUNT" value="2" force="true"/>
-    <env name="GIT_CONFIG_KEY_0" value="maintenance.auto" force="true"/>
-    <env name="GIT_CONFIG_VALUE_0" value="false" force="true"/>
-    <env name="GIT_CONFIG_KEY_1" value="gc.auto" force="true"/>
-    <env name="GIT_CONFIG_VALUE_1" value="0" force="true"/>
   </php>
   <testsuites>
     <testsuite name="agent-loop">
