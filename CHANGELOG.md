@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- The standalone distribution reads TypeScript and JavaScript: the map, `map callers` and `map function-rename-plan` work there too. Before, `map build` stopped with `TypeScript extraction helper is missing from the agent-map package`. Requires `voku/agent-map` 0.26.39.
+
 ## [0.29.9] - 2027-01-02
 
 ### Added
