@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- A PHP message goes to stdout on many hosts and breaks the JSON of a command, so a deprecation fails the tests. -->
-<phpunit bootstrap="vendor/autoload.php" colors="true" defaultTestSuite="agent-loop" failOnDeprecation="true" displayDetailsOnTestsThatTriggerDeprecations="true">
+<phpunit bootstrap="tests/bootstrap.php" colors="true" defaultTestSuite="agent-loop" failOnDeprecation="true" displayDetailsOnTestsThatTriggerDeprecations="true">
   <php>
     <!-- Never read the developer's host session or stored preferences in tests. -->
     <env name="CLAUDE_CODE_SESSION_ID" value="" force="true"/>
