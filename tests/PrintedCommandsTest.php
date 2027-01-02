@@ -148,11 +148,7 @@ final class PrintedCommandsTest extends TestCase
             self::markTestSkipped('This system has no pseudo terminal.');
         }
         $cli = 'vendor/bin/agent-loop';
-        $this->install($cli);
-        file_put_contents($this->root . '/a.txt', "a\n");
-        foreach ([['git', 'init', '-q'], ['git', 'add', 'a.txt'], ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'a']] as $command) {
-            (new Process($command, $this->root))->mustRun();
-        }
+        $this->project($cli);
 
         foreach (['A-1' => ['TERM' => 'xterm-256color', 'NO_COLOR' => false], 'A-2' => ['TERM' => 'xterm-256color', 'NO_COLOR' => '1']] as $task => $environment) {
             $plan = new Process([PHP_BINARY, $cli, 'workflow', 'plan', $task, '--by', 'claude', '--file', 'a.txt', '--goal', 'Change a', '--validation', 'true'], $this->root, $environment);
@@ -166,6 +162,72 @@ final class PrintedCommandsTest extends TestCase
         }
     }
 
+    /** The person approves the sentence that is saved, and the next agent works on it. */
+    public function testWhatAPersonWroteIsPrintedAsItWasWritten(): void
+    {
+        $cli = 'vendor/bin/agent-loop';
+        $this->project($cli);
+        $goal = 'In docs/guide.md and in every other page below docs/ replace "agent-loop enter" by "vendor/bin/agent-loop enter" — run agent-loop board verify afterwards';
+        $criterion = 'No `agent-loop finish` without vendor/bin is left in docs/guide.md, docs/workflow.md and README.md';
+        $read = static fn (Process $process): string => (string) preg_replace('/\s+/', ' ', (string) preg_replace('/\e\[[0-9;]*m/', '', $process->getOutput()));
+
+        $plan = ['workflow', 'plan', 'A-1', '--by', 'claude', '--file', 'a.txt', '--goal', $goal, '--acceptance', $criterion, '--validation', 'true'];
+        $printed = [$read($this->agentLoop($cli, $plan))];
+        $printed[] = $read($this->agentLoop($cli, ['enter', 'A-1']));
+        $printed[] = $read($this->agentLoop($cli, ['workflow', 'propose', 'A-1', '--draft']));
+        if (Process::isPtySupported()) {
+            $terminal = new Process([PHP_BINARY, $cli, 'enter', 'A-1'], $this->root, ['TERM' => 'xterm-256color', 'NO_COLOR' => false]);
+            $terminal->setPty(true);
+            $terminal->run();
+            $printed[] = $read($terminal);
+        }
+        foreach ($printed as $text) {
+            self::assertStringContainsString($goal, $text);
+            self::assertStringContainsString($criterion, $text);
+            self::assertStringNotContainsString("\x1A", $text);
+        }
+        self::assertStringContainsString('vendor/bin/agent-loop workflow approve A-1', $printed[0]);
+
+        $json = json_decode($this->agentLoop($cli, ['enter', 'A-1', '--format=json'])->getOutput(), true, 512, JSON_THROW_ON_ERROR);
+        $markdown = is_array($json) && is_array($json['human_decision'] ?? null) && is_array($json['human_decision']['brief'] ?? null) ? $json['human_decision']['brief']['markdown'] ?? null : null;
+        self::assertIsString($markdown);
+        self::assertStringContainsString($goal, $markdown);
+        self::assertStringContainsString('vendor/bin/agent-loop workflow explain A-1', $markdown);
+    }
+
+    public function testTheSavedDecisionPageNamesCommandsThatExist(): void
+    {
+        $cli = 'vendor/bin/agent-loop';
+        $this->project($cli);
+        $this->agentLoop($cli, ['workflow', 'plan', 'A-1', '--by', 'claude', '--file', 'a.txt', '--goal', 'Change a', '--validation', 'true']);
+        $template = json_decode($this->agentLoop($cli, ['workflow', 'explain', 'A-1', '--template'])->getOutput(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($template);
+        self::assertIsString($template['_guide'] ?? null);
+        self::assertStringContainsString('run: vendor/bin/agent-loop workflow explain A-1', $template['_guide']);
+        $explanation = ['schema' => $template['schema'] ?? null, 'language' => 'en', 'title' => 'A', 'summary' => 'It names agent-loop enter.', 'decision' => $template['decision'] ?? null, 'blocks' => [['kind' => 'facts', 'items' => [['statement' => 'a.txt holds one line.', 'basis' => 'code', 'evidence' => ['a.txt:1']]]]]];
+        file_put_contents($this->root . '/explanation.json', json_encode($explanation, JSON_THROW_ON_ERROR));
+
+        $save = $this->agentLoop($cli, ['workflow', 'explain', 'A-1', '--from', 'explanation.json', '--format=html']);
+
+        self::assertSame(0, $save->getExitCode(), $save->getOutput() . $save->getErrorOutput());
+        $pages = glob($this->root . '/.agent-loop/explanations/A-1/*.html');
+        self::assertIsArray($pages);
+        self::assertCount(1, $pages);
+        $page = (string) file_get_contents($pages[0]);
+        self::assertStringContainsString('<code>vendor/bin/agent-loop workflow approve A-1', $page);
+        self::assertStringNotContainsString('<code>agent-loop ', $page);
+        self::assertStringContainsString('It names agent-loop enter.', $page);
+    }
+
+    public function testTheHelpNamesTheProgramThatWasCalled(): void
+    {
+        $this->install('vendor/bin/agent-loop');
+
+        foreach ([['help'], ['--help'], [], ['commands']] as $arguments) {
+            self::assertStringContainsString('vendor/bin/agent-loop enter ', $this->agentLoop('vendor/bin/agent-loop', $arguments)->getOutput());
+        }
+    }
+
     /** @return iterable<string, array{string}> */
     public static function installs(): iterable
     {
@@ -175,6 +237,15 @@ final class PrintedCommandsTest extends TestCase
         yield 'in a folder with a space' => ['tools/agent loop/vendor/bin/agent-loop'];
         yield 'in the project itself' => ['./agent-loop'];
         yield 'with a Composer bin plugin' => ['vendor-bin/agent-loop/vendor/bin/agent-loop'];
+    }
+
+    private function project(string $cli): void
+    {
+        $this->install($cli);
+        file_put_contents($this->root . '/a.txt', "a\n");
+        foreach ([['git', 'init', '-q'], ['git', 'add', 'a.txt'], ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'a']] as $command) {
+            (new Process($command, $this->root))->mustRun();
+        }
     }
 
     /** What Composer puts there: a file that runs the program of the package. */
