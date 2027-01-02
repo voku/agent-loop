@@ -1417,7 +1417,7 @@ final readonly class RepositorySetupService
     /** Adds a board to this project, also when it is already set up without one. */
     public function boardScaffoldCommand(): string
     {
-        return (new RepositoryActivation($this->rootPath))->cliPath() . ' setup scaffold --prefix=' . ($this->derivedBoardPrefix() ?? '<PREFIX>');
+        return (new RepositoryActivation($this->rootPath))->command() . ' setup scaffold --prefix=' . ($this->derivedBoardPrefix() ?? '<PREFIX>');
     }
 
     /**
