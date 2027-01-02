@@ -183,51 +183,6 @@ final readonly class GitWorkTree
     }
 
     /**
-     * The commits through which the work of another branch may have reached this one after $commit: what was merged, and
-     * where the main branch stands in it after a fast-forward or a rebase.
-     *
-     * @return list<string>
-     */
-    public static function joinedSince(string $rootPath, string $commit): array
-    {
-        if (preg_match('/^[0-9a-f]{40,64}$/D', $commit) !== 1) {
-            return [];
-        }
-        $joined = [];
-        foreach (explode("\n", self::ask($rootPath, ['git', '--no-replace-objects', 'rev-list', '--first-parent', '--merges', '--parents', $commit . '..HEAD']) ?? '') as $line) {
-            array_push($joined, ...array_slice(explode(' ', trim($line)), 2));
-        }
-        $branch = trim(self::ask($rootPath, ['git', 'symbolic-ref', '--quiet', 'HEAD']) ?? '');
-        $main = self::ask($rootPath, ['git', 'for-each-ref', '--format=%(refname)', 'refs/heads/main', 'refs/heads/master', 'refs/remotes/*/main', 'refs/remotes/*/master', 'refs/remotes/*/HEAD']) ?? '';
-        foreach (array_diff(array_filter(explode("\n", $main)), [$branch]) as $ref) {
-            $shared = trim(self::ask($rootPath, ['git', '--no-replace-objects', 'merge-base', 'HEAD', $ref]) ?? '');
-            if ($shared !== '' && $shared !== $commit && self::isAncestor($rootPath, $commit, $shared)) {
-                $joined[] = $shared;
-            }
-        }
-
-        return array_values(array_unique($joined));
-    }
-
-    /**
-     * The paths of tracked files, relative to $rootPath, that differ between $commit and the files as they are now, or
-     * that $commit changed since it and $from went separate ways; null when Git cannot tell.
-     *
-     * @return list<string>|null
-     */
-    public static function changedSince(string $rootPath, string $commit, ?string $from = null): ?array
-    {
-        foreach ([$commit, $from ?? $commit] as $id) {
-            if (preg_match('/^[0-9a-f]{40,64}$/D', $id) !== 1) {
-                return null;
-            }
-        }
-        $paths = self::ask($rootPath, ['git', '--no-replace-objects', 'diff', '--no-ext-diff', '--no-renames', '--relative', '--name-only', '-z', $from === null ? $commit : $from . '...' . $commit]);
-
-        return $paths === null ? null : array_values(array_filter(explode("\0", $paths), static fn (string $path): bool => $path !== ''));
-    }
-
-    /**
      * Whether no repository-relative path in $paths (a file or a directory, relative to $rootPath) differs between the
      * commits $from and $to. False when any differs, and also when a commit is not a full commit id, a path is not
      * normalized or Git cannot tell. Compares committed trees only, never the working tree.

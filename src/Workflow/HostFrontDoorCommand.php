@@ -1928,22 +1928,15 @@ final readonly class HostFrontDoorCommand
             );
         }
         $unexpected = $this->unexpectedFastPathTouchedFiles($contract, $diff);
-        ['brought' => $brought, 'shared' => $shared, 'base' => $theirBase, 'rest' => $rest] = $this->whatOthersBrought($contract, $unexpected, $diff);
-        $own = array_values(array_diff($unexpected, $brought));
-        if ($own !== []) {
-            return sprintf('Fast-path scope violated: modified undeclared file(s): %s. Undo your change there and run finish again, or escalate %s', implode(', ', $own), $escalation)
-                . ($brought === [] ? '' : ' Keep what came from another branch: ' . implode(', ', $brought) . '.')
-                . ($shared === [] ? '' : ' Another branch changed ' . implode(', ', $shared) . ' too: undo only lines of your own there, never the whole file.');
-        }
-        if ($brought !== []) {
-            // Undoing a file that came from another branch takes that work out of the result, and no later merge brings
-            // it back.
+        if ($unexpected !== []) {
+            // Git does not say whose work a change is. Undoing a file that came from another branch takes that work out of
+            // the result, and no later merge brings it back.
             return sprintf(
-                'The fast path compares with the commit the task started on, so it counts what came from another branch since then (undeclared: %s). Do not undo that. Escalate to standard contract on the commit of that branch: %s --base-commit %s drops the fast-path tags; then approve the new revision.',
-                implode(', ', $brought),
-                implode(' ', ['agent-loop', ...self::fastPathEscalation($contract->taskId)]),
-                $theirBase,
-            ) . ($rest === [] ? '' : ' Compared with that commit this branch also has other work in ' . implode(', ', $rest) . ': name each with --file.');
+                'Fast-path scope violated: modified undeclared file(s): %s. Undo your change there and run finish again, but keep work that came from another branch, such as by a merge, a pull or a rebase: `git log -p %s.. -- <file>` shows where a change comes from. To keep a change, escalate %s',
+                implode(', ', $unexpected),
+                substr((string) $contract->baseCommit, 0, 12),
+                $escalation,
+            );
         }
         $uncounted = array_keys($diff->lineCounts, null, true);
         if ($uncounted !== []) {
@@ -1976,42 +1969,6 @@ final readonly class HostFrontDoorCommand
             implode(', ', array_keys($earlier)),
             $escalation,
         );
-    }
-
-    /**
-     * Which undeclared files came from another branch since the task began. Git does not say whose work a commit is, so a
-     * commit from elsewhere counts as the work of others only while it leaves the files of the task alone. Otherwise it
-     * may be the task's own branch.
-     *
-     * @param list<string> $unexpected
-     * @return array{brought: list<string>, shared: list<string>, base: string, rest: list<string>} brought: files that
-     *     are exactly as in such a commit. shared: other files that a commit from elsewhere changed as well. base: the
-     *     commit to go on from, which leaves the task's own change in the diff. rest: what else differs from it
-     */
-    private function whatOthersBrought(TaskContract $contract, array $unexpected, HumanReviewDiff $diff): array
-    {
-        $brought = $shared = $rest = [];
-        $base = '';
-        $files = array_filter($contract->scope, static fn (string $path): bool => !self::isChangelog($path));
-        foreach ($contract->baseCommit === null ? [] : GitWorkTree::joinedSince($this->rootPath, $contract->baseCommit) as $commit) {
-            $theirs = GitWorkTree::changedSince($this->rootPath, $commit, $contract->baseCommit);
-            $changed = GitWorkTree::changedSince($this->rootPath, $commit);
-            if ($theirs === null || $changed === null) {
-                continue;
-            }
-            array_push($shared, ...$theirs);
-            if ($files === [] || array_intersect($files, $theirs) !== []) {
-                continue;
-            }
-            array_push($brought, ...array_diff(array_intersect($unexpected, $theirs), $changed, $diff->untrackedFiles));
-            $others = array_values(array_diff($changed, $contract->scope));
-            if ($base === '' || count($others) < count($rest)) {
-                [$base, $rest] = [$commit, $others];
-            }
-        }
-        $brought = array_values(array_intersect($unexpected, $brought));
-
-        return ['brought' => $brought, 'shared' => array_values(array_diff(array_intersect($unexpected, $shared), $brought)), 'base' => $base, 'rest' => $rest];
     }
 
     /**
