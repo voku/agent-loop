@@ -98,19 +98,21 @@ transcript are in [Your first governed task](docs/quick-start.md).
 
 ## Start a repository
 
-One way fits each project. All of them need a Git repository with a first commit.
+Two ways are recommended. Both need a Git repository with a first commit, and both keep agent-loop out of the
+dependencies of the project.
 
 | Your project | Install |
 | --- | --- |
-| PHP 8.3+ with Composer | `composer require --dev "voku/agent-loop:^0.29"` |
-| Composer, but an older PHP or a conflict with its packages | [in a folder of its own](docs/quick-start.md#in-a-folder-of-its-own): `tools/agent-loop` |
-| Another language, or no PHP on the machine | the [standalone distribution](docs/standalone.md), which brings its own PHP |
+| Production code, in any language | the [standalone distribution](docs/standalone.md): one directory with its own PHP, for all your projects. [agent-workspace](https://github.com/voku/agent-workspace) is a terminal app that brings it along |
+| An open source project, or any project where you want to try out changes of agent-loop | [in a folder of its own](docs/quick-start.md#in-a-folder-of-its-own): `tools/agent-loop`, pinned by its own `composer.lock`. You can [change its PHP files in place](docs/quick-start.md#change-agent-loop-while-you-use-it) |
 
+A project on PHP 8.3+ can also install it with its other packages, `composer require --dev "voku/agent-loop:^0.29"`.
 Keep the version in the command: without it, Composer can choose a much older release when something in the project
 does not fit. With it, Composer stops and names what is in the way. There is also a
 [Docker setup](docs/docker.md).
 
-With the first way:
+The commands are the same each time, only the name of the program differs: `agent-loop` with the standalone distribution,
+`tools/agent-loop/vendor/bin/agent-loop` in a folder of its own, and `vendor/bin/agent-loop` as in the examples here:
 
 ```bash
 composer require --dev "voku/agent-loop:^0.29"

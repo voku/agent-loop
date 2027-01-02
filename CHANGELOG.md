@@ -2,10 +2,16 @@
 
 ### Changed
 
+- The README recommends two ways to install: the standalone distribution for production code, and a folder of its own,
+  `tools/agent-loop`, for open source projects. The quick start says how to change the PHP files of that folder in place.
 - Only for work on agent-loop itself: a pull request starts about 10 CI jobs instead of up to 40. It tests PHP 8.3 and 8.5, and main tests PHP 8.4. The checks of the installed product (standalone archives, Docker images, hosts, setup, upgrade) run on the pull request of a release.
 
 ### Fixed
 
+- `setup status` and `setup host-status` of a standalone that is not on `PATH`, such as the one an application brings, say so and
+  name the command that links it. Setup reported `[OK] CLI: agent-loop`, and then the first commit with the Git hooks and
+  every agent that followed `AGENTS.md` ended with `command not found`. `setup host-status --format=json` has both in the new
+  field `agent_loop`: the `version` that answers, and `link`, which is null when nothing is missing.
 - `workflow scope` says that there can be more files when code outside the scope uses the listed files. The search stops after two steps, and until now the list looked complete.
 - `finish` of a `quick` task names the CLI of the project also in the command that turns the task into a Contract, and in
   the one that records a Finding. Both named `agent-loop`, which a Composer install does not have on `PATH`.

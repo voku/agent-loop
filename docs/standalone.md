@@ -1,7 +1,8 @@
 # Standalone distribution
 
-The standalone distribution runs agent-loop without a local PHP or Composer. Each release
-publishes one archive per platform:
+The standalone distribution runs agent-loop without a local PHP or Composer. It is the recommended way for production
+code: one installation for all projects, and nothing of it in their dependencies. Each release publishes one archive per
+platform:
 
 | Platform | Archive |
 | --- | --- |
@@ -51,7 +52,11 @@ into `/usr/local/bin` instead (`sudo ln -sf ~/.local/share/agent-loop/agent-loop
 or add `~/.local/bin` to PATH in `~/.bash_profile`. In a repository without its own
 `vendor/bin/agent-loop`, the commands agent-loop prints and the Git hooks it installs call
 `agent-loop`. Without that name on PATH, as in an application that brings the distribution, the printed
-commands hold the path of the launcher; the tracked files keep `agent-loop`.
+commands hold the path of the launcher; the tracked files keep `agent-loop`. Your agent and the Git hooks follow those
+files, so `setup status` and `setup host-status` then name the command that links the launcher.
+
+No file of the project pins the version of the standalone. Use the same one in a team: each version writes its own
+skills and instructions into the project.
 
 A project that installs agent-loop with Composer keeps its own install: the printed commands and the
 tracked files (skills, subagents and the `AGENTS.md` router) name its path, `vendor/bin/agent-loop` or

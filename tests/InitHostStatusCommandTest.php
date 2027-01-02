@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use Composer\InstalledVersions;
 use JsonException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -75,6 +76,7 @@ final class InitHostStatusCommandTest extends TestCase
         file_put_contents($this->root . '/AGENTS.md', $original);
         $status = $this->hostStatus();
         self::assertSame('vendor/bin/agent-loop setup install-assets --agent=opencode', $status['next_action']);
+        self::assertSame(['version' => InstalledVersions::getPrettyVersion('voku/agent-loop'), 'link' => null], $status['agent_loop']);
         self::assertIsString($status['next_action_effects']);
         self::assertStringContainsString('AGENTS.md', $status['next_action_effects']);
         self::assertStringContainsString('--dry-run', $status['next_action_effects']);
@@ -864,6 +866,7 @@ final class InitHostStatusCommandTest extends TestCase
      *     next_action_kind: string,
      *     next_action: string|null,
      *     next_action_effects: string|null,
+     *     agent_loop: array{version: string|null, link: string|null},
      *     outdated: list<string>
      * }
      */
@@ -887,7 +890,7 @@ final class InitHostStatusCommandTest extends TestCase
         }
         self::assertIsArray($decoded);
 
-        /** @var array{schema_version:int,host:string|null,selection:string,runtime:array<string,mixed>|null,integration:array<string,mixed>|null,policy_detail:string|null,policy_path:string|null,runtime_boundary:string|null,next_action_kind:string,next_action:string|null,next_action_effects:string|null,outdated:list<string>} $decoded */
+        /** @var array{schema_version:int,host:string|null,selection:string,runtime:array<string,mixed>|null,integration:array<string,mixed>|null,policy_detail:string|null,policy_path:string|null,runtime_boundary:string|null,next_action_kind:string,next_action:string|null,next_action_effects:string|null,agent_loop:array{version:string|null,link:string|null},outdated:list<string>} $decoded */
         return $decoded;
     }
 

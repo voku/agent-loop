@@ -166,6 +166,16 @@ contains "$hook_env" "AGENT_LOOP_BIN='agent-loop'" || fail "git hooks do not cal
 status=$(agent-loop setup status 2>&1) || true
 contains "$status" "[OK] CLI: agent-loop" || fail "setup status does not report the standalone CLI"
 contains "$status" "vendor/bin/agent-loop" && fail "setup status still projects vendor/bin/agent-loop"
+# The files of the project call the plain name. Started only by its path, setup has to say that this name is missing.
+status=$(PATH="$without" "$install/agent-loop" setup status 2>&1) || true
+contains "$status" "[WARN] CLI: agent-loop is no command in this shell" || fail "setup status does not name the missing command: $status"
+link=$(sed -n 's/^\[WARN\] CLI: .*for example: //p' <<<"$status")
+(HOME="$work/linked home"; mkdir -p "$HOME"; eval "$link"; PATH="$HOME/.local/bin:$without" agent-loop --version >/dev/null) \
+    || fail "the command that links the launcher does not work: $link"
+# Without the link the setup still goes on to its last step, which names it.
+agent-loop setup sync-policy --agent=claude >/dev/null || fail "setup sync-policy failed"
+next=$(PATH="$without" "$install/agent-loop" setup host-status --agent=claude --format=json) || fail "host-status outside PATH failed"
+contains "$next" "Before the commit, because Git hooks need it too" || fail "the commit step is missing or does not name the command: $next"
 git add -A
 git commit -qm "Install agent-loop assets" -m "WHY: the fixture needs managed assets before workflow work." \
     || fail "commit through the installed git hooks failed"
