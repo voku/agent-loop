@@ -90,6 +90,8 @@ xattr -dr com.apple.quarantine ~/.local/share/agent-loop
 - PHP on the host only for host hooks: Claude Code and Codex hooks installed with
   `setup install-assets --with-hooks` run `php .claude/hooks/...` (or `.codex/hooks/...`).
   Without a host PHP, install assets without `--with-hooks`.
+- Node.js and the project's own TypeScript for a map of TypeScript or JavaScript, as with a Composer
+  install.
 - The project's own tools for its validation commands (`composer ci`, `npm test`, ...).
 
 PHPStan-backed maps use the analysed project's own `vendor/phpstan/phpstan`, run by the bundled
@@ -116,7 +118,8 @@ minimum is lower, so keep the project's own lint or PHPStan run in its validatio
 
 The acceptance script fails on a missing extension, unusable SQLite FTS5, lint that executes the
 linted file, failed setup or Git hooks, a governed `quick` task that does not complete, an edit
-that leaves invalid PHP behind or is not applied, a failed Map or Search build, a relocation or
+that leaves invalid PHP behind or is not applied, a failed Map or Search build, on Linux also a
+failed map, caller search or rename in TypeScript, a relocation or
 space-in-path failure, or a PHPStan-backed map that is structural only or differs from the
 Composer install's.
 
