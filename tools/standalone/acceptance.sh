@@ -11,6 +11,8 @@
 # Run it where neither PHP nor Composer is installed; set ACCEPTANCE_ALLOW_HOST_PHP=1 only for
 # local debugging. Required host tools: bash, git, coreutils.
 #
+# Set ACCEPTANCE_TYPESCRIPT to a directory with node_modules/typescript to check TypeScript too. It needs node on PATH.
+#
 # Git hooks run in a login shell, which may reset PATH (Debian's /etc/profile does). Set
 # ACCEPTANCE_PATH_DIR to a directory on the login PATH, e.g. /usr/local/bin, where that applies.
 set -euo pipefail
@@ -26,6 +28,10 @@ if [[ $# -eq 3 ]]; then
     # Resolve before the script changes directory.
     parity_source=$(cd -- "$2" && pwd -P)
     reference=$(cd -- "$(dirname -- "$3")" && pwd -P)/$(basename -- "$3")
+fi
+typescript=""
+if [[ -n "${ACCEPTANCE_TYPESCRIPT:-}" ]]; then
+    typescript=$(cd -- "$ACCEPTANCE_TYPESCRIPT/node_modules/typescript" && pwd -P)
 fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/agent-loop acceptance.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -166,6 +172,27 @@ agent-loop map build --format=json >"$work/map.json" 2>"$work/map.err" || { cat 
 [[ -f .agent-loop/map/php-symbols.json ]] || fail "map build wrote no php-symbols.json"
 agent-loop map search-index build >"$work/search.log" 2>&1 || { cat "$work/search.log"; fail "map search-index build failed"; }
 [[ -f .agent-loop/map/search.sqlite ]] || fail "map search-index wrote no search.sqlite"
+
+if [[ -n "$typescript" ]]; then
+    step "TypeScript: map, callers and a rename (Node.js cannot read a file inside the PHAR)"
+    command -v node >/dev/null 2>&1 || fail "ACCEPTANCE_TYPESCRIPT needs node on PATH"
+    shop="$work/typescript project"
+    mkdir -p "$shop/src" "$shop/node_modules"
+    cp -R "$typescript" "$shop/node_modules/typescript"
+    cd "$shop"
+    printf '{"compilerOptions": {"types": []}, "include": ["src"]}\n' >tsconfig.json
+    printf 'export function total(n: number): number {\n    return n + 1;\n}\n' >src/cart.ts
+    printf 'import { total } from "./cart";\n\nexport const price = total(1);\n' >src/page.ts
+    agent-loop map build --paths=src --languages=typescript >"$work/typescript.log" 2>&1 || { cat "$work/typescript.log"; fail "map build failed for TypeScript"; }
+    callers=$(agent-loop map callers 'src/cart.ts#total' 2>&1) || fail "map callers failed for TypeScript: $callers"
+    contains "$callers" "src/page.ts:3" || fail "map callers does not name src/page.ts:3: $callers"
+    agent-loop map function-rename-plan 'src/cart.ts#total' sum --format=json >"$work/rename.json" 2>"$work/rename.err" \
+        || { cat "$work/rename.err" "$work/rename.json"; fail "map function-rename-plan failed for TypeScript"; }
+    agent-loop edit refactor "$work/rename.json" --task=rename >"$work/rename.log" 2>&1 || { cat "$work/rename.log"; fail "the TypeScript rename failed"; }
+    renamed=$(cat src/cart.ts src/page.ts)
+    contains "$renamed" "function sum(" || fail "the TypeScript rename did not change the declaration: $renamed"
+    contains "$renamed" "price = sum(1)" || fail "the TypeScript rename did not change the use: $renamed"
+fi
 
 if [[ $# -eq 3 ]]; then
     step "PHPStan semantic parity with the Composer install"
