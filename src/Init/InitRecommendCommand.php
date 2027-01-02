@@ -171,7 +171,7 @@ final readonly class InitRecommendCommand
         }
         $declaresLanguages = $mapLanguages !== [PhpLanguage::NAME];
 
-        $cliPath = (new RepositoryActivation($root))->cliPath();
+        $cliPath = (new RepositoryActivation($root))->command();
         $mapCommand = $paths === [] ? null : $cliPath . ' map build --paths=' . implode(',', $paths)
             . ($declaresLanguages ? ' --languages=' . implode(',', $mapLanguages) : '');
         $actions = [$cliPath . ' setup sync-tools --dry-run'];

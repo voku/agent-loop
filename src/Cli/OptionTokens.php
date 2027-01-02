@@ -79,7 +79,8 @@ final readonly class OptionTokens
     }
 
     /**
-     * Whether the caller asked for JSON output: `--format=json`, `--json` or `--format json`.
+     * Whether the caller asked for JSON output: `--format=json`, `--json` or `--format json`, in any case. Of several
+     * formats the last one that exists counts, as in the commands themselves.
      *
      * Commands use it to choose the format of an error raised before their own option
      * parsing succeeded, so it only looks for a JSON request and validates nothing.
@@ -88,15 +89,29 @@ final readonly class OptionTokens
      */
     public static function wantsJson(array $tokens): bool
     {
+        $format = 'text';
         foreach ($tokens as $index => $token) {
-            if ($token === '--format=json' || $token === '--json') {
-                return true;
+            if ($token === '--json') {
+                $format = 'json';
+                continue;
             }
-            if ($token === '--format' && ($tokens[$index + 1] ?? null) === 'json') {
-                return true;
+            if ($token === '--toon') {
+                $format = 'toon';
+                continue;
+            }
+            $value = match (true) {
+                str_starts_with($token, '--format=') => substr($token, strlen('--format=')),
+                $token === '--format' => $tokens[$index + 1] ?? null,
+                default => null,
+            };
+            if ($value !== null) {
+                $value = strtolower(trim($value));
+                if (in_array($value, ['text', 'json', 'toon'], true)) {
+                    $format = $value;
+                }
             }
         }
 
-        return false;
+        return $format === 'json';
     }
 }
