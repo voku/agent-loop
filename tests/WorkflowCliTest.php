@@ -55,6 +55,22 @@ final class WorkflowCliTest extends TestCase
         self::assertSame(0, $this->runCli(['-h'])['exit']);
     }
 
+    /** Who adds `--help` to a command wants to read about it: it is not refused, and above all it does nothing. */
+    public function testHelpAfterATaskIdShowsTheHelpOfTheCommand(): void
+    {
+        preg_match_all('/^  ([a-z-]+) {2,}/m', explode('Built-in', explode("\nCommands:\n", $this->runCli(['help'])['output'])[1])[0], $commands);
+        self::assertContains('plan', $commands[1]);
+
+        foreach ([...$commands[1], 'quick', 'repair', 'pipeline'] as $command) {
+            foreach ([[], ['--format', 'json']] as $options) {
+                $result = $this->runCli([$command, 'ABC-123', ...$options, '--help']);
+                self::assertSame(0, $result['exit'], $command);
+                self::assertStringStartsWith('Usage:', $result['output'], $command);
+            }
+        }
+        self::assertStringStartsWith('Usage:', $this->runCli(['pipeline', 'run', 'ABC-123', '-h'])['output']);
+    }
+
     public function testRemovedStartIsUnknownInsteadOfCompatibilityPath(): void
     {
         $result = $this->runCli(['start', 'ABC-123']);

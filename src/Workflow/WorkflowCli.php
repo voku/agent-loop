@@ -30,9 +30,8 @@ final readonly class WorkflowCli
     {
         $command = $args[0] ?? 'help';
         $rest = array_slice($args, 1);
-        // A task id never starts with a hyphen, so `workflow <command> --help` asks for help. Without this every
-        // command without its own help read it as a task id ("Invalid workflow task id").
-        if (in_array($rest[0] ?? null, ['--help', '-h'], true) && !in_array($command, ['quick', 'repair', 'pipeline'], true)) {
+        // These three have a help of their own. Every other command would take it for a task id or an unknown option.
+        if (array_intersect(['--help', '-h'], $rest) !== [] && !in_array($command, ['quick', 'repair', 'pipeline'], true)) {
             return $this->printHelp($command);
         }
 
@@ -45,7 +44,7 @@ final readonly class WorkflowCli
             'quick' => (new HostFrontDoorApplication($this->rootPath))->run('quick', $rest),
             'repair' => (new WorkflowRepairCommand($this->rootPath))->run($rest),
             'pipeline' => (new WorkflowPipelineCommand($this->rootPath))->run($rest),
-            'plan' => self::isHelpRequest($rest) ? $this->printHelp('plan') : (new WorkflowPlanCommand($this->rootPath))->run($rest),
+            'plan' => $rest === ['help'] ? $this->printHelp('plan') : (new WorkflowPlanCommand($this->rootPath))->run($rest),
             'propose' => (new WorkflowProposeCommand($this->rootPath))->run($rest),
             'scope' => (new WorkflowScopeCommand($this->rootPath))->run($rest),
             'approve' => (new WorkflowApproveCommand($this->rootPath))->run($rest),
@@ -206,12 +205,6 @@ TXT;
         echo $help;
 
         return 0;
-    }
-
-    /** @param list<string> $args */
-    private static function isHelpRequest(array $args): bool
-    {
-        return count($args) === 1 && in_array($args[0], ['help', '--help', '-h'], true);
     }
 
     private function unknown(string $command): int

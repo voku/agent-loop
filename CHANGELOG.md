@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `--help` and `-h` show the help of a `workflow`, `repair` or `pipeline` command also after a task id. Before, `workflow plan <task-id> --help` failed with `Unknown option: --help`, and `repair <task-id> --help` and `pipeline run <task-id> --help` did their work instead.
+
 ## [0.29.12] - 2027-01-02
 
 ### Added

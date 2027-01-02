@@ -62,7 +62,7 @@ final readonly class WorkflowPipelineCommand
     {
         $format = "text";
         try {
-            if ($args === [] || in_array($args[0], ["help", "--help", "-h"], true)) {
+            if ($args === [] || $args[0] === "help" || array_intersect(["--help", "-h"], $args) !== []) {
                 $this->printHelp();
 
                 return 0;
@@ -82,7 +82,7 @@ final readonly class WorkflowPipelineCommand
                 return $this->taskValidityRefusal($taskId, "run", $format) ?? $this->pipelineRun($taskId, $this->withBoundWorkspace($taskId, $tokens), $format);
             }
 
-            if ($rest === [] || in_array($rest[0], ["help", "--help", "-h"], true)) {
+            if ($rest === [] || $rest[0] === "help") {
                 $this->printHelp();
 
                 return 0;
