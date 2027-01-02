@@ -116,7 +116,7 @@ final readonly class WorkflowApproveCommand
                 $notes[] = ['Execution profile selection could not be read: %s', [$profileChoiceError]];
             }
 
-            $cli = (new RepositoryActivation($this->rootPath))->cliPath();
+            $cli = (new RepositoryActivation($this->rootPath))->command();
             if ($options['format'] === 'json') {
                 $nextAction = $cli . ' enter ' . $taskId->value . ' --format=json';
                 $payload = [
@@ -228,7 +228,7 @@ final readonly class WorkflowApproveCommand
 
         return [
             'current' => $profile,
-            'command' => (new RepositoryActivation($this->rootPath))->cliPath()
+            'command' => (new RepositoryActivation($this->rootPath))->command()
                 . " workflow execution-profile {$taskId} --profile <manual|surgical|standard|hardened> --by <actor>",
         ];
     }

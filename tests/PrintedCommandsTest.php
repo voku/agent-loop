@@ -117,6 +117,55 @@ final class PrintedCommandsTest extends TestCase
         self::assertSame(0, $this->agentLoop($cli, ['board', 'summary'])->getExitCode());
     }
 
+    #[DataProvider('installs')]
+    public function testASetupCommandBuiltFromThePathRunsInAShell(string $cli): void
+    {
+        $this->install($cli);
+        (new Process(['git', 'init', '-q'], $this->root))->mustRun();
+
+        $status = json_decode($this->agentLoop($cli, ['setup', 'host-status', '--agent=claude', '--format=json'])->getOutput(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($status);
+        self::assertIsString($status['next_action'] ?? null);
+        self::assertStringStartsWith(PrintedCommands::shellWord($cli) . ' setup ', $status['next_action']);
+        $setup = Process::fromShellCommandline($status['next_action'] . ' --dry-run', $this->root);
+        self::assertNotSame(127, $setup->run(), $setup->getErrorOutput());
+    }
+
+    public function testTheFormatIsReadAsTheCommandReadsIt(): void
+    {
+        $cli = 'vendor/bin/agent-loop';
+        $this->install($cli);
+
+        $lower = $this->agentLoop($cli, ['workflow', 'status', 'A-1', '--details', '--format=json'])->getOutput();
+
+        self::assertStringContainsString('"executable":"vendor/bin/agent-loop"', str_replace(' ', '', $lower));
+        self::assertSame($lower, $this->agentLoop($cli, ['workflow', 'status', 'A-1', '--details', '--format=text', '--format=JSON'])->getOutput());
+    }
+
+    public function testADecisionInATerminalNamesCommandsThatExist(): void
+    {
+        if (!Process::isPtySupported()) {
+            self::markTestSkipped('This system has no pseudo terminal.');
+        }
+        $cli = 'vendor/bin/agent-loop';
+        $this->install($cli);
+        file_put_contents($this->root . '/a.txt', "a\n");
+        foreach ([['git', 'init', '-q'], ['git', 'add', 'a.txt'], ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'a']] as $command) {
+            (new Process($command, $this->root))->mustRun();
+        }
+
+        foreach (['A-1' => ['TERM' => 'xterm-256color', 'NO_COLOR' => false], 'A-2' => ['TERM' => 'xterm-256color', 'NO_COLOR' => '1']] as $task => $environment) {
+            $plan = new Process([PHP_BINARY, $cli, 'workflow', 'plan', $task, '--by', 'claude', '--file', 'a.txt', '--goal', 'Change a', '--validation', 'true'], $this->root, $environment);
+            $plan->setPty(true);
+            $plan->run();
+            $card = $plan->getOutput();
+
+            self::assertStringContainsString('› Choices', $card);
+            self::assertStringContainsString('vendor/bin/agent-loop workflow approve ' . $task, $card);
+            self::assertDoesNotMatchRegularExpression('~(?<!vendor/bin/)agent-loop (?:workflow|enter) ~', $card);
+        }
+    }
+
     /** @return iterable<string, array{string}> */
     public static function installs(): iterable
     {
@@ -124,13 +173,14 @@ final class PrintedCommandsTest extends TestCase
         yield 'as a tool of its own' => ['tools/agent-loop/vendor/bin/agent-loop'];
         yield 'together with other tools' => ['tools/vendor/bin/agent-loop'];
         yield 'in a folder with a space' => ['tools/agent loop/vendor/bin/agent-loop'];
+        yield 'in the project itself' => ['./agent-loop'];
         yield 'with a Composer bin plugin' => ['vendor-bin/agent-loop/vendor/bin/agent-loop'];
     }
 
     /** What Composer puts there: a file that runs the program of the package. */
     private function install(string $cli): void
     {
-        mkdir(dirname($this->root . '/' . $cli), 0o775, true);
+        (new Filesystem())->mkdir(dirname($this->root . '/' . $cli));
         file_put_contents($this->root . '/' . $cli, "#!/usr/bin/env php\n<?php\nreturn require " . var_export(dirname(__DIR__) . '/bin/agent-loop', true) . ";\n");
         chmod($this->root . '/' . $cli, 0o775);
     }
