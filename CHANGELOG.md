@@ -25,6 +25,9 @@
 - `AGENTS.md` and a Git hook say how to install agent-loop when it is missing, such as after a fresh clone. The hooks also
   find a program that is only on the `PATH` of the shell that commits.
 - `setup install-assets --with-hooks` refuses without PHP on `PATH`. It reported success for hooks that could not run.
+- Setup does not write the files of another version than the project's `composer.lock` names, and says which command to use.
+  A standalone install and a `vendor/` from before a pull replaced the skills of the project by their own, and
+  `setup host-status` asked for that again and again.
 - An unknown agent is answered with the names there are, and a missing agent-edit with the command that fits the install.
 - A file or folder that cannot be written is one sentence, and no PHP stack trace.
 - `--help` and `-h` show the help of a `workflow`, `repair` or `pipeline` command also after a task id. Before, `workflow plan <task-id> --help` failed with `Unknown option: --help`, and `repair <task-id> --help` and `pipeline run <task-id> --help` did their work instead.

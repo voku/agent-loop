@@ -848,6 +848,11 @@ final readonly class RepositorySetupService
             $skills['halts'] || $subagents['halts'],
             implode(' ', array_filter([$skills['decision'], $subagents['decision']], static fn (?string $decision): bool => $decision !== null)),
         );
+        $otherVersion = $next['kind'] === RepositorySetupNextActionKind::NONE ? null : ProjectVersion::mismatch($this->rootPath);
+        if ($otherVersion !== null) {
+            // The files look outdated only to the version that runs.
+            $next = ['kind' => RepositorySetupNextActionKind::HOST_WORK, 'action' => $otherVersion];
+        }
         if ($next['kind'] === RepositorySetupNextActionKind::NONE) {
             $next = $this->firstUseAction($host, $policy['path']) ?? $next;
         }
