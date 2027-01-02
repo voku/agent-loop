@@ -27,6 +27,18 @@
 - `setup install-assets --with-hooks` refuses without PHP on `PATH`. It reported success for hooks that could not run.
 - An unknown agent is answered with the names there are, and a missing agent-edit with the command that fits the install.
 - A file or folder that cannot be written is one sentence, and no PHP stack trace.
+
+## [0.29.13] - 2027-01-02
+
+### Changed
+
+- Requires `voku/agent-map` 0.26.42 and `voku/agent-kanban` 0.6.5. An existing map is renewed once, by `map refresh` or by the next command that needs a current one.
+
+### Fixed
+
+- `map` plans that rename a private property or class constant, and those that remove a private method, property or class constant, said `safe` when another place looks for it by its name, such as `new ReflectionProperty(Order::class, 'total')`. Such a plan is `review_required` now and names the place. The same holds for `map function-rename-plan` in TypeScript and JavaScript when the program uses the name while it runs, such as `total.name` or `'total' in cart`.
+- `map rename-plan` knows the class of an object that the same function creates, and asks for fewer reviews.
+- `board render --search` also finds a card by its title, its next action and its wave. Before, a search for a word of the title found nothing.
 - `--help` and `-h` show the help of a `workflow`, `repair` or `pipeline` command also after a task id. Before, `workflow plan <task-id> --help` failed with `Unknown option: --help`, and `repair <task-id> --help` and `pipeline run <task-id> --help` did their work instead.
 
 ## [0.29.12] - 2027-01-02

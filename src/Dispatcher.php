@@ -133,7 +133,9 @@ final class Dispatcher
         $exit = $this->board($rest)->run($this->subArgv($scriptName, $rest));
         if ($exit !== 0 && !$this->hasOption($rest, 'root') && !$this->hasOption($rest, 'config')) {
             try {
-                $missing = (new BoardContextResolver())->resolveOptional($this->layout()->boardRoot()) === null;
+                // setup scaffold makes a board in the state root, which a project with another board folder does not read.
+                $missing = $this->layout()->boardRoot() === $this->layout()->stateRoot()
+                    && (new BoardContextResolver())->resolveOptional($this->layout()->boardRoot()) === null;
             } catch (AgentKanbanException) {
                 $missing = false;
             }

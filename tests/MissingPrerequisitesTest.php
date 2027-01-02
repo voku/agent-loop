@@ -83,6 +83,12 @@ final class MissingPrerequisitesTest extends TestCase
         $created = $this->agentLoop(['board', 'card', 'create', 'SHOP-1', '--title=Total']);
         self::assertSame(0, $created->getExitCode(), $created->getErrorOutput());
         self::assertStringNotContainsString('no board yet', $this->agentLoop(['board', 'card', 'show', 'SHOP-9'])->getErrorOutput());
+
+        // The command would make a board that is not looked for there.
+        mkdir($this->root . '/todo');
+        $elsewhere = $this->agentLoop(['board', 'verify']);
+        self::assertNotSame(0, $elsewhere->getExitCode());
+        self::assertStringNotContainsString('no board yet', $elsewhere->getErrorOutput());
     }
 
     public function testHostHooksAreNotInstalledWithoutThePhpThatRunsThem(): void
