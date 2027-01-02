@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.29.9] - 2027-01-02
+
 ### Added
 
 - `map function-rename-plan` and `edit refactor` rename a function in Blood, TypeScript and JavaScript too, such as `src/cart.ts#total`. The compiler of the project finds the places, for TypeScript up to version 6. The plan is `blocked` when the new name is taken, and `review_required` when a use is unclear. Nothing checks the changed files afterwards, so run the compiler and the tests. Not in the standalone distribution for TypeScript and JavaScript, which cannot read these languages yet.
