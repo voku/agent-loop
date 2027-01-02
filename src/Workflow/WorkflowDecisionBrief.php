@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use Closure;
+use voku\AgentLoop\Cli\PrintedCommands;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
@@ -182,7 +183,7 @@ final readonly class WorkflowDecisionBrief
         $this->text($sections[3], $card->authorizes);
 
         $taskId = $card->subject['task_id'] ?? null;
-        $details = 'agent-loop enter ' . (is_string($taskId) ? self::clean($taskId) : '<task-id>') . ' --details';
+        $details = PrintedCommands::own('agent-loop enter ' . (is_string($taskId) ? self::clean($taskId) : '<task-id>') . ' --details');
         if ($approval) {
             // Every approval offers its choices with the same effects; the full card states each effect.
             $this->entry($sections[4], $this->t('Choices:'), [implode(' · ', array_column($card->choices, 'label'))]);
@@ -302,7 +303,7 @@ final readonly class WorkflowDecisionBrief
             $this->text($contract, $this->t('The Contract follows. You approve only the Contract: the text above explains it and changes nothing in it.'));
             $goal = [...$contract, ...$goal];
         } elseif ($explanationMissing) {
-            $this->entry($about, $this->t('About this change'), [sprintf($this->t('not written for the current state yet. The agent owes you this before you answer: `%s`'), 'agent-loop workflow explain ' . $taskId . ' --template')]);
+            $this->entry($about, $this->t('About this change'), [sprintf($this->t('not written for the current state yet. The agent owes you this before you answer: `%s`'), PrintedCommands::own('agent-loop workflow explain ' . $taskId . ' --template'))]);
             $this->drawing($about);
         }
         if ($about === []) {
@@ -440,7 +441,7 @@ final readonly class WorkflowDecisionBrief
                 default => null,
             };
         }
-        $this->labelled($section, $this->t('Evidence, diagrams and tables: '), 'agent-loop enter ' . $taskId . ' --visual', true);
+        $this->labelled($section, $this->t('Evidence, diagrams and tables: '), PrintedCommands::own('agent-loop enter ' . $taskId . ' --visual'), true);
         // The page shows no picture of a diagram outside the subset it can draw, and none at all without its renderer.
         $valid = array_filter($explanation->diagrams, static fn (MermaidDiagram $diagram): bool => $diagram->isValid());
         $this->drawing($section, $valid !== [] && MermaidRendererBundle::verified() !== null);

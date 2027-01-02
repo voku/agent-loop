@@ -395,7 +395,7 @@ final readonly class WorkflowDecisionTerminalRenderer
         foreach ($blocks as $block) {
             $section = [];
             foreach (is_array($block) ? $block : [] as $entry) {
-                $values = is_array($entry) && is_array($entry['values'] ?? null) ? array_values(array_map(static fn (string $value): string => PrintedCommands::asPrinted(InitConfigLoader::oneLine($value)), array_filter($entry['values'], is_string(...)))) : [];
+                $values = is_array($entry) && is_array($entry['values'] ?? null) ? array_values(array_map(InitConfigLoader::oneLine(...), array_filter($entry['values'], is_string(...)))) : [];
                 if (!is_array($entry) || $values === []) {
                     continue;
                 }
@@ -425,8 +425,8 @@ final readonly class WorkflowDecisionTerminalRenderer
             if (is_array($choice) && is_string($choice['label'] ?? null)) {
                 $list[] = [
                     'label' => InitConfigLoader::oneLine($choice['label']),
-                    'effect' => WorkflowTextRows::clean(is_string($choice['effect'] ?? null) ? $choice['effect'] : ''),
-                    'command' => is_string($choice['command'] ?? null) ? PrintedCommands::asPrinted(InitConfigLoader::oneLine($choice['command'])) : null,
+                    'effect' => PrintedCommands::own(WorkflowTextRows::clean(is_string($choice['effect'] ?? null) ? $choice['effect'] : '')),
+                    'command' => is_string($choice['command'] ?? null) ? PrintedCommands::own(InitConfigLoader::oneLine($choice['command'])) : null,
                 ];
             }
         }
