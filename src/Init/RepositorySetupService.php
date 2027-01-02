@@ -854,7 +854,8 @@ final readonly class RepositorySetupService
             $next = ['kind' => RepositorySetupNextActionKind::HOST_WORK, 'action' => $otherVersion];
         }
         if ($next['kind'] === RepositorySetupNextActionKind::NONE) {
-            $next = $this->firstUseAction($host, $policy['path']) ?? $next;
+            // Before the commit step: the Git hooks call the command too.
+            $next = $this->linkAction() ?? $this->firstUseAction($host, $policy['path']) ?? $next;
         }
 
         return new RepositorySetupProjection(
@@ -1337,6 +1338,17 @@ final readonly class RepositorySetupService
         $decoded = json_decode((string) file_get_contents($path), true);
 
         return !is_array($decoded) || ($decoded['agent'] ?? null) === $host;
+    }
+
+    /** @return array{kind:RepositorySetupNextActionKind,action:non-empty-string}|null */
+    private function linkAction(): ?array
+    {
+        $link = (new RepositoryActivation($this->rootPath))->linkInstruction(RepositoryActivation::launcherOutsidePath());
+
+        return $link === null ? null : [
+            'kind' => RepositorySetupNextActionKind::HOST_WORK,
+            'action' => $link . ' (this writes outside the project: ask the developer once whether you may).',
+        ];
     }
 
     /**

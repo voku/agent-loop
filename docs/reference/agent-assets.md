@@ -87,6 +87,8 @@ The descriptions then take room in every Codex request. `install-assets` prints 
 
 When `host-status` recommends `setup install-assets`, its `next_action_effects` explains that the command can update managed project instructions, host instruction imports, skills, subagents and configured Git integration. For `setup sync-policy` it names the commands that the rules block, the files that the step writes, and that tasks also work without it. Both name the matching `--dry-run` command for inspecting proposed changes. The field is null for other actions. The advice does not add a confirmation or change authority.
 
+Its JSON has `agent_loop` with the `version` that answers. `link` is null, unless that is a standalone outside PATH while the files of the project call `agent-loop`: then it says so, with the command that links the launcher, and `next_action` asks for it before the setup is committed.
+
 `host-status` distinguishes repository convergence from host/user authority:
 
 - instructions, skills, and subagents are checked for current managed projections, not merely manifest presence;

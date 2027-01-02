@@ -102,7 +102,9 @@ final readonly class RepositoryActivation
     public function cliCheck(): InitCheckResult
     {
         if ($this->cliAvailable()) {
-            return InitCheckResult::ok('CLI: ' . $this->cliPath());
+            $link = $this->linkInstruction(self::launcherOutsidePath());
+
+            return $link === null ? InitCheckResult::ok('CLI: ' . $this->cliPath()) : InitCheckResult::warn('CLI: ' . $link);
         }
 
         return InitCheckResult::warn(
@@ -566,6 +568,23 @@ final readonly class RepositoryActivation
         $launcher = dirname(\Phar::running(false)) . '/' . self::STANDALONE_COMMAND;
 
         return is_executable($launcher) ? $launcher : null;
+    }
+
+    /**
+     * How the plain name becomes a command, when the files of the project call it and only the path of the launcher runs.
+     *
+     * @param string|null $launcher what {@see launcherOutsidePath()} found
+     *
+     * @return non-empty-string|null
+     */
+    public function linkInstruction(?string $launcher): ?string
+    {
+        if ($launcher === null || $this->projectedCliPath() !== self::STANDALONE_COMMAND) {
+            return null;
+        }
+
+        return self::STANDALONE_COMMAND . ' is no command in this shell, but the instructions for the agents and the Git hooks of this project call it by that name.'
+            . ' Link it into a directory on PATH, for example: mkdir -p ~/.local/bin && ln -s ' . PrintedCommands::shellWord($launcher) . ' ~/.local/bin/' . self::STANDALONE_COMMAND;
     }
 
     /** How a fresh clone gets the CLI that the project files name. */

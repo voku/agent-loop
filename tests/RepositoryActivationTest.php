@@ -54,6 +54,27 @@ final class RepositoryActivationTest extends TestCase
         self::assertSame('[OK] CLI: agent-loop', $activation->cliCheck()->render());
     }
 
+    /** An application starts its standalone by path, while the files of the project call `agent-loop`. */
+    public function testAStandaloneOutsidePathSaysHowToLinkIt(): void
+    {
+        $this->writeComposerName('acme/app');
+        $activation = new RepositoryActivation($this->root, 'agent-loop');
+
+        self::assertNull($activation->linkInstruction(null));
+        self::assertStringEndsWith(
+            "ln -s '/opt/My App/agent-loop' ~/.local/bin/agent-loop",
+            (string) $activation->linkInstruction('/opt/My App/agent-loop'),
+        );
+    }
+
+    /** The files of a project that installs agent-loop with Composer name that path, so nothing has to be linked. */
+    public function testAStandaloneOutsidePathIsNotLinkedForAComposerInstall(): void
+    {
+        file_put_contents($this->root . '/composer.json', '{"name":"acme/app","require-dev":{"voku/agent-loop":"*"}}');
+
+        self::assertNull((new RepositoryActivation($this->root, 'agent-loop'))->linkInstruction('/opt/app/agent-loop'));
+    }
+
     /** #1562: a standalone run before `composer install` projects the path that install will provide, not the bare command. */
     public function testAStandaloneRunProjectsTheComposerPathOfAProjectThatRequiresAgentLoop(): void
     {
