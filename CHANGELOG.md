@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `analyzers` finds slop-scan by its configuration file: the one for PHP and the one for JavaScript and TypeScript.
+
 ## [0.29.9] - 2027-01-02
 
 ### Added
