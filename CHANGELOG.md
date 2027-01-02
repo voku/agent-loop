@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Only for work on agent-loop itself: a pull request starts about 10 CI jobs instead of up to 40. It tests PHP 8.3 and 8.5, and main tests PHP 8.4. The checks of the installed product (standalone archives, Docker images, hosts, setup, upgrade) run on the pull request of a release.
+
 ### Fixed
 
 - `workflow status --all` no longer compares every file of the project with the map again for each task that waits for a decision. In a project with 20 tasks, four of them waiting, it takes 0.4 seconds instead of 0.8.

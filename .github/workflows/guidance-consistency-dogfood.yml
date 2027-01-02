@@ -1,35 +1,14 @@
 name: Real-project guidance consistency dogfood
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'AGENTS.md'
-      - 'MEMORY.md'
-      - 'resources/skills/**'
-      - 'docs/workflow/**'
-      - 'src/**'
-      - 'bin/**'
-      - 'composer.json'
-      - 'composer.lock'
-      - 'tools/guidance-consistency-dogfood.php'
-      - 'tools/Dogfood/**'
-      - '.agent-loop/learning/**'
-      - '.github/workflows/guidance-consistency-dogfood.yml'
+  # For a release, and when the check itself changes. Other pull requests skip it: AGENTS.md, "Releases".
   pull_request:
     paths:
-      - 'AGENTS.md'
-      - 'MEMORY.md'
-      - 'resources/skills/**'
-      - 'docs/workflow/**'
-      - 'src/**'
-      - 'bin/**'
-      - 'composer.json'
-      - 'composer.lock'
+      - '.release/**'
       - 'tools/guidance-consistency-dogfood.php'
-      - 'tools/Dogfood/**'
-      - '.agent-loop/learning/**'
+      - 'tools/Dogfood/GuidanceConsistencyDogfood.php'
       - '.github/workflows/guidance-consistency-dogfood.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read

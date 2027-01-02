@@ -1,15 +1,12 @@
 name: Codex runtime proof
 
 on:
+  # For a release, and when the check itself changes. Other pull requests skip it: AGENTS.md, "Releases".
   pull_request:
     paths:
-      - '.github/workflows/codex-runtime-proof.yml'
-      - 'src/Init/**'
-      - 'resources/instructions/**'
-      - 'resources/skills/**'
-      - 'resources/subagents/**'
+      - '.release/**'
       - 'tools/Dogfood/codex-implicit-router-provider-proof.py'
-      - 'resources/hooks/codex/**'
+      - '.github/workflows/codex-runtime-proof.yml'
   workflow_dispatch:
 
 permissions:

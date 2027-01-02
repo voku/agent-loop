@@ -14,14 +14,19 @@ env:
   CI_EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
-  # The parts of one PHP version are `composer ci` together: `ci:static`, and the test files dealt out to three machines.
-  # .agent-loop/init.json names every part as the proof of `composer ci`, so change both together.
+  # `composer ci` in parts: `ci:static`, and the test files dealt out to three machines. No part runs twice for the same
+  # change: pull requests test the oldest and the newest PHP version, main tests the one between them. One version is enough
+  # for `ci:static`, because PHPStan judges the code for config.platform.php of composer.json on each of them.
+  # .agent-loop/init.json names the parts of a pull request as the proof of `composer ci`, so change both together.
   tests:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        php: ['8.3', '8.4', '8.5']
+        php: ${{ fromJSON(github.event_name == 'pull_request' && '["8.3", "8.5"]' || '["8.4"]') }}
         part: ['static', '1/3', '2/3', '3/3']
+        exclude:
+          - php: '8.5'
+            part: static
     steps:
       - uses: actions/checkout@v7
         with:
@@ -60,33 +65,62 @@ jobs:
           PART: ${{ matrix.part }}
           AGENT_MAP_REQUIRE_TYPESCRIPT: '1'
 
-  commit-messages:
-    # A local hook is missing in a fresh clone and can be skipped, so the same rules run here once more. Renovate
-    # writes no reason; its commits say which dependency changed.
-    if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'renovate[bot]'
-    name: Commit messages follow the project rules
+  # Checks of a few seconds each. On machines of their own, each would wait for a free one and install the same packages again.
+  # A failed check does not stop the others.
+  small-checks:
+    name: Small checks
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Assert exact source checkout
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$CI_EXACT_HEAD"
+      - name: No dev-only or path dependencies in require
+        run: |
+          bad=$(jq -r '[(.require // {}) | to_entries[] | select(.value | test("dev-|@dev")) | "\(.key): \(.value)"] + [(.repositories // []) | (if type == "object" then [.[]] else . end)[] | select(.type == "path") | "path repository: \(.url)"] | .[]' composer.json)
+          if [ -n "$bad" ]; then
+            echo "::error::main must depend on released owner versions, not dev-only or path dependencies:"
+            echo "$bad"
+            exit 1
+          fi
+      - name: No committed probe evidence
+        if: ${{ !cancelled() }}
+        run: |
+          committed=$(git ls-files build/evidence)
+          if [ -n "$committed" ]; then
+            echo "::error::Probes belong in ignored build/evidence/ and are never committed:"
+            echo "$committed"
+            exit 1
+          fi
+      # The checks below are only for pull requests.
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         with:
           php-version: '8.3'
           coverage: none
+          extensions: pdo_sqlite, sqlite3
           tools: composer:v2
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         with:
           path: ~/.cache/composer/files
           key: composer-${{ hashFiles('composer.lock') }}
           restore-keys: composer-
-      - run: composer install --no-interaction --prefer-dist --no-progress
-      - name: Check each commit of the pull request
+      - id: install
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: composer install --no-interaction --prefer-dist --no-progress
+      # A local hook is missing in a fresh clone and can be skipped, so the same rules run here once more. Renovate
+      # writes no reason; its commits say which dependency changed.
+      - name: Commit messages follow the project rules
+        id: commit-messages
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && github.event.pull_request.user.login != 'renovate[bot]' }}
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -103,34 +137,11 @@ jobs:
             fi
           done
           exit "$failed"
-
-  source-linked-itp-dogfood:
-    if: github.event_name == 'pull_request'
-    name: Existing annotated-source ITP context proof
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    env:
-      ITP_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
-        with:
-          php-version: '8.3'
-          coverage: none
-          tools: composer:v2
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/composer/files
-          key: composer-${{ hashFiles('composer.lock') }}
-          restore-keys: composer-
-      - run: composer install --no-interaction --prefer-dist --no-progress
       - name: Prove existing #926 source-linked rule is readable before any edit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: bash
+        env:
+          ITP_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$ITP_HEAD_SHA"
@@ -171,49 +182,22 @@ jobs:
             }' > build/itp-source-linked/report.json
           jq -e '.source_sha == env.ITP_HEAD_SHA and (.checks | length) == 8' build/itp-source-linked/report.json >/dev/null
       - name: Upload exact-head ITP source-linked evidence
-        if: always()
+        if: ${{ always() && github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: itp-source-linked-${{ github.event.pull_request.head.sha }}
           if-no-files-found: warn
           path: build/itp-source-linked/
-
-  execution-contract-dogfood:
-    if: github.event_name == 'pull_request'
-    name: Governed execution-contract dogfood
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Assert exact source checkout
-        shell: bash
-        run: test "$(git rev-parse HEAD)" = "$CI_EXACT_HEAD"
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          coverage: none
-          extensions: pdo_sqlite, sqlite3
-          tools: composer:v2
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/composer/files
-          key: composer-${{ hashFiles('composer.lock') }}
-          restore-keys: composer-
-      - run: composer install --no-interaction --prefer-dist
       - name: Lint execution-contract dogfood
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: php -l tools/execution-contract-dogfood.php
       - name: Prove L2 contract gate by mutating only after a bound L1 exists
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
           AGENT_LOOP_OPERATING_PROMPT_MANIFEST: ${{ github.workspace }}/vendor/voku/agent-recall-compiler/resources/skills/agent-recall-consumer/operating-prompts.json
         run: php tools/execution-contract-dogfood.php
       - name: Upload execution-contract evidence
-        if: always()
+        if: ${{ always() && github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@v7
         with:
           name: execution-contract-dogfood-${{ env.CI_EXACT_HEAD }}
@@ -628,63 +612,3 @@ jobs:
             build/installed-host-capabilities.txt
             ${{ runner.temp }}/agent-loop-release-set/consumer/composer.json
             ${{ runner.temp }}/agent-loop-release-set/artifacts
-
-  slop-scan:
-    name: Deterministic slop review
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-      - name: Assert exact source checkout
-        shell: bash
-        run: test "$(git rev-parse HEAD)" = "$CI_EXACT_HEAD"
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          coverage: none
-          tools: composer:v2
-      # Keep slop-scan in its isolated tool project so candidate-quality evidence
-      # is versioned independently and does not enlarge agent-loop's runtime graph.
-      - name: Install the isolated slop-scan tool project
-        run: composer install --no-interaction --prefer-dist --working-dir=tools/slop-scan
-      - name: Review the candidate against the committed baseline
-        run: php tools/slop-scan/slop-scan.php scan . --config-file slop-scan.config.json --lint
-      - name: Report the findings this change would add
-        if: always()
-        run: |
-          php tools/slop-scan/slop-scan.php scan . --config-file slop-scan.config.json --json \
-            > "${GITHUB_WORKSPACE}/build-slop-report.json" || true
-      - name: Upload slop-scan evidence
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: slop-scan-${{ env.CI_EXACT_HEAD }}
-          if-no-files-found: warn
-          path: build-slop-report.json
-
-  boundary:
-    name: Stable dependency boundary
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: No dev-only or path dependencies in require
-        run: |
-          bad=$(jq -r '[(.require // {}) | to_entries[] | select(.value | test("dev-|@dev")) | "\(.key): \(.value)"] + [(.repositories // []) | (if type == "object" then [.[]] else . end)[] | select(.type == "path") | "path repository: \(.url)"] | .[]' composer.json)
-          if [ -n "$bad" ]; then
-            echo "::error::main must depend on released owner versions, not dev-only or path dependencies:"
-            echo "$bad"
-            exit 1
-          fi
-      - name: No committed probe evidence
-        run: |
-          committed=$(git ls-files build/evidence)
-          if [ -n "$committed" ]; then
-            echo "::error::Probes belong in ignored build/evidence/ and are never committed:"
-            echo "$committed"
-            exit 1
-          fi

@@ -48,8 +48,8 @@ with `agent-loop`:
 - A change that breaks agent-ui's use of a class ships in a minor release, not
   in a patch release.
 - The [downstream agent-ui workflow](architecture/supported-release-set.md#downstream-check-against-agent-ui)
-  runs agent-ui's checks against a pull request and warns about such a change
-  before the release.
+  runs agent-ui's checks against the pull request of a release and warns about
+  such a change before the tag.
 
 Downstream packages keep their own application contracts. In particular,
 `voku/agent-loop-runner` exposes `RunnerControlService`; Runner does not gain
