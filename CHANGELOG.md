@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `workflow status --all` no longer compares every file of the project with the map again for each task that waits for a decision. In a project with 20 tasks, four of them waiting, it takes 0.4 seconds instead of 0.8.
+
 ## [0.29.13] - 2027-01-02
 
 ### Changed

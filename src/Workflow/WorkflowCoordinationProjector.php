@@ -15,6 +15,7 @@ use voku\AgentKanban\Repository\BoardContextResolver;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\MapReadinessObservation;
 use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
@@ -57,6 +58,12 @@ final readonly class WorkflowCoordinationProjector
 
     /** @return array<string, mixed> */
     public function project(DateTimeImmutable $now): array
+    {
+        return MapReadinessObservation::during($this->rootPath, fn (): array => $this->view($now));
+    }
+
+    /** @return array<string, mixed> */
+    private function view(DateTimeImmutable $now): array
     {
         $unreadable = [];
         $layout = new ProjectLayout($this->rootPath);
