@@ -10,6 +10,7 @@ use DateTimeInterface;
 use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
+use voku\AgentLoop\Cli\PrintedCommands;
 use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionProfile;
 use voku\AgentLoop\Execution\ExecutionProfileName;
@@ -1745,6 +1746,7 @@ final class TaskContractStore
         if (!is_array($data) || ($data['schema_version'] ?? null) !== '1.0' || ($data['kind'] ?? null) !== 'task_contract') {
             throw new RuntimeException('Unsupported Contract schema in ' . $path . '.');
         }
+        PrintedCommands::keep($data);
         $taskId = $this->requiredString($data, 'task_id', $path);
         if ($taskId !== $expectedTaskId) {
             throw new RuntimeException('Contract task id does not match its requested task: ' . $path);
