@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "0cda4bd1fae738b4f5134d2db880a6a1",
+    "content-hash": "5b657a635f21a77daf35c18f234c3db3",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1117,16 +1117,16 @@
         },
         {
             "name": "voku/agent-map",
-            "version": "0.26.40",
+            "version": "0.26.41",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-map.git",
-                "reference": "60732ec4e08945ca53206ab0ed0b2d5559356d66"
+                "reference": "6e33a81fe41ec5b0b6b87878f640f79230fbf89a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-map/zipball/60732ec4e08945ca53206ab0ed0b2d5559356d66",
-                "reference": "60732ec4e08945ca53206ab0ed0b2d5559356d66",
+                "url": "https://api.github.com/repos/voku/agent-map/zipball/6e33a81fe41ec5b0b6b87878f640f79230fbf89a",
+                "reference": "6e33a81fe41ec5b0b6b87878f640f79230fbf89a",
                 "shasum": ""
             },
             "require": {
@@ -1190,7 +1190,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2027-01-02T01:12:28+00:00"
+            "time": "2027-01-02T07:43:34+00:00"
         },
         {
             "name": "voku/agent-recall-compiler",

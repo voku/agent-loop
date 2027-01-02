@@ -1077,7 +1077,7 @@ final readonly class ProjectLayout
      *     paths: array<string, string>,
      *     agents: array<string, array<string, string>>,
      *     recall: array{document_manifests: list<string>},
-     *     map: array{languages: list<string>|null, languages_error: string|null, readers: list<array{name: string, files: non-empty-list<string>, command?: non-empty-list<string>, server?: non-empty-list<string>}>, paths: list<string>|null, paths_error: string|null, phpstan_config: string|null}
+     *     map: array{languages: list<string>|null, languages_error: string|null, readers: list<array{name: string, files: non-empty-list<string>, command?: non-empty-list<string>, server?: non-empty-list<string>, tool?: non-empty-list<string>}>, paths: list<string>|null, paths_error: string|null, phpstan_config: string|null}
      * }
      */
     private function config(): array

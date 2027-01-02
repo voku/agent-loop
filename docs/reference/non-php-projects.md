@@ -115,6 +115,7 @@ Universal Ctags reads these. The package is `universal-ctags` on Debian, Ubuntu 
 - `files`: how the names of its files end.
 - `command`: the program and its arguments, for a language that ctags does not know or does not read well enough. Without it ctags reads the files.
 - `server`: the [language server](https://microsoft.github.io/language-server-protocol/implementors/servers/) of the language and its arguments, such as an editor uses. With it, `map callers` names who uses a declaration, and `map function-rename-plan` plans a rename. Nothing else needs it. `go`, `python` and `rust` have theirs already: `gopls`, `pyright-langserver` and `rust-analyzer`, when they are on `PATH`.
+- `tool`: instead of `server`, a program of the project for the same two commands. It gets one JSON object on its standard input and writes one, as [agent-map's documentation](https://github.com/voku/agent-map/blob/main/docs/building-a-map.md) describes. It changes no file, and when it does not know the whole answer it ends with an exit code other than 0. Then the callers are unknown and the rename is `blocked`.
 
 A name of the list above can be used too, and then the reader of the project takes its place. Only `php` cannot be replaced.
 
@@ -124,7 +125,7 @@ The command gets the paths of the files on its standard input, one a line, and w
 {"_type": "tag", "name": "total", "path": "rules/order.rule", "line": 13, "kind": "function"}
 ```
 
-The other fields, such as `end`, `scope` and `signature`, are in [agent-map's documentation](https://github.com/voku/agent-map/blob/main/docs/building-a-map.md). **The command runs in the project with every build of the map, so also when `enter` builds one or a command that reads the map renews it.** Check it as you would check a Composer script. It runs without a shell. When it fails, the map is not built and the reason is shown. The server runs in the project too, but only for those two commands.
+The other fields, such as `end`, `scope` and `signature`, are in [agent-map's documentation](https://github.com/voku/agent-map/blob/main/docs/building-a-map.md). **The command runs in the project with every build of the map, so also when `enter` builds one or a command that reads the map renews it.** Check it as you would check a Composer script. It runs without a shell. When it fails, the map is not built and the reason is shown. The server and the tool run in the project too, but only for those two commands.
 
 When the setting cannot be read, the whole declaration is invalid, as for an unknown language. `setup recommend` and the wizard then offer the language like the others.
 

@@ -34,7 +34,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: voku/agent-map
-          ref: 0.26.40
+          ref: 0.26.41
           path: build/released-agent-map
           persist-credentials: false
 
@@ -49,7 +49,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C build/released-agent-map rev-parse 'HEAD^{commit}')" = "60732ec4e08945ca53206ab0ed0b2d5559356d66"
+          test "$(git -C build/released-agent-map rev-parse 'HEAD^{commit}')" = "6e33a81fe41ec5b0b6b87878f640f79230fbf89a"
 
       - name: Run released property-removal plan through governed installed consumer
         shell: bash
@@ -82,7 +82,7 @@ jobs:
                 "url": "${GITHUB_WORKSPACE}/build/released-agent-map",
                 "options": {
                   "symlink": false,
-                  "versions": {"voku/agent-map": "0.26.40"}
+                  "versions": {"voku/agent-map": "0.26.41"}
                 }
               }
             ],
@@ -164,7 +164,7 @@ jobs:
           cd "$root"
           composer update --no-interaction --prefer-dist --no-progress --no-ansi
           composer show voku/agent-map --format=json > resolved-agent-map.json
-          jq -e '.versions | index("0.26.40") != null' resolved-agent-map.json >/dev/null
+          jq -e '.versions | index("0.26.41") != null' resolved-agent-map.json >/dev/null
 
           git init --initial-branch=main
           git config user.name 'Installed Property Removal Dogfood'
