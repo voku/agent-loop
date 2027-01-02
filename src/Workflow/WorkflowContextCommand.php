@@ -473,7 +473,7 @@ final readonly class WorkflowContextCommand
     /** @return array{id: 'interaction_mode', text: string, blocking: false, unattended: 'skip', choices: list<array{id: string, effect: string, command: string}>} */
     private function interactionQuestion(string $sessionId): array
     {
-        $command = (new RepositoryActivation($this->rootPath))->cliPath() . ' workflow interaction ' . $sessionId . ' ';
+        $command = (new RepositoryActivation($this->rootPath))->command() . ' workflow interaction ' . $sessionId . ' ';
 
         return [
             'id' => 'interaction_mode',

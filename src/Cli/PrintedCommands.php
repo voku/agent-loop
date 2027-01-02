@@ -29,6 +29,8 @@ final class PrintedCommands
     /** How many output buffers belong to the process itself and not to a caller that reads the text. */
     private static int $level = 0;
 
+    private static ?self $current = null;
+
     private readonly string $names;
 
     /** @param string $cliPath the path itself, not quoted for a shell */
@@ -54,6 +56,7 @@ final class PrintedCommands
             return;
         }
         $printed = new self($cliPath);
+        self::$current = $printed;
         PrintedCommandsFilter::attach($printed);
         if (!in_array(CommandId::tryFrom($arguments[0] ?? ''), self::TEXT_NAMESPACES, true)) {
             return;
@@ -67,6 +70,12 @@ final class PrintedCommands
     public static function bufferLevel(): int
     {
         return self::$level;
+    }
+
+    /** For a layout that depends on the length of the text or puts colors around it: what the reader will see, before it is laid out. */
+    public static function asPrinted(string $text): string
+    {
+        return self::$current?->inText($text) ?? $text;
     }
 
     public function inText(string $text): string
