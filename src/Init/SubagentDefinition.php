@@ -95,7 +95,7 @@ final readonly class SubagentDefinition
             return [$exception->getMessage()];
         }
 
-        foreach (preg_split('/\R/', $content) ?: [] as $index => $line) {
+        foreach (preg_split('/(*BSR_ANYCRLF)\R/', $content) ?: [] as $index => $line) {
             foreach (self::LOCAL_PATH_PATTERNS as $pattern) {
                 if (preg_match($pattern, $line) === 1) {
                     $errors[] = 'local client path reference found on line ' . ($index + 1) . '; use repo-relative paths instead';
@@ -250,7 +250,7 @@ final readonly class SubagentDefinition
     private static function parseFrontmatter(string $frontmatterBlock): array
     {
         $parsed = [];
-        foreach (preg_split('/\R/', $frontmatterBlock) ?: [] as $line) {
+        foreach (preg_split('/(*BSR_ANYCRLF)\R/', $frontmatterBlock) ?: [] as $line) {
             $trimmedLine = trim($line);
             if ($trimmedLine === '') {
                 continue;

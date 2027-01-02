@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow\Explanation;
 
+use voku\AgentLoop\Cli\PrintedCommands;
 use voku\AgentLoop\Presentation\HtmlPage;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionTextRenderer;
@@ -79,7 +80,7 @@ final readonly class DecisionExplanationHtmlRenderer
         return '<div class="banner banner--' . self::e($binding->status) . '" role="' . ($binding->isCurrent() ? 'status' : 'alert') . '">'
             . '<strong>' . self::e($w->text($binding->status . '.title')) . '</strong>'
             . '<p>' . self::e($w->text('cause.' . $binding->cause) . ' ' . $w->text($binding->status . '.body')) . '</p>'
-            . '<p>' . self::e($w->text('recheck')) . ' <code>agent-loop enter ' . self::e($taskId) . "</code></p></div>\n";
+            . '<p>' . self::e($w->text('recheck')) . ' <code>' . self::e(PrintedCommands::own('agent-loop enter ' . $taskId)) . "</code></p></div>\n";
     }
 
     private function authority(ExplanationWording $w, DecisionBinding $binding): string
@@ -124,7 +125,7 @@ final readonly class DecisionExplanationHtmlRenderer
             foreach ($choices as $choice) {
                 $command = $choice->optional('command');
                 $html .= '<div class="choice"><h3>' . self::e($choice->text('label')) . '</h3><p>' . self::e($choice->text('effect')) . '</p>'
-                    . ($command === null ? '' : '<pre><code>' . self::e($command) . '</code></pre>') . '</div>';
+                    . ($command === null ? '' : '<pre><code>' . self::e(PrintedCommands::own($command)) . '</code></pre>') . '</div>';
             }
             $html .= '</div>';
         }

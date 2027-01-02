@@ -466,7 +466,7 @@ final class ReleaseSetDogfood
         if (!is_string($reviewDigest) || !str_starts_with($reviewDigest, 'sha256:')) {
             throw new ReleaseSetFailure('Verified Run did not expose an exact review-report identity.');
         }
-        $acknowledgeAction = 'agent-loop finish DEMO-1 --reviewed-report-sha256 ' . $reviewDigest . ' --by <actor>';
+        $acknowledgeAction = 'vendor/bin/agent-loop finish DEMO-1 --reviewed-report-sha256 ' . $reviewDigest . ' --by <actor>';
 
         $verified = $this->frontDoor('verified_no_mutation', ['enter', 'DEMO-1', '--format=json'], [1]);
         if (($verified['mutation_ready'] ?? null) !== false) {
@@ -862,10 +862,10 @@ final class ReleaseSetDogfood
         $before = $this->recoverySignature($manifest);
         $action = $this->recoveryStep($manifest)['action'];
         $tokens = array_values(array_filter(explode(' ', $action), static fn (string $token): bool => $token !== ''));
-        if (($tokens[0] ?? null) !== 'agent-loop') {
-            throw new ReleaseSetFailure($scenario . ': canonical command did not name the agent-loop binary: ' . $action);
+        if (($tokens[0] ?? null) !== 'vendor/bin/agent-loop') {
+            throw new ReleaseSetFailure($scenario . ': canonical command did not name the installed agent-loop binary: ' . $action);
         }
-        $this->mustRun(['vendor/bin/agent-loop', ...array_slice($tokens, 1)], [0, 1, 2], $root);
+        $this->mustRun($tokens, [0, 1, 2], $root);
 
         $after = $this->recoverySignature($this->recoveryManifest($root, $projection));
         if ($after === $before) {

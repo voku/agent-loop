@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Init;
 
 use InvalidArgumentException;
+use voku\AgentLoop\Cli\PrintedCommands;
 use voku\AgentLoop\GitHooks\CommitMessageExamples;
 use voku\AgentLoop\GitHooks\GitHookConfig;
 use voku\AgentLoop\GitWorkTree;
@@ -34,7 +35,8 @@ final readonly class RepositoryActivation
     /** One entry that only the package-owned hook set installs. */
     private const string HOOK_MARKER_ENTRY = 'lib/agent-loop-hooks.sh';
 
-    private const string STANDALONE_COMMAND = 'agent-loop';
+    /** The name of the program itself: what a standalone install is called on PATH. */
+    public const string STANDALONE_COMMAND = 'agent-loop';
 
     private ?string $standaloneCommand;
 
@@ -60,24 +62,34 @@ final readonly class RepositoryActivation
         }
 
         // A repository-local CLI always wins, so a Composer install keeps its own paths.
-        return $this->isolatedToolCliPath() ?? $this->standaloneCommand ?? $expected;
+        return $this->isolatedToolCliPath() ?? $this->runningCliPath() ?? $this->standaloneCommand ?? $expected;
     }
 
     /**
      * The CLI path written into tracked project assets (skills, subagents, the instruction router), as opposed to
      * {@see cliPath()}, the command that runs here and now (#1562). A project whose composer.json declares
-     * voku/agent-loop gets the path its Composer install provides, even when that install has not run yet and the
-     * standalone binary does the projecting; otherwise a standalone run in a fresh clone would rewrite tracked
+     * voku/agent-loop, or that of one folder below tools/, gets the path its Composer install provides, even when that
+     * install has not run yet and the standalone binary does the projecting; otherwise a standalone run in a fresh clone would rewrite tracked
      * assets to the bare command and the next Composer-side sync would rewrite them back.
      */
     public function projectedCliPath(): string
     {
         $cliPath = $this->cliPath();
-        if ($cliPath !== $this->standaloneCommand || !$this->declaresComposerDependency()) {
+        if ($cliPath !== $this->standaloneCommand) {
             return $cliPath;
         }
+        if (self::declaresAgentLoop($this->composerManifest('composer.json'))) {
+            return $this->isRootPackage() ? 'bin/agent-loop' : 'vendor/bin/agent-loop';
+        }
+        $tools = [];
+        foreach (glob($this->absolute('tools/*/composer.json')) ?: [] as $manifest) {
+            $manifest = PathResolver::relativeTo($this->rootPath, $manifest);
+            if (self::declaresAgentLoop($this->composerManifest($manifest))) {
+                $tools[] = dirname($manifest) . '/vendor/bin/agent-loop';
+            }
+        }
 
-        return $this->isRootPackage() ? 'bin/agent-loop' : 'vendor/bin/agent-loop';
+        return count($tools) === 1 ? $tools[0] : $cliPath;
     }
 
     public function cliAvailable(): bool
@@ -136,10 +148,16 @@ final readonly class RepositoryActivation
         return $tokens;
     }
 
+    /** {@see cliPath()} as the first word of a shell command. The path itself is for a file check or a process without a shell. */
+    public function command(): string
+    {
+        return PrintedCommands::shellWord($this->cliPath());
+    }
+
     /** @return non-empty-string */
     public function syncGitHooksCommand(): string
     {
-        return $this->cliPath() . ' ' . implode(' ', ['setup', 'sync-githooks', ...$this->syncGitHooksTokens()]);
+        return $this->command() . ' ' . implode(' ', ['setup', 'sync-githooks', ...$this->syncGitHooksTokens()]);
     }
 
     /**
@@ -158,7 +176,7 @@ final readonly class RepositoryActivation
 
     public function installAssetsCommand(): string
     {
-        return $this->cliPath() . ' setup install-assets --agent=<' . implode('|', InitAgent::canonicalNames()) . '>'
+        return $this->command() . ' setup install-assets --agent=<' . implode('|', InitAgent::canonicalNames()) . '>'
             . $this->installAssetsGitSuffix();
     }
 
@@ -234,7 +252,7 @@ final readonly class RepositoryActivation
 
         return $where . '; pointing core.hooksPath at ' . $hooksDir . ' would disable them. '
             . 'Whose hooks run is the repository owner\'s decision: either review them, then run git config core.hooksPath ' . $hooksDir
-            . ' and ' . ($hooksDir === $this->gitHooksDirectory() ? $this->syncGitHooksCommand() : $this->cliPath() . ' setup sync-githooks --hooks-dir=' . $hooksDir)
+            . ' and ' . ($hooksDir === $this->gitHooksDirectory() ? $this->syncGitHooksCommand() : $this->command() . ' setup sync-githooks --hooks-dir=' . $hooksDir)
             . '; or keep them and remove ' . self::HOOK_POLICY_FILE . ' so this repository stops declaring agent-loop Git hooks';
     }
 
@@ -375,7 +393,7 @@ final readonly class RepositoryActivation
 
         return InitCheckResult::warn(
             'Git hook rules: ' . count($problems) . ' example(s) do not behave as declared (first: ' . $problems[0]
-            . '); run ' . $this->cliPath() . ' githooks verify',
+            . '); run ' . $this->command() . ' githooks verify',
         );
     }
 
@@ -534,6 +552,72 @@ final readonly class RepositoryActivation
         return self::STANDALONE_COMMAND;
     }
 
+    /** The path of the standalone launcher that runs now, when its name is not a command on PATH. */
+    public static function launcherOutsidePath(): ?string
+    {
+        if (self::runningStandaloneCommand() === null) {
+            return null;
+        }
+        foreach (explode(PATH_SEPARATOR, (string) getenv('PATH')) as $directory) {
+            if ($directory !== '' && is_executable($directory . '/' . self::STANDALONE_COMMAND)) {
+                return null;
+            }
+        }
+        $launcher = dirname(\Phar::running(false)) . '/' . self::STANDALONE_COMMAND;
+
+        return is_executable($launcher) ? $launcher : null;
+    }
+
+    /** How a fresh clone gets the CLI that the project files name. */
+    public function installInstruction(): string
+    {
+        $cliPath = $this->projectedCliPath();
+
+        return match (true) {
+            $cliPath === self::STANDALONE_COMMAND => 'install it as https://github.com/voku/agent-loop/blob/main/docs/standalone.md says',
+            str_ends_with($cliPath, '/vendor/bin/agent-loop') => 'run `composer install --working-dir=' . dirname($cliPath, 3) . '`',
+            default => 'run `composer install`',
+        };
+    }
+
+    /** The Composer command that adds a package where agent-loop itself is installed. */
+    public function composerRequireDev(string $package): string
+    {
+        $cliPath = $this->projectedCliPath();
+
+        return 'composer require --dev ' . $package
+            . (str_ends_with($cliPath, '/vendor/bin/agent-loop') ? ' --working-dir=' . dirname($cliPath, 3) : '');
+    }
+
+    /**
+     * The program that runs now, when it was started from a folder of this project that no rule above knows, such as
+     * a shared tools/vendor/bin. What is running exists, which a guess does not.
+     */
+    private function runningCliPath(): ?string
+    {
+        $script = $_SERVER['argv'][0] ?? null;
+        if (!is_string($script) || basename($script) !== 'agent-loop' || !is_file($script)) {
+            return null;
+        }
+        $directory = realpath(dirname($script));
+        $root = realpath($this->rootPath);
+
+        if (!is_string($directory) || !is_string($root) || !str_starts_with($directory . '/', $root . '/')) {
+            return null;
+        }
+
+        // In the root itself the bare name would mean the program on PATH.
+        return $directory === $root ? './agent-loop' : substr($directory . '/agent-loop', strlen($root) + 1);
+    }
+
+    /** The absolute directory of the Composer project that only installs agent-loop, such as tools/agent-loop, or null. */
+    public static function toolDirectory(string $rootPath): ?string
+    {
+        $cliPath = (new self($rootPath))->isolatedToolCliPath();
+
+        return $cliPath === null ? null : PathResolver::join($rootPath, dirname($cliPath, 3));
+    }
+
     private function isolatedToolCliPath(): ?string
     {
         $matches = glob($this->absolute('tools/*/vendor/bin/agent-loop'));
@@ -551,13 +635,16 @@ final readonly class RepositoryActivation
 
     private function isRootPackage(): bool
     {
-        return ($this->composerManifest()['name'] ?? null) === 'voku/agent-loop';
+        return ($this->composerManifest('composer.json')['name'] ?? null) === 'voku/agent-loop';
     }
 
-    /** Whether composer.json is voku/agent-loop itself or requires it, in `require` or `require-dev`. */
-    private function declaresComposerDependency(): bool
+    /**
+     * Whether a composer.json is voku/agent-loop itself or requires it, in `require` or `require-dev`.
+     *
+     * @param array<mixed> $manifest
+     */
+    private static function declaresAgentLoop(array $manifest): bool
     {
-        $manifest = $this->composerManifest();
         if (($manifest['name'] ?? null) === 'voku/agent-loop') {
             return true;
         }
@@ -572,9 +659,9 @@ final readonly class RepositoryActivation
     }
 
     /** @return array<mixed> the decoded composer.json, or an empty array when it is missing or unreadable */
-    private function composerManifest(): array
+    private function composerManifest(string $relativePath): array
     {
-        $composerFile = $this->absolute('composer.json');
+        $composerFile = $this->absolute($relativePath);
         if (!is_file($composerFile)) {
             return [];
         }

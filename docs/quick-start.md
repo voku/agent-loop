@@ -60,7 +60,7 @@ transcript below.
 ### Install and set up the host
 
 ```bash
-composer require --dev voku/agent-loop
+composer require --dev "voku/agent-loop:^0.29"
 vendor/bin/agent-loop setup scaffold --prefix=EMAIL --agent=claude
 vendor/bin/agent-loop setup host-status --agent=claude --format=json
 ```
@@ -73,6 +73,21 @@ Use the host you actually use. The observed run chose its card prefix in the
 running it, `host-status` reported `next_action_kind=none`. Start a fresh host
 session afterwards: asset projection does not prove that a host has loaded the
 assets.
+
+#### In a folder of its own
+
+For a project whose own PHP is older than 8.3, or whose packages conflict with the ones of agent-loop. The machine needs
+PHP 8.3+ with `pdo_sqlite`; the project keeps its version.
+
+```bash
+mkdir -p tools/agent-loop
+composer require --dev --working-dir=tools/agent-loop "voku/agent-loop:^0.29"
+echo '/tools/*/vendor/' >> .gitignore
+tools/agent-loop/vendor/bin/agent-loop setup scaffold --prefix=EMAIL --agent=claude
+```
+
+Commit `tools/agent-loop/composer.json` and its `composer.lock`. A fresh clone then runs
+`composer install --working-dir=tools/agent-loop`. Start every command in the project, not in `tools/agent-loop`.
 
 ### First setup without a preferences interview
 

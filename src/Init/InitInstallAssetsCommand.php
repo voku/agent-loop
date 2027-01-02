@@ -54,6 +54,11 @@ final readonly class InitInstallAssetsCommand
         }
 
         $withHooks = OptionTokens::hasFlag($tokens, 'with-hooks');
+        if ($withHooks && !self::phpOnPath()) {
+            echo '[FAIL] install assets: the host hooks are PHP programs, and there is no php on PATH. Install PHP, or leave out --with-hooks.' . "\n";
+
+            return 1;
+        }
         if ($withHooks && !$agent->isAll() && !in_array($agent->canonicalName(), ['codex', 'claude'], true)) {
             echo '[FAIL] install assets: --with-hooks is only supported for codex, claude, or all.' . "\n";
 
@@ -215,7 +220,7 @@ final readonly class InitInstallAssetsCommand
 
         echo $withHooks
             ? '[IMPORTANT] install assets: executable host hooks were explicitly requested with --with-hooks.' . "\n"
-            : '[INFO] install assets: executable host hooks were not registered; rerun with --with-hooks to opt in.' . "\n";
+            : '[INFO] install assets: executable host hooks were not registered; ' . (self::phpOnPath() ? 'rerun with --with-hooks to opt in.' : 'they need php on PATH.') . "\n";
 
         if (in_array('codex', $agents, true) && !$this->codexConfigNamesSkillDescriptions()) {
             echo '[INFO] install assets: Codex 0.176.0 and later show the model skill names without their descriptions. '
@@ -358,5 +363,16 @@ final readonly class InitInstallAssetsCommand
         }
 
         return null;
+    }
+
+    private static function phpOnPath(): bool
+    {
+        foreach (explode(PATH_SEPARATOR, (string) getenv('PATH')) as $directory) {
+            if ($directory !== '' && is_executable($directory . '/php')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

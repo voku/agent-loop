@@ -872,7 +872,7 @@ final readonly class WorkflowCloseReadinessInspector
 
     private static function oneLine(string $text): string
     {
-        $line = trim((string) preg_replace('/\s*\R\s*/', ' | ', trim($text)));
+        $line = trim((string) preg_replace('/(*BSR_ANYCRLF)\s*\R\s*/', ' | ', trim($text)));
 
         return mb_strlen($line) > 500 ? mb_substr($line, 0, 497) . '...' : $line;
     }

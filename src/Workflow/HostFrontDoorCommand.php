@@ -1929,7 +1929,14 @@ final readonly class HostFrontDoorCommand
         }
         $unexpected = $this->unexpectedFastPathTouchedFiles($contract, $diff);
         if ($unexpected !== []) {
-            return sprintf('Fast-path scope violated: modified undeclared file(s): %s. Undo your change there and run finish again, or escalate %s', implode(', ', $unexpected), $escalation);
+            // Git does not say whose work a change is. Undoing a file that came from another branch takes that work out of
+            // the result, and no later merge brings it back.
+            return sprintf(
+                'Fast-path scope violated: modified undeclared file(s): %s. Undo your change there and run finish again, but keep work that came from another branch, such as by a merge, a pull or a rebase: `git log -p %s.. -- :/<file>` shows where a change comes from. To keep a change, escalate %s',
+                implode(', ', $unexpected),
+                substr((string) $contract->baseCommit, 0, 12),
+                $escalation,
+            );
         }
         $uncounted = array_keys($diff->lineCounts, null, true);
         if ($uncounted !== []) {
@@ -2958,6 +2965,10 @@ final readonly class HostFrontDoorCommand
         }
 
         $baseCommit = GitWorkTree::headCommit($this->rootPath);
+        if ($baseCommit === null) {
+            // finish reads the change from Git: without a commit it refused after the work was done.
+            throw new InvalidArgumentException(GitWorkTree::missingCommit($this->rootPath) . ' quick created no Contract; run the same command again afterwards.');
+        }
         // quick selects manual; a committed required reviewer, or a review section that cannot be read, forbids
         // that, so refuse here, while a retry still finds no Contract.
         $required = (new InitReviewPolicySettings($this->rootPath))->committedRequiredReviewers($baseCommit);
