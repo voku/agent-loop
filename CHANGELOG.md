@@ -4,6 +4,16 @@
 
 - `--help` and `-h` show the help of a `workflow`, `repair` or `pipeline` command also after a task id. Before, `workflow plan <task-id> --help` failed with `Unknown option: --help`, and `repair <task-id> --help` and `pipeline run <task-id> --help` did their work instead.
 
+## [0.29.11] - 2027-01-02
+
+### Added
+
+- `map callers` and `map function-rename-plan` work for Go, Python and Rust when their language server is installed (`gopls`, `pyright-langserver`, `rust-analyzer`). `server` in `map.readers` names the server of any other language.
+
+### Changed
+
+- Requires `voku/agent-map` 0.26.40. An existing map is renewed once, by `map refresh` or by the next command that needs a current one.
+
 ## [0.29.10] - 2027-01-02
 
 ### Added
