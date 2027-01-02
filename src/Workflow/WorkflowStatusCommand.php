@@ -7,7 +7,6 @@ namespace voku\AgentLoop\Workflow;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use Throwable;
-use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\AgentOutput;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Presentation\TerminalText;
@@ -76,7 +75,7 @@ final readonly class WorkflowStatusCommand
 
             return $manifest->state === 'blocked' ? 2 : 0;
         } catch (Throwable $exception) {
-            if (OptionTokens::wantsJson($args)) {
+            if (self::wantsJson($args)) {
                 $candidate = $args[0] ?? null;
                 $taskIdVal = is_string($candidate) && !str_starts_with($candidate, '-') ? $candidate : null;
                 echo json_encode([
@@ -140,7 +139,7 @@ final readonly class WorkflowStatusCommand
 
             return 0;
         } catch (Throwable $exception) {
-            if (OptionTokens::wantsJson($args)) {
+            if (self::wantsJson($args)) {
                 echo json_encode([
                     'schema_version' => '1.0',
                     'command' => 'workflow status',
@@ -728,6 +727,36 @@ final readonly class WorkflowStatusCommand
         }
 
         return ['format' => $format, 'expect' => $expect, 'details' => $details];
+    }
+
+    /** @param list<string> $args */
+    private static function wantsJson(array $args): bool
+    {
+        // Keep the last recognised format, as parseOptions does on successful requests.
+        $format = 'text';
+        foreach ($args as $index => $token) {
+            if ($token === '--json') {
+                $format = 'json';
+                continue;
+            }
+            if ($token === '--toon') {
+                $format = 'toon';
+                continue;
+            }
+            $value = match (true) {
+                str_starts_with($token, '--format=') => substr($token, strlen('--format=')),
+                $token === '--format' => $args[$index + 1] ?? null,
+                default => null,
+            };
+            if ($value !== null) {
+                $value = strtolower(trim($value));
+                if (in_array($value, ['text', 'json', 'toon'], true)) {
+                    $format = $value;
+                }
+            }
+        }
+
+        return $format === 'json';
     }
 
     /** @return 'text'|'json'|'toon' */
