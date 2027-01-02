@@ -65,9 +65,9 @@ final class PrintedCommandsTest extends TestCase
             $decoded = json_decode($printed->inJson(json_encode($answer, $flags | JSON_THROW_ON_ERROR)), true, 512, JSON_THROW_ON_ERROR);
 
             self::assertSame([
-                'next_action' => 'tools/a "b"/vendor/bin/agent-loop enter A-1',
+                'next_action' => '\'tools/a "b"/vendor/bin/agent-loop\' enter A-1',
                 'next_action_invocation' => ['executable' => 'tools/a "b"/vendor/bin/agent-loop', 'arguments' => ['enter', 'agent-loop setup']],
-                'message' => "Two lines\ntools/a \"b\"/vendor/bin/agent-loop setup migrate",
+                'message' => "Two lines\n'tools/a \"b\"/vendor/bin/agent-loop' setup migrate",
                 'goal' => $answer['goal'],
                 'owner' => 'agent-loop',
             ], $decoded);
@@ -78,17 +78,19 @@ final class PrintedCommandsTest extends TestCase
     public function testTheNextActionRunsAsItIsPrinted(string $cli): void
     {
         $this->install($cli);
+        $word = PrintedCommands::shellWord($cli);
 
         $answer = $this->agentLoop($cli, ['enter', 'A-1', '--format=json']);
         $payload = json_decode($answer->getOutput(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($payload);
         self::assertIsArray($payload['next_action_invocation'] ?? null);
         self::assertSame($cli, $payload['next_action_invocation']['executable'] ?? null);
+        self::assertSame(0, (new Process([$cli, '--version'], $this->root))->run(), 'The executable starts without a shell.');
         self::assertIsString($payload['next_action'] ?? null);
-        self::assertStringStartsWith($cli . ' workflow plan A-1 ', $payload['next_action']);
+        self::assertStringStartsWith($word . ' workflow plan A-1 ', $payload['next_action']);
 
         $text = $this->agentLoop($cli, ['enter', 'A-1'])->getOutput();
-        self::assertStringContainsString("\nNext: " . $cli . ' workflow plan A-1 ', $text);
+        self::assertStringContainsString("\nNext: " . $word . ' workflow plan A-1 ', $text);
     }
 
     public function testAProjectWithoutItsOwnInstallKeepsThePlainName(): void
@@ -103,14 +105,15 @@ final class PrintedCommandsTest extends TestCase
     public function testARefusalNamesACommandThatExists(string $cli): void
     {
         $this->install($cli);
+        $word = PrintedCommands::shellWord($cli);
         mkdir($this->root . '/.agent-loop/todo', 0o775, true);
         file_put_contents($this->root . '/.agent-loop/todo/kanban.config.json', '{"projectPrefix":"A","legacyCardDirectory":"cards"}');
 
         $refusal = $this->agentLoop($cli, ['enter', 'A-1'])->getErrorOutput();
-        self::assertStringContainsString('Next: ' . $cli . ' setup migrate ', $refusal);
-        self::assertStringContainsString('"' . $cli . ' setup migrate"', $this->agentLoop($cli, ['board', 'summary'])->getErrorOutput());
+        self::assertStringContainsString('Next: ' . $word . ' setup migrate ', $refusal);
+        self::assertStringContainsString('"' . $word . ' setup migrate"', $this->agentLoop($cli, ['board', 'summary'])->getErrorOutput());
 
-        self::assertSame(0, $this->agentLoop($cli, ['setup', 'migrate'])->getExitCode());
+        self::assertSame(0, Process::fromShellCommandline($word . ' setup migrate', $this->root)->run(), 'The printed command runs in a shell.');
         self::assertSame(0, $this->agentLoop($cli, ['board', 'summary'])->getExitCode());
     }
 
@@ -120,6 +123,7 @@ final class PrintedCommandsTest extends TestCase
         yield 'with Composer' => ['vendor/bin/agent-loop'];
         yield 'as a tool of its own' => ['tools/agent-loop/vendor/bin/agent-loop'];
         yield 'together with other tools' => ['tools/vendor/bin/agent-loop'];
+        yield 'in a folder with a space' => ['tools/agent loop/vendor/bin/agent-loop'];
         yield 'with a Composer bin plugin' => ['vendor-bin/agent-loop/vendor/bin/agent-loop'];
     }
 
