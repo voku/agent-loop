@@ -3,7 +3,7 @@ name: PHP project onboarding skill dogfood
 on:
   pull_request:
     paths:
-      - 'resources/skills/agent-loop-php-setup/**'
+      - 'resources/skills/agent-loop-setup/**'
       - 'src/Init/**'
       - 'tests/InitInstallAssetsCommandTest.php'
       - 'tests/FirstPartyWorkflowAssetsInitTest.php'
@@ -87,8 +87,8 @@ jobs:
           printf '{"version":1,"prompting":{"language":"de-DE"}}\n' > "$consumer/.agent-loop/init.json"
           # Install the current checked-out package into an independent PHP project.
           composer update --working-dir="$consumer" --no-interaction --prefer-dist --no-scripts --no-plugins --no-progress > "$proof/composer-install.log"
-          test -f "$consumer/vendor/voku/agent-loop/resources/skills/agent-loop-php-setup/SKILL.md"
-          cmp "$GITHUB_WORKSPACE/resources/skills/agent-loop-php-setup/SKILL.md" "$consumer/vendor/voku/agent-loop/resources/skills/agent-loop-php-setup/SKILL.md"
+          test -f "$consumer/vendor/voku/agent-loop/resources/skills/agent-loop-setup/SKILL.md"
+          cmp "$GITHUB_WORKSPACE/resources/skills/agent-loop-setup/SKILL.md" "$consumer/vendor/voku/agent-loop/resources/skills/agent-loop-setup/SKILL.md"
           (cd "$consumer" && find . -path ./vendor -prune -o -type f -print0 | sort -z | xargs -0 sha256sum) > "$proof/before.sha256"
           (
             cd "$consumer"
@@ -114,7 +114,7 @@ jobs:
             cd "$consumer"
             php vendor/bin/agent-loop setup install-assets --agent=codex --dry-run > "$proof/install-preview.log"
           )
-          grep -F 'install agent-loop-php-setup' "$proof/install-preview.log"
+          grep -F 'install agent-loop-setup' "$proof/install-preview.log"
           # Exercise the output in the installed PHP consumer without a global CLI.
           recommendation="$(jq -r '.next_actions[0]' "$proof/recommend.json")"
           test "$recommendation" = 'vendor/bin/agent-loop setup sync-tools --dry-run'
@@ -129,8 +129,8 @@ jobs:
             cd "$consumer"
             php vendor/bin/agent-loop setup install-assets --agent=codex > "$proof/install.log"
           )
-          test -f "$consumer/.codex/skills/agent-loop-php-setup/SKILL.md"
-          cmp "$consumer/vendor/voku/agent-loop/resources/skills/agent-loop-php-setup/SKILL.md" "$consumer/.codex/skills/agent-loop-php-setup/SKILL.md"
+          test -f "$consumer/.codex/skills/agent-loop-setup/SKILL.md"
+          cmp "$consumer/vendor/voku/agent-loop/resources/skills/agent-loop-setup/SKILL.md" "$consumer/.codex/skills/agent-loop-setup/SKILL.md"
           test ! -e "$consumer/UNEXPECTED_EXECUTION"
           test ! -e "$consumer/.codex/hooks.json"
           test ! -e "$consumer/tools/slop-scan/vendor"
