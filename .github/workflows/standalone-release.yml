@@ -3,7 +3,8 @@ name: Standalone distribution
 # Builds the standalone agent-loop distribution: agent-loop.phar (built once), a static PHP
 # CLI per platform (static-php-cli, pinned and checksum-verified) and the launcher. Every
 # archive is acceptance-tested without a host PHP or Composer before it is uploaded. A release
-# tag publishes the archives, SHA256SUMS and build provenance attestations.
+# tag publishes the archives, the sources of the runtime's LGPL parts, SHA256SUMS and build
+# provenance attestations.
 # Installation and verification: docs/standalone.md.
 
 on:
@@ -252,6 +253,19 @@ jobs:
             find . -maxdepth 7 \( -iname '*licen*' -o -iname 'copying*' -o -iname 'notice*' \) -not -path './spc*' | head -200
             exit 1
           fi
+      # PHP with its libmbfl, and libiconv, are linked into runtime/php under the LGPL: whoever gets the runtime can
+      # get their source. Exactly the files this build used, from one platform: the others use the same.
+      - name: Keep the sources of the LGPL parts
+        if: matrix.platform == 'linux-x86_64' && steps.cache.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}/spc
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out/sources"
+          mkdir -p "$out"
+          for component in php-src libiconv; do
+            file=$(jq -er --arg component "$component" '.[$component].source.filename' downloads/.cache.json)
+            cp "downloads/$file" "$out/"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: runtime-${{ matrix.platform }}
@@ -420,6 +434,30 @@ jobs:
           tar -C "$RUNNER_TEMP/dist" -czf "$RUNNER_TEMP/archive/$archive" agent-loop
           (cd "$RUNNER_TEMP/archive" && shasum -a 256 "$archive" | tee -a "$GITHUB_STEP_SUMMARY")
           echo "ARCHIVE=$RUNNER_TEMP/archive/$archive" >> "$GITHUB_ENV"
+      - name: Assemble the source archive
+        if: matrix.platform == 'linux-x86_64'
+        env:
+          RELEASE_VERSION: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_VERSION:-dev-${GITHUB_SHA:0:12}}"
+          name="agent-loop-$version-runtime-sources"
+          mkdir -p "$RUNNER_TEMP/src/$name"
+          cp "$RUNNER_TEMP"/runtime/sources/* tools/standalone/SOURCES.md .github/workflows/standalone-release.yml "$RUNNER_TEMP/src/$name/"
+          php=$("$RUNNER_TEMP/dist/agent-loop/runtime/php" -n -r 'echo PHP_VERSION;')
+          iconv=$("$RUNNER_TEMP/dist/agent-loop/runtime/php" -n -r 'echo ICONV_VERSION;')
+          # The sources have to be those of the PHP in the archives.
+          for file in "php-$php.tar.*" "libiconv-$iconv*.tar.*"; do
+            compgen -G "$RUNNER_TEMP/src/$name/$file" || { echo "No source $file for the built runtime" >&2; ls "$RUNNER_TEMP/src/$name" >&2; exit 1; }
+          done
+          tar -C "$RUNNER_TEMP/src" -czf "$RUNNER_TEMP/archive/$name.tar.gz" "$name"
+          (cd "$RUNNER_TEMP/archive" && shasum -a 256 "$name.tar.gz" | tee -a "$GITHUB_STEP_SUMMARY")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: matrix.platform == 'linux-x86_64'
+        with:
+          name: archive-sources
+          path: ${{ runner.temp }}/archive/agent-loop-*-runtime-sources.tar.gz
+          if-no-files-found: error
       - name: Unpack the archive for acceptance
         run: |
           set -euo pipefail
@@ -496,7 +534,7 @@ jobs:
           set -euo pipefail
           sha256sum agent-loop-*.tar.gz > SHA256SUMS
           cat SHA256SUMS | tee -a "$GITHUB_STEP_SUMMARY"
-          [ "$(wc -l < SHA256SUMS)" -eq 3 ] || { echo "Expected three archives" >&2; exit 1; }
+          [ "$(wc -l < SHA256SUMS)" -eq 4 ] || { echo "Expected three archives and their sources" >&2; exit 1; }
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/release/agent-loop-*.tar.gz
