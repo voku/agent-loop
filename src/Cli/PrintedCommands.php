@@ -58,10 +58,15 @@ final class PrintedCommands
         if (!in_array(CommandId::tryFrom($arguments[0] ?? ''), self::TEXT_NAMESPACES, true)) {
             return;
         }
-        $json = OptionTokens::wantsJson($arguments);
+        $json = null;
         self::$level = ob_get_level() + 1;
         // One output at a time, held back never: a prompt without a line end has to be read before it is answered.
-        ob_start(static fn (string $output): string => $json ? $printed->inJson($output) : $printed->inText($output), 1);
+        ob_start(static function (string $output) use ($printed, &$json): string {
+            // The output itself says what it is: each command reads its options in its own way.
+            $json ??= trim($output) === '' ? null : str_starts_with(ltrim($output), '{');
+
+            return $json === true ? $printed->inJson($output) : $printed->inText($output);
+        }, 1);
     }
 
     public static function bufferLevel(): int
