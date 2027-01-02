@@ -856,8 +856,7 @@ final readonly class RepositorySetupService
             $next = ['kind' => RepositorySetupNextActionKind::HOST_WORK, 'action' => $otherVersion];
         }
         if ($next['kind'] === RepositorySetupNextActionKind::NONE) {
-            // Before the commit step: the Git hooks call the command too.
-            $next = $this->linkAction($link) ?? $this->firstUseAction($host, $policy['path']) ?? $next;
+            $next = $this->firstUseAction($host, $policy['path'], $link) ?? $next;
         }
 
         return new RepositorySetupProjection(
@@ -1343,15 +1342,6 @@ final readonly class RepositorySetupService
         return !is_array($decoded) || ($decoded['agent'] ?? null) === $host;
     }
 
-    /** @return array{kind:RepositorySetupNextActionKind,action:non-empty-string}|null */
-    private function linkAction(?string $link): ?array
-    {
-        return $link === null ? null : [
-            'kind' => RepositorySetupNextActionKind::HOST_WORK,
-            'action' => $link . ' (this writes outside the project: ask the developer once whether you may).',
-        ];
-    }
-
     /**
      * The first-use steps after the host setup converged, or null when there are none. A repository that was never
      * scaffolded gets `setup scaffold` with a board prefix derived from the repository; once scaffolded, the setup
@@ -1361,7 +1351,7 @@ final readonly class RepositorySetupService
      *
      * @return array{kind:RepositorySetupNextActionKind,action:non-empty-string}|null
      */
-    private function firstUseAction(string $host, ?string $policyPath): ?array
+    private function firstUseAction(string $host, ?string $policyPath, ?string $link): ?array
     {
         if (GitWorkTree::ignores($this->rootPath, ProjectLayout::CONFIG_RELATIVE)) {
             return null;
@@ -1410,6 +1400,8 @@ final readonly class RepositorySetupService
         if ($setup === []) {
             return null;
         }
+        // No step of its own: whoever does not want the link still gets through the setup.
+        $linkFirst = $link === null ? '' : ' Before the commit, because Git hooks need it too, ask the developer once about this, since it writes outside the project: ' . $link;
         $setupList = implode(', ', array_values(array_filter($setupRoots, static fn (string $root): bool => isset($setup[$root]))));
         if ($other !== []) {
             $shown = array_slice($other, 0, 10);
@@ -1420,7 +1412,7 @@ final readonly class RepositorySetupService
                 'action' => 'Ask the developer once how to commit the Agent Loop setup: ' . $setupList
                     . ' are uncommitted together with other changes (' . implode(', ', $shown) . $more . '). '
                     . 'Commit only the setup paths, and only with the developer\'s authorization; a setup default never authorizes a commit.'
-                    . $this->commitPolicyQuestion(),
+                    . $this->commitPolicyQuestion() . $linkFirst,
             ];
         }
 
@@ -1428,7 +1420,7 @@ final readonly class RepositorySetupService
             'kind' => RepositorySetupNextActionKind::HOST_WORK,
             'action' => 'Commit the Agent Loop setup so a Contract\'s base commit contains it: commit only ' . $setupList
                 . ', and only if the developer already authorized commits; otherwise ask the developer once whether you may.'
-                . $this->commitPolicyQuestion() . ' A setup default never authorizes a commit.',
+                . $this->commitPolicyQuestion() . ' A setup default never authorizes a commit.' . $linkFirst,
         ];
     }
 

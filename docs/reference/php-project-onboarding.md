@@ -8,13 +8,15 @@ This guide is for the project developer and the coding host. The skill source is
 
 Give your existing coding agent this task, without manually mapping PHPStan or PHP-CS-Fixer settings:
 
-> Set up voku/agent-loop for this PHP repository. If it is not installed, inspect our Composer setup and propose the smallest safe development dependency change first. Once available, run `setup recommend --format=json`, inspect our actual PHP tooling and scripts, preview the host installation, and use `agent-loop-setup` to produce and execute an approved setup plan. Preserve existing exclusions, validation gates and project instructions. Do not execute unknown PHP configs or install hooks without permission. Verify the result.
+> Set up voku/agent-loop for this PHP repository. If it is not installed, propose one of the two ways of its README first: the standalone distribution for production code, a folder of its own (`tools/agent-loop`) for an open source project. Once available, run `setup recommend --format=json`, inspect our actual PHP tooling and scripts, preview the host installation, and use `agent-loop-setup` to produce and execute an approved setup plan. Preserve existing exclusions, validation gates and project instructions. Do not execute unknown PHP configs or install hooks without permission. Verify the result.
 
 The **coding agent**, not the developer, performs discovery and proposes the work. The developer authorizes the dependency change, managed-file changes and privileged or executable integrations where required.
 
 ## First-time bootstrap (commands the agent can run)
 
-From the PHP project root, the agent uses the project's normal Composer process after approval:
+The README says [how to install agent-loop](../../README.md#start-a-repository). The commands below are those of a project that has
+it in its own `vendor/`; with the standalone the program is `agent-loop`, with a folder of its own
+`tools/agent-loop/vendor/bin/agent-loop`. After approval, from the PHP project root:
 
 ```bash
 composer require --dev "voku/agent-loop:^0.29"

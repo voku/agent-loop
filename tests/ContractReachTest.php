@@ -54,6 +54,22 @@ final class ContractReachTest extends TestCase
         self::assertSame([], (new ContractReach($this->root))->of(['src/Core', 'src/Invoice.php'])['outside']);
     }
 
+    public function testUsersBeyondTheSearchedStepsAreReportedAsMissing(): void
+    {
+        foreach (['First' => 'Invoice::sum', 'Second' => 'First::run', 'Third' => 'Second::run'] as $class => $uses) {
+            file_put_contents($this->root . '/src/' . $class . '.php', "<?php\n\nnamespace App;\n\nfinal class " . $class . ' { public static function run(): int { return ' . $uses . "(); } }\n");
+        }
+        $this->map();
+        $reach = fn (string ...$scope): array => array_intersect_key((new ContractReach($this->root))->of(array_values($scope)), ['outside' => true, 'truncated' => true]);
+
+        // Third uses Second, which is the last step of the search.
+        self::assertSame(['outside' => ['src/First.php', 'src/Second.php'], 'truncated' => true], $reach('src/Invoice.php'));
+        self::assertSame(['outside' => ['src/Second.php', 'src/Third.php'], 'truncated' => false], $reach('src/First.php'));
+        // Third is too far from Invoice, but the other path of the scope finds it.
+        self::assertSame(['outside' => ['src/Second.php', 'src/Third.php'], 'truncated' => false], $reach('src/Invoice.php', 'src/First.php'));
+        self::assertSame(['outside' => ['src/Second.php'], 'truncated' => false], $reach('src/Invoice.php', 'src/First.php', 'src/Third.php'));
+    }
+
     public function testAMapThatIsMissingDamagedOrOldIsNoAnswerThatNothingDependsOnIt(): void
     {
         self::assertSame('missing', (new ContractReach($this->root))->of(['src/Core'])['map']);

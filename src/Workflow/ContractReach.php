@@ -25,6 +25,7 @@ final readonly class ContractReach
     /** Files whose dependents are looked up for one Contract; each costs a walk through the whole map. */
     public const int MAXIMUM_FILES = 40;
 
+    /** Steps from a changed file to its users. Who uses those is not named, only reported as `truncated`. */
     private const int DEPTH = 2;
 
     private const int MAXIMUM_NODES = 60;
@@ -52,14 +53,14 @@ final readonly class ContractReach
                 return ['map' => 'missing', ...$none];
             }
             $index = (new IndexReader())->readForRoot($path, $this->rootPath);
-            $entries = $this->entries($index, $scope);
+            [$entries, $truncated] = $this->entries($index, $scope);
 
             return [
                 'map' => $index->staleEntries() === [] ? 'current' : 'stale',
                 'mapped' => count($index->files),
                 'entries' => $entries,
                 'outside' => self::sorted(array_merge(...array_column($entries, 'outside'))),
-                'truncated' => in_array(true, array_column($entries, 'truncated'), true),
+                'truncated' => $truncated,
             ];
         } catch (Throwable) {
             return ['map' => 'unreadable', ...$none];
@@ -69,7 +70,7 @@ final readonly class ContractReach
     /**
      * @param list<string> $scope
      *
-     * @return list<ReachEntry>
+     * @return array{list<ReachEntry>, bool} the second one tells whether all entries together can miss a file
      */
     private function entries(AgentMapIndex $index, array $scope): array
     {
@@ -77,7 +78,8 @@ final readonly class ContractReach
         $analyzer = new ImpactAnalyzer();
         $typed = !str_ends_with($index->backend, '+structural-only');
         $left = self::MAXIMUM_FILES;
-        $entries = [];
+        $entries = $near = $beyond = [];
+        $limited = false;
         foreach ($scope as $path) {
             $own = ApprovedScope::fromEntries([$path]);
             $answers = [];
@@ -88,18 +90,28 @@ final readonly class ContractReach
             }
             $looked = array_slice($answers, 0, $left, true);
             $left -= count($looked);
-            $reached = [];
+            $reached = $found = $further = [];
             $uncertain = in_array(false, $answers, true);
             $truncated = count($looked) < count($answers);
             foreach (array_keys($looked) as $file) {
-                $report = $analyzer->forFile($index, $file, self::DEPTH, self::MAXIMUM_NODES);
-                $truncated = $truncated || $report->truncated;
-                foreach ($report->impacts as $impact) {
+                foreach ($analyzer->forFile($index, $file, self::DEPTH, self::MAXIMUM_NODES)->impacts as $impact) {
                     $reached[] = $impact->node->file;
                     $uncertain = $uncertain || $impact->uncertain;
                     $answers[$file] = true;
+                    $found[$impact->node->id] = true;
+                }
+                $deeper = $analyzer->forFile($index, $file, self::DEPTH + 1, self::MAXIMUM_NODES);
+                $truncated = $truncated || $deeper->truncated;
+                foreach ($deeper->impacts as $impact) {
+                    // A file of the scope is looked up itself, so its users are not missed.
+                    if ($impact->depth > self::DEPTH && !$approved->contains($impact->node->file)) {
+                        $further[$impact->node->id] = true;
+                    }
                 }
             }
+            $limited = $limited || $truncated;
+            $near += $found;
+            $beyond += $further;
             $parts = $approved->partition(self::sorted($reached));
             $entries[] = [
                 'path' => $path,
@@ -108,11 +120,11 @@ final readonly class ContractReach
                 'inside' => count($parts['inside']),
                 'outside' => $parts['outside'],
                 'uncertain' => $uncertain && in_array(true, $answers, true),
-                'truncated' => $truncated,
+                'truncated' => $truncated || array_diff_key($further, $found) !== [],
             ];
         }
 
-        return $entries;
+        return [$entries, $limited || array_diff_key($beyond, $near) !== []];
     }
 
     /**

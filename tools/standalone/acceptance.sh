@@ -172,6 +172,10 @@ contains "$status" "[WARN] CLI: agent-loop is no command in this shell" || fail 
 link=$(sed -n 's/^\[WARN\] CLI: .*for example: //p' <<<"$status")
 (HOME="$work/linked home"; mkdir -p "$HOME"; eval "$link"; PATH="$HOME/.local/bin:$without" agent-loop --version >/dev/null) \
     || fail "the command that links the launcher does not work: $link"
+# Without the link the setup still goes on to its last step, which names it.
+agent-loop setup sync-policy --agent=claude >/dev/null || fail "setup sync-policy failed"
+next=$(PATH="$without" "$install/agent-loop" setup host-status --agent=claude --format=json) || fail "host-status outside PATH failed"
+contains "$next" "Before the commit, because Git hooks need it too" || fail "the commit step is missing or does not name the command: $next"
 git add -A
 git commit -qm "Install agent-loop assets" -m "WHY: the fixture needs managed assets before workflow work." \
     || fail "commit through the installed git hooks failed"

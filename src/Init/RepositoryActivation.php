@@ -583,8 +583,16 @@ final readonly class RepositoryActivation
             return null;
         }
 
-        return self::STANDALONE_COMMAND . ' is no command in this shell, but the instructions for the agents and the Git hooks of this project call it by that name.'
-            . ' Link it into a directory on PATH, for example: mkdir -p ~/.local/bin && ln -s ' . PrintedCommands::shellWord($launcher) . ' ~/.local/bin/' . self::STANDALONE_COMMAND;
+        $missing = self::STANDALONE_COMMAND . ' is no command in this shell, but the instructions for the agents and the Git hooks of this project call it by that name.';
+        $directory = rtrim((string) getenv('HOME'), '/') . '/.local/bin';
+        $onPath = in_array($directory, explode(PATH_SEPARATOR, (string) getenv('PATH')), true);
+        if (!$onPath && is_executable($directory . '/' . self::STANDALONE_COMMAND)) {
+            return $missing . ' ~/.local/bin has it and is not on PATH. Add this line to the profile of your shell and start a new one: export PATH="$HOME/.local/bin:$PATH"';
+        }
+
+        // -f: a link that is there already leads nowhere, or the name would be a command.
+        return $missing . ' Link it into a directory on PATH' . ($onPath ? '' : ' (~/.local/bin is not on PATH yet)')
+            . ', for example: mkdir -p ~/.local/bin && ln -sf ' . PrintedCommands::shellWord($launcher) . ' ~/.local/bin/' . self::STANDALONE_COMMAND;
     }
 
     /** How a fresh clone gets the CLI that the project files name. */

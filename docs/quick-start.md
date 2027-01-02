@@ -105,10 +105,12 @@ git -C tools/agent-loop/vendor/voku/agent-kanban switch -c my-fix
 ```
 
 `composer install` leaves your changes alone. Composer refuses to update or reinstall a package with uncommitted changes
-or with a branch that was not pushed; other packages can then be missing until you run
-`composer install --working-dir=tools/agent-loop`. It does not notice a new file that Git does not know yet, and
-`composer reinstall` deletes it: commit first. To go back to the released files, push or drop your changes and run the
-same `reinstall` with `--prefer-dist`.
+or with a branch that was not pushed. After a refused `reinstall` other packages can be missing: bring them back as
+checkouts with `composer install --prefer-source --working-dir=tools/agent-loop`. Without `--prefer-source` they have no
+Git of their own, and the next `reinstall` deletes your edits without a question.
+
+Composer does not notice a new file that Git does not know yet, and `reinstall` deletes it: commit first. To go back to the
+released files, push your changes, or drop them together with the branch, and run the same `reinstall` with `--prefer-dist`.
 
 An edited agent-loop is for experiments. What it recorded for a task does not prove what the released version would say.
 
