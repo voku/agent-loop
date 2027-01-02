@@ -10,6 +10,7 @@ use voku\AgentMap\Language\CtagsLanguage;
 use voku\AgentMap\Language\Language;
 use voku\AgentMap\Language\Languages;
 use voku\AgentMap\Language\ServerLanguage;
+use voku\AgentMap\Language\ToolLanguage;
 
 /**
  * The `map` section of init config: the source languages, who reads a language that agent-map does
@@ -84,7 +85,7 @@ final readonly class InitMapSettings
      * @return array{
      *   languages: list<string>|null,
      *   languages_error: string|null,
-     *   readers: list<array{name: string, files: non-empty-list<string>, command?: non-empty-list<string>, server?: non-empty-list<string>}>,
+     *   readers: list<array{name: string, files: non-empty-list<string>, command?: non-empty-list<string>, server?: non-empty-list<string>, tool?: non-empty-list<string>}>,
      *   paths: list<string>|null,
      *   paths_error: string|null,
      *   phpstan_config: string|null
@@ -168,7 +169,7 @@ final readonly class InitMapSettings
     /**
      * All languages a map of this project can have: those of agent-map and the ones that `map.readers` adds.
      *
-     * @param list<array{name: string, files: non-empty-list<string>, command?: non-empty-list<string>, server?: non-empty-list<string>}> $readers
+     * @param list<array{name: string, files: non-empty-list<string>, command?: non-empty-list<string>, server?: non-empty-list<string>, tool?: non-empty-list<string>}> $readers
      */
     public static function known(array $readers): Languages
     {
@@ -176,7 +177,11 @@ final readonly class InitMapSettings
             static function (array $reader): Language {
                 $language = new CtagsLanguage($reader['name'], $reader['files'], $reader['command'] ?? null);
 
-                return isset($reader['server']) ? new ServerLanguage($language, $reader['server']) : $language;
+                return match (true) {
+                    isset($reader['server']) => new ServerLanguage($language, $reader['server']),
+                    isset($reader['tool']) => new ToolLanguage($language, $reader['tool']),
+                    default => $language,
+                };
             },
             $readers,
         ));
