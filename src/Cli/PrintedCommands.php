@@ -31,6 +31,7 @@ final class PrintedCommands
 
     private readonly string $names;
 
+    /** @param string $cliPath the path itself, not quoted for a shell */
     public function __construct(private readonly string $cliPath)
     {
         $this->names = implode('|', array_map(static fn (CommandId $id): string => $id->value, CommandId::cases()));
@@ -70,7 +71,7 @@ final class PrintedCommands
 
     public function inText(string $text): string
     {
-        return $this->replaced($text, $this->cliPath);
+        return $this->replaced($text, self::shellWord($this->cliPath));
     }
 
     public function inJson(string $json): string
@@ -78,18 +79,27 @@ final class PrintedCommands
         if (!str_contains($json, RepositoryActivation::STANDALONE_COMMAND)) {
             return $json;
         }
-        $path = substr(json_encode($this->cliPath, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), 1, -1);
+        // `executable` starts a process without a shell, so it is the path itself. The other fields are text for a shell.
+        $escaped = static fn (string $path): string => substr(json_encode($path, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), 1, -1);
+        $executable = $escaped($this->cliPath);
+        $word = $escaped(self::shellWord($this->cliPath));
 
         return preg_replace_callback(
             '~("(' . self::JSON_FIELDS . ')"\s*:\s*")((?:[^"\\\\]++|\\\\.)*+)(?=")~',
             fn (array $field): string => $field[1] . ($field[2] === 'executable'
-                ? ($field[3] === RepositoryActivation::STANDALONE_COMMAND ? $path : $field[3])
-                : $this->replaced($field[3], $path)),
+                ? ($field[3] === RepositoryActivation::STANDALONE_COMMAND ? $executable : $field[3])
+                : $this->replaced($field[3], $word)),
             $json,
         ) ?? $json;
     }
 
-    private function replaced(string $text, string $cliPath): string
+    /** The argument as one word of a shell command, quoted only when it needs to be. */
+    public static function shellWord(string $argument): string
+    {
+        return preg_match('~^[\w@%+=:,./-]+$~D', $argument) === 1 ? $argument : escapeshellarg($argument);
+    }
+
+    private function replaced(string $text, string $word): string
     {
         if (!str_contains($text, RepositoryActivation::STANDALONE_COMMAND . ' ')) {
             return $text;
@@ -99,7 +109,7 @@ final class PrintedCommands
         // that introduces a command and after its environment. "this repository's agent-loop workflow" is a name.
         return preg_replace(
             '~(^\h*(?:[-|`$]+\h*)*|\\\\n\h*|[`"\'=(]|[:;.,] |&& |\b(?:[Rr]un|[Uu]se|[Tt]ry|[Ww]ith|before|calling|inspect|then|or|as) |\b[A-Z_]+=\S+ )agent-loop (?=(?:' . $this->names . ')(?![\w-]))~m',
-            '${1}' . addcslashes($cliPath, '\\$') . ' ',
+            '${1}' . addcslashes($word, '\\$') . ' ',
             $text,
         ) ?? $text;
     }
