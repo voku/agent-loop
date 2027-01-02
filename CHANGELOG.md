@@ -7,9 +7,9 @@
 
 ### Fixed
 
-- `finish` of a `quick` task after another branch was merged in no longer asks to undo the files of that merge. Undoing them
-  takes the other branch's work out of the result. It names the step that goes on from the merged commit, with the task's own change still in
-  the review. A file that the task itself changed outside its scope is still refused, also next to a merge.
+- `finish` of a `quick` task no longer asks to undo files that came from another branch by a merge, a fast-forward or a
+  rebase. Undoing them takes that work out of the result. It names the step that goes on from the commit of that branch, with
+  the task's own change still in the review. A file that the task itself changed outside its scope is still refused.
 - A printed command runs as it is printed: `next_action`, the choices of a decision and the refusals name the CLI of
   the project, such as `vendor/bin/agent-loop`, and not `agent-loop`, which a Composer install does not have on PATH.
   Saved records keep the plain name, and a goal, a criterion or an explanation is printed as it was written.

@@ -199,36 +199,46 @@ final readonly class GitWorkTree
     }
 
     /**
-     * The commits that were merged into this branch after $commit, the last merge first. Merges that came with another
-     * merge are not listed.
+     * The commits through which the work of another branch may have reached this one after $commit: what was merged, and
+     * where the main branch stands in it after a fast-forward or a rebase.
      *
      * @return list<string>
      */
-    public static function mergedSince(string $rootPath, string $commit): array
+    public static function joinedSince(string $rootPath, string $commit): array
     {
         if (preg_match('/^[0-9a-f]{40,64}$/D', $commit) !== 1) {
             return [];
         }
-        $merged = [];
+        $joined = [];
         foreach (explode("\n", self::ask($rootPath, ['git', '--no-replace-objects', 'rev-list', '--first-parent', '--merges', '--parents', $commit . '..HEAD']) ?? '') as $line) {
-            array_push($merged, ...array_slice(explode(' ', trim($line)), 2));
+            array_push($joined, ...array_slice(explode(' ', trim($line)), 2));
+        }
+        $branch = trim(self::ask($rootPath, ['git', 'symbolic-ref', '--quiet', 'HEAD']) ?? '');
+        $main = self::ask($rootPath, ['git', 'for-each-ref', '--format=%(refname)', 'refs/heads/main', 'refs/heads/master', 'refs/remotes/*/main', 'refs/remotes/*/master', 'refs/remotes/*/HEAD']) ?? '';
+        foreach (array_diff(array_filter(explode("\n", $main)), [$branch]) as $ref) {
+            $shared = trim(self::ask($rootPath, ['git', '--no-replace-objects', 'merge-base', 'HEAD', $ref]) ?? '');
+            if ($shared !== '' && $shared !== $commit && self::isAncestor($rootPath, $commit, $shared)) {
+                $joined[] = $shared;
+            }
         }
 
-        return $merged;
+        return array_values(array_unique($joined));
     }
 
     /**
-     * The paths of tracked files, relative to $rootPath, that differ between $commit and the files as they are now;
-     * null when Git cannot tell.
+     * The paths of tracked files, relative to $rootPath, that differ between $commit and the files as they are now, or
+     * that $commit changed since it and $from went separate ways; null when Git cannot tell.
      *
      * @return list<string>|null
      */
-    public static function changedSince(string $rootPath, string $commit): ?array
+    public static function changedSince(string $rootPath, string $commit, ?string $from = null): ?array
     {
-        if (preg_match('/^[0-9a-f]{40,64}$/D', $commit) !== 1) {
-            return null;
+        foreach ([$commit, $from ?? $commit] as $id) {
+            if (preg_match('/^[0-9a-f]{40,64}$/D', $id) !== 1) {
+                return null;
+            }
         }
-        $paths = self::ask($rootPath, ['git', '--no-replace-objects', 'diff', '--no-ext-diff', '--no-renames', '--relative', '--name-only', '-z', $commit]);
+        $paths = self::ask($rootPath, ['git', '--no-replace-objects', 'diff', '--no-ext-diff', '--no-renames', '--relative', '--name-only', '-z', $from === null ? $commit : $from . '...' . $commit]);
 
         return $paths === null ? null : array_values(array_filter(explode("\0", $paths), static fn (string $path): bool => $path !== ''));
     }

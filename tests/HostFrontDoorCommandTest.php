@@ -797,7 +797,7 @@ final class HostFrontDoorCommandTest extends TestCase
         $finish = $this->runBinary(['finish', 'QUICK-MERGE', '--format=json']);
 
         self::assertSame(1, $finish['exit']);
-        self::assertStringContainsString('what the merge brought (undeclared: src/Other.php). Do not undo that.', $finish['stdout']);
+        self::assertStringContainsString('what came from another branch since then (undeclared: src/Other.php). Do not undo that.', $finish['stdout']);
         self::assertStringNotContainsString('Undo your change there', $finish['stdout']);
         self::assertStringContainsString('--base-commit ' . $theirs, $finish['stdout']);
         $plan = $this->runBinary(['workflow', 'plan', 'QUICK-MERGE', '--supersede', '--by', 'lars', '--goal', 'Change Target', '--file', 'src/Target.php', '--validation', 'php -r "exit(0);"', '--base-commit', $theirs]);
@@ -830,26 +830,77 @@ final class HostFrontDoorCommandTest extends TestCase
         $own = str_contains($after, 'Other') ? 'src/Other.php' : (str_contains($after, '.new') ? 'src/Own.php.new' : 'src/Own.php');
         self::assertStringContainsString('modified undeclared file(s): ' . $own . '. Undo your change there', $finish['stdout']);
         self::assertStringNotContainsString('Do not undo that', $finish['stdout']);
-        self::assertSame($own !== 'src/Other.php', str_contains($finish['stdout'], 'Keep what the merge brought: src/Other.php.'));
+        self::assertSame($own === 'src/Other.php', str_contains($finish['stdout'], 'undo only lines of your own there, never the whole file.'));
+        self::assertSame($own !== 'src/Other.php', str_contains($finish['stdout'], 'Keep what came from another branch: src/Other.php.'));
     }
 
-    public function testQuickFinishDoesNotBlameAMergeForTooManyOwnLines(): void
+    /** @return iterable<string, array{string, string, string}> what happens after quick started, the message, and what it must not say */
+    public static function otherWaysToAnotherBranch(): iterable
     {
-        $this->quickWithMerge('for i in $(seq 70); do echo "// $i" >> src/Target.php; done && git commit -qam lines', 'true', 'mkdir -p docs && echo x > docs/x.md && git add docs && git commit -qm docs && git rm -q docs/x.md && git commit -qm gone');
+        $fix = 'echo "// fix" >> src/Target.php';
+        $theirs = 'git switch -q main && echo "// theirs" >> src/Other.php && git commit -qam theirs && git switch -q fix';
+        yield 'a fast-forward' => [$theirs . ' && ' . $fix . ' && git merge -q --ff-only main', 'src/Other.php). Do not undo that.', 'Undo your change'];
+        yield 'a rebase' => [$fix . ' && git commit -qam fix && ' . $theirs . ' && git rebase -q main', 'src/Other.php). Do not undo that.', 'Undo your change'];
+        yield 'two merges' => [
+            $fix . ' && git commit -qam fix && git switch -qc one main && echo one >> src/Other.php && git commit -qam one && git switch -qc two main && echo two >> src/Own.php && git commit -qam two && git switch -q fix && git merge -q --no-edit one && git merge -q --no-edit two',
+            'src/Other.php, src/Own.php). Do not undo that.', 'Undo your change',
+        ];
+        yield 'the own branch merged into main' => [
+            $fix . ' && echo "// own" >> src/Own.php && git commit -qam fix && git switch -q main && git merge -q --no-ff --no-edit fix',
+            'modified undeclared file(s): src/Own.php. Undo your change there', 'Do not undo that',
+        ];
+        yield 'the other branch changed the file of the task too' => [
+            'git switch -q main && echo "// theirs" >> src/Other.php && sed -i "s/^<?php/<?php \/\/ theirs/" src/Target.php && git commit -qam theirs && git switch -q fix && echo "// fix" >> src/Target.php && git merge -q --no-edit main 2>/dev/null || { git stash -q && git merge -q --no-edit main && git stash pop -q; }',
+            'Another branch changed src/Other.php too: undo only lines of your own there', 'Do not undo that',
+        ];
+    }
+
+    #[DataProvider('otherWaysToAnotherBranch')]
+    public function testQuickFinishTellsTheWorkOfAnotherBranchFromItsOwn(string $commands, string $expected, string $unexpected): void
+    {
+        $git = $this->quickOnABranch();
+        $git($commands);
 
         $finish = $this->runBinary(['finish', 'QUICK-MERGE', '--format=json']);
 
         self::assertSame(1, $finish['exit']);
-        self::assertStringContainsString('Fast-path line limit exceeded', $finish['stdout']);
+        self::assertStringContainsString($expected, $finish['stdout']);
+        self::assertStringNotContainsString($unexpected, $finish['stdout']);
+    }
+
+    /** No commit holds both what the branch had before the task and what was merged, so the rest has to be named. */
+    public function testQuickFinishNamesWhatElseDiffersFromTheCommitToGoOnFrom(): void
+    {
+        $git = $this->quickOnABranch('echo "// earlier" >> src/Own.php && git commit -qam earlier');
+        $git('echo "// fix" >> src/Target.php && git commit -qam fix && git switch -q main && echo "// theirs" >> src/Other.php && git commit -qam theirs && git switch -q fix && git merge -q --no-edit main');
+
+        $finish = $this->runBinary(['finish', 'QUICK-MERGE', '--format=json']);
+
+        self::assertStringContainsString('--base-commit ' . $git('git rev-parse main') . ' ', $finish['stdout']);
+        self::assertStringContainsString('this branch also has other work in src/Own.php: name each with --file.', $finish['stdout']);
     }
 
     /** A quick task on src/Target.php whose branch then merges main. Returns the merged commit of main. */
-    private function quickWithMerge(string $before = 'true', string $after = 'true', string $theirs = 'echo "// theirs" >> src/Other.php && git commit -qam theirs'): string
+    private function quickWithMerge(string $before = 'true', string $after = 'true'): string
+    {
+        $git = $this->quickOnABranch();
+        $git('echo "// fix" >> src/Target.php && git commit -qam fix && ' . $before);
+        $git('git switch -q main && echo "// theirs" >> src/Other.php && git commit -qam theirs && git switch -q fix && git merge -q --no-edit main && ' . $after);
+
+        return $git('git rev-parse main');
+    }
+
+    /**
+     * A quick task on src/Target.php, started on the branch fix.
+     *
+     * @return \Closure(string): string runs shell commands in the project
+     */
+    private function quickOnABranch(string $earlier = 'true'): \Closure
     {
         mkdir($this->root . '/src', 0o775, true);
         mkdir($this->root . '/.agent-loop/learning', 0o775, true);
         foreach (['Target', 'Other', 'Own'] as $class) {
-            file_put_contents($this->root . "/src/{$class}.php", "<?php\nfinal class {$class} {}\n");
+            file_put_contents($this->root . "/src/{$class}.php", "<?php\n" . str_repeat("// line\n", 9) . "final class {$class} {}\n");
         }
         $git = function (string $commands): string {
             exec('cd ' . escapeshellarg($this->root) . ' && ' . $commands, $output, $exit);
@@ -857,13 +908,11 @@ final class HostFrontDoorCommandTest extends TestCase
 
             return implode("\n", $output);
         };
-        $git('git init -q -b main && git config user.name Test && git config user.email test@example.com && git add src && git commit -qm base && git switch -qc fix');
+        $git('git init -q -b main && git config user.name Test && git config user.email test@example.com && git add src && git commit -qm base && git switch -qc fix && ' . $earlier);
         $quick = $this->runBinary(['quick', 'QUICK-MERGE', 'Change Target', '--file=src/Target.php', '--verify=php -r "exit(0);"', '--format=json']);
         self::assertSame(0, $quick['exit'], $quick['stdout'] . $quick['stderr']);
-        $git('echo "// fix" >> src/Target.php && git commit -qam fix && ' . $before);
-        $git('git switch -q main && ' . $theirs . ' && git switch -q fix && git merge -q --no-edit main && ' . $after);
 
-        return $git('git rev-parse main');
+        return $git;
     }
 
     public function testQuickTaskEscalatedThroughSupersedeNoLongerAppliesTheFastPathLineLimit(): void
