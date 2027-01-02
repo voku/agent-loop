@@ -1928,19 +1928,21 @@ final readonly class HostFrontDoorCommand
             );
         }
         $unexpected = $this->unexpectedFastPathTouchedFiles($contract, $diff);
-        if ($contract->baseCommit !== null && GitWorkTree::mergedSince($this->rootPath, $contract->baseCommit)
-            && ($unexpected !== [] || array_sum($diff->lineCounts) > 60)) {
+        ['brought' => $brought, 'base' => $mergedBase, 'scope' => $mergedScope] = $this->whatMergesBrought($contract, $unexpected, $diff);
+        $own = array_values(array_diff($unexpected, $brought));
+        $keep = $brought === [] ? '' : ' Keep what the merge brought: ' . implode(', ', $brought) . '.';
+        if ($own !== []) {
+            return sprintf('Fast-path scope violated: modified undeclared file(s): %s. Undo your change there and run finish again, or escalate %s%s', implode(', ', $own), $escalation, $keep);
+        }
+        if ($brought !== [] || ($mergedScope && array_sum($diff->lineCounts) > 60)) {
             // Undoing a file that the merge brought takes the other branch's work out of the result, and no later merge
             // brings it back.
             return sprintf(
                 'The fast path compares with the commit before another branch was merged into this one, so it counts what the merge brought%s. Do not undo that. Escalate to standard contract on the merged commit: %s --base-commit %s drops the fast-path tags; then approve the new revision.',
-                $unexpected === [] ? '' : ' (undeclared: ' . implode(', ', $unexpected) . ')',
+                $brought === [] ? '' : ' (undeclared: ' . implode(', ', $brought) . ')',
                 implode(' ', ['agent-loop', ...self::fastPathEscalation($contract->taskId)]),
-                GitWorkTree::headCommit($this->rootPath) ?? 'HEAD',
+                $mergedBase,
             );
-        }
-        if ($unexpected !== []) {
-            return sprintf('Fast-path scope violated: modified undeclared file(s): %s. Undo your change there and run finish again, or escalate %s', implode(', ', $unexpected), $escalation);
         }
         $uncounted = array_keys($diff->lineCounts, null, true);
         if ($uncounted !== []) {
@@ -1973,6 +1975,38 @@ final readonly class HostFrontDoorCommand
             implode(', ', array_keys($earlier)),
             $escalation,
         );
+    }
+
+    /**
+     * What commits merged in after the task began account for. A merge does not vouch for the task's own work: a file
+     * counts as brought only while it is exactly as in a merged commit.
+     *
+     * @param list<string> $unexpected
+     * @return array{brought: list<string>, base: string, scope: bool} base: the commit to go on from. The last merged
+     *     commit holds the work of the others without the task's own, which stays in the diff; HEAD where a merged commit
+     *     or the old base is missing in it. scope: whether a merge changed a declared file too
+     */
+    private function whatMergesBrought(TaskContract $contract, array $unexpected, HumanReviewDiff $diff): array
+    {
+        $head = GitWorkTree::headCommit($this->rootPath) ?? 'HEAD';
+        $merged = $contract->baseCommit === null ? [] : GitWorkTree::mergedSince($this->rootPath, $contract->baseCommit);
+        if ($contract->baseCommit === null || $merged === []) {
+            return ['brought' => [], 'base' => $head, 'scope' => false];
+        }
+        $brought = [];
+        $scope = false;
+        $holdsAll = true;
+        foreach ($merged as $commit) {
+            $changed = GitWorkTree::changedSince($this->rootPath, $commit);
+            if ($changed !== null) {
+                array_push($brought, ...array_diff($unexpected, $changed, $diff->untrackedFiles));
+            }
+            $scope = $scope || !GitWorkTree::pathsUnchangedBetween($this->rootPath, $contract->baseCommit, $commit, $contract->scope);
+            $holdsAll = $holdsAll && GitWorkTree::isAncestor($this->rootPath, $commit, $merged[0]);
+        }
+        $holdsAll = $holdsAll && GitWorkTree::isAncestor($this->rootPath, $contract->baseCommit, $merged[0]);
+
+        return ['brought' => array_values(array_intersect($unexpected, $brought)), 'base' => $holdsAll ? $merged[0] : $head, 'scope' => $scope];
     }
 
     /**

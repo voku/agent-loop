@@ -182,11 +182,39 @@ final readonly class GitWorkTree
         return self::ask($rootPath, ['git', '--no-replace-objects', 'merge-base', '--is-ancestor', $ancestor, $descendant]) !== null;
     }
 
-    /** Whether another branch was merged after $commit. Counts every merge commit that HEAD has and $commit does not. */
-    public static function mergedSince(string $rootPath, string $commit): bool
+    /**
+     * The commits that were merged into this branch after $commit, the last merge first. Merges that came with another
+     * merge are not listed.
+     *
+     * @return list<string>
+     */
+    public static function mergedSince(string $rootPath, string $commit): array
     {
-        return preg_match('/^[0-9a-f]{40,64}$/D', $commit) === 1
-            && trim(self::ask($rootPath, ['git', '--no-replace-objects', 'rev-list', '--merges', '--max-count=1', $commit . '..HEAD']) ?? '') !== '';
+        if (preg_match('/^[0-9a-f]{40,64}$/D', $commit) !== 1) {
+            return [];
+        }
+        $merged = [];
+        foreach (explode("\n", self::ask($rootPath, ['git', '--no-replace-objects', 'rev-list', '--first-parent', '--merges', '--parents', $commit . '..HEAD']) ?? '') as $line) {
+            array_push($merged, ...array_slice(explode(' ', trim($line)), 2));
+        }
+
+        return $merged;
+    }
+
+    /**
+     * The paths of tracked files, relative to $rootPath, that differ between $commit and the files as they are now;
+     * null when Git cannot tell.
+     *
+     * @return list<string>|null
+     */
+    public static function changedSince(string $rootPath, string $commit): ?array
+    {
+        if (preg_match('/^[0-9a-f]{40,64}$/D', $commit) !== 1) {
+            return null;
+        }
+        $paths = self::ask($rootPath, ['git', '--no-replace-objects', 'diff', '--no-ext-diff', '--no-renames', '--relative', '--name-only', '-z', $commit]);
+
+        return $paths === null ? null : array_values(array_filter(explode("\0", $paths), static fn (string $path): bool => $path !== ''));
     }
 
     /**

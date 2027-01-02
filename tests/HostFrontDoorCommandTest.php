@@ -13,6 +13,7 @@ use voku\AgentLearning\RunLearningDecisionStatus;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
+use voku\AgentLoop\Workflow\HumanReviewDiffCollector;
 use voku\AgentLoop\Workflow\AcceptanceCriteriaPrompt;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
@@ -787,9 +788,63 @@ final class HostFrontDoorCommandTest extends TestCase
     /** It said to undo the files of the merge, which takes the other branch's work out of the result. */
     public function testQuickFinishDoesNotAskToUndoWhatAMergeBrought(): void
     {
+        $theirs = $this->quickWithMerge();
+
+        $finish = $this->runBinary(['finish', 'QUICK-MERGE', '--format=json']);
+
+        self::assertSame(1, $finish['exit']);
+        self::assertStringContainsString('what the merge brought (undeclared: src/Other.php). Do not undo that.', $finish['stdout']);
+        self::assertStringNotContainsString('Undo your change there', $finish['stdout']);
+        self::assertStringContainsString('--base-commit ' . $theirs, $finish['stdout']);
+        $plan = $this->runBinary(['workflow', 'plan', 'QUICK-MERGE', '--supersede', '--by', 'lars', '--goal', 'Change Target', '--file', 'src/Target.php', '--validation', 'php -r "exit(0);"', '--base-commit', $theirs]);
+        self::assertSame(0, $plan['exit'], $plan['stdout'] . $plan['stderr']);
+        $contract = (new TaskContractStore($this->root))->load('QUICK-MERGE');
+        self::assertSame($theirs, $contract->baseCommit);
+        self::assertSame(['src/Target.php'], (new HumanReviewDiffCollector($this->root))->collect($contract)->changedFiles, 'the review still sees the change of the task, and only that');
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function ownUndeclaredChanges(): iterable
+    {
+        yield 'committed before the merge' => ['echo "// own" >> src/Own.php && git commit -qam own', 'true'];
+        yield 'not committed' => ['true', 'echo "// own" >> src/Own.php'];
+        yield 'committed after the merge' => ['true', 'echo "// own" >> src/Own.php && git commit -qam own'];
+        yield 'a new file' => ['true', 'echo own > src/Own.php.new'];
+        yield 'a deleted file' => ['true', 'rm src/Own.php'];
+        yield 'in a file the merge changed too' => ['true', 'echo "// own" >> src/Other.php'];
+    }
+
+    /** A merge does not vouch for what the task itself changed outside its files. */
+    #[DataProvider('ownUndeclaredChanges')]
+    public function testQuickFinishStillRefusesAnOwnUndeclaredChangeNextToAMerge(string $before, string $after): void
+    {
+        $this->quickWithMerge($before, $after);
+
+        $finish = $this->runBinary(['finish', 'QUICK-MERGE', '--format=json']);
+
+        self::assertSame(1, $finish['exit']);
+        $own = str_contains($after, 'Other') ? 'src/Other.php' : (str_contains($after, '.new') ? 'src/Own.php.new' : 'src/Own.php');
+        self::assertStringContainsString('modified undeclared file(s): ' . $own . '. Undo your change there', $finish['stdout']);
+        self::assertStringNotContainsString('Do not undo that', $finish['stdout']);
+        self::assertSame($own !== 'src/Other.php', str_contains($finish['stdout'], 'Keep what the merge brought: src/Other.php.'));
+    }
+
+    public function testQuickFinishDoesNotBlameAMergeForTooManyOwnLines(): void
+    {
+        $this->quickWithMerge('for i in $(seq 70); do echo "// $i" >> src/Target.php; done && git commit -qam lines', 'true', 'mkdir -p docs && echo x > docs/x.md && git add docs && git commit -qm docs && git rm -q docs/x.md && git commit -qm gone');
+
+        $finish = $this->runBinary(['finish', 'QUICK-MERGE', '--format=json']);
+
+        self::assertSame(1, $finish['exit']);
+        self::assertStringContainsString('Fast-path line limit exceeded', $finish['stdout']);
+    }
+
+    /** A quick task on src/Target.php whose branch then merges main. Returns the merged commit of main. */
+    private function quickWithMerge(string $before = 'true', string $after = 'true', string $theirs = 'echo "// theirs" >> src/Other.php && git commit -qam theirs'): string
+    {
         mkdir($this->root . '/src', 0o775, true);
         mkdir($this->root . '/.agent-loop/learning', 0o775, true);
-        foreach (['Target', 'Other'] as $class) {
+        foreach (['Target', 'Other', 'Own'] as $class) {
             file_put_contents($this->root . "/src/{$class}.php", "<?php\nfinal class {$class} {}\n");
         }
         $git = function (string $commands): string {
@@ -801,19 +856,10 @@ final class HostFrontDoorCommandTest extends TestCase
         $git('git init -q -b main && git config user.name Test && git config user.email test@example.com && git add src && git commit -qm base && git switch -qc fix');
         $quick = $this->runBinary(['quick', 'QUICK-MERGE', 'Change Target', '--file=src/Target.php', '--verify=php -r "exit(0);"', '--format=json']);
         self::assertSame(0, $quick['exit'], $quick['stdout'] . $quick['stderr']);
-        $git('echo "// fix" >> src/Target.php && git commit -qam fix');
-        $git('git switch -q main && echo "// theirs" >> src/Other.php && git commit -qam theirs && git switch -q fix && git merge -q --no-edit main');
+        $git('echo "// fix" >> src/Target.php && git commit -qam fix && ' . $before);
+        $git('git switch -q main && ' . $theirs . ' && git switch -q fix && git merge -q --no-edit main && ' . $after);
 
-        $finish = $this->runBinary(['finish', 'QUICK-MERGE', '--format=json']);
-
-        self::assertSame(1, $finish['exit']);
-        self::assertStringContainsString('what the merge brought (undeclared: src/Other.php). Do not undo that.', $finish['stdout']);
-        self::assertStringNotContainsString('Undo your change there', $finish['stdout']);
-        $head = $git('git rev-parse HEAD');
-        self::assertStringContainsString('--base-commit ' . $head, $finish['stdout']);
-        $plan = $this->runBinary(['workflow', 'plan', 'QUICK-MERGE', '--supersede', '--by', 'lars', '--goal', 'Change Target', '--file', 'src/Target.php', '--validation', 'php -r "exit(0);"', '--base-commit', $head]);
-        self::assertSame(0, $plan['exit'], $plan['stdout'] . $plan['stderr']);
-        self::assertSame($head, (new TaskContractStore($this->root))->load('QUICK-MERGE')->baseCommit);
+        return $git('git rev-parse main');
     }
 
     public function testQuickTaskEscalatedThroughSupersedeNoLongerAppliesTheFastPathLineLimit(): void
