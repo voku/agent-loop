@@ -65,11 +65,15 @@ final class PrintedCommandsTest extends TestCase
         yield 'the next step of a task in a list' => ['    next [command]: agent-loop enter A-1', '    next [command]: vendor/bin/agent-loop enter A-1'];
         yield 'several steps' => ["Next:\n  agent-loop session show S-1\n  agent-loop enter A-1", "Next:\n  vendor/bin/agent-loop session show S-1\n  vendor/bin/agent-loop enter A-1"];
         yield 'a note' => ['[NOTE] To choose another, run first: agent-loop workflow status A-1', '[NOTE] To choose another, run first: vendor/bin/agent-loop workflow status A-1'];
+        yield 'a step in words' => ['Next (your change): Apply the edit and run agent-loop finish A-1', 'Next (your change): Apply the edit and run vendor/bin/agent-loop finish A-1'];
+        yield 'where to read more' => ['More: agent-loop workflow context A-1', 'More: vendor/bin/agent-loop workflow context A-1'];
+        yield 'a warning about a validation command' => ["[WARN] workflow plan: validation #1 does not start with a runnable command (agent-loop is not on this machine's PATH or a shell builtin): agent-loop verify --all"];
         yield 'a goal' => ['Goal: Then agent-loop enter A-1 and describe it. Then agent-loop enter A-1 …'];
         yield 'a criterion' => ['  No `agent-loop finish` without vendor/bin is left; run agent-loop board verify'];
         yield 'a validation command' => ['  agent-loop verify --all'];
         yield 'a planned validation command' => ['    planned: agent-loop verify --all'];
         yield 'a question' => ['  1. Should the page say "agent-loop enter" or: agent-loop finish?'];
+        yield 'the next step of a stopped stage' => ['Next: agent-loop workflow attention A-1 --resolve attention:12ab', 'Next: vendor/bin/agent-loop workflow attention A-1 --resolve attention:12ab'];
         yield 'a stopped stage' => ['[WARN] attention:12ab: run agent-loop enter A-1 or agent-loop finish A-1?'];
         yield 'a failed test' => ["[FAIL] Expected: agent-loop enter A-1\n  Actual: agent-loop enter A-1"];
         yield 'a finding' => ['  [major] docs/a.md:3 The page tells to run agent-loop enter A-1.'];
@@ -80,8 +84,9 @@ final class PrintedCommandsTest extends TestCase
         $answer = [
             'next_action' => 'agent-loop enter A-1',
             'next_action_invocation' => ['executable' => 'agent-loop', 'arguments' => ['enter', 'agent-loop setup']],
-            'effect' => "Two lines\nagent-loop setup migrate",
-            'choices' => [['command' => 'agent-loop workflow approve A-1 --revision 1']],
+            'repair_action' => "Fix the check, then run \"agent-loop finish A-1\". It printed: -'agent-loop board verify' +'vendor/bin/agent-loop board verify'",
+            'effect' => 'Nothing is recorded. agent-loop enter A-1 shows it again.',
+            'choices' => [['command' => 'agent-loop workflow approve A-1 --revision 1'], ['command' => 'agent-loop workflow attention A-1 --resolve attention:12ab']],
             'message' => 'Run agent-loop enter A-1, as the reviewer wrote',
             'command' => 'agent-loop verify --all',
             'goal' => 'agent-loop enter A-1 stays as the developer wrote it: "next_action": "agent-loop enter A-1"',
@@ -95,8 +100,9 @@ final class PrintedCommandsTest extends TestCase
             self::assertSame([
                 'next_action' => '\'tools/a "b"/vendor/bin/agent-loop\' enter A-1',
                 'next_action_invocation' => ['executable' => 'tools/a "b"/vendor/bin/agent-loop', 'arguments' => ['enter', 'agent-loop setup']],
-                'effect' => "Two lines\n'tools/a \"b\"/vendor/bin/agent-loop' setup migrate",
-                'choices' => [['command' => '\'tools/a "b"/vendor/bin/agent-loop\' workflow approve A-1 --revision 1']],
+                'repair_action' => "Fix the check, then run \"'tools/a \"b\"/vendor/bin/agent-loop' finish A-1\". It printed: -'agent-loop board verify' +'vendor/bin/agent-loop board verify'",
+                'effect' => 'Nothing is recorded. \'tools/a "b"/vendor/bin/agent-loop\' enter A-1 shows it again.',
+                'choices' => [['command' => '\'tools/a "b"/vendor/bin/agent-loop\' workflow approve A-1 --revision 1'], ['command' => '\'tools/a "b"/vendor/bin/agent-loop\' workflow attention A-1 --resolve attention:12ab']],
                 'message' => $answer['message'],
                 'command' => $answer['command'],
                 'goal' => $answer['goal'],
