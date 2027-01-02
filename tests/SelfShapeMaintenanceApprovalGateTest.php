@@ -93,6 +93,8 @@ final class SelfShapeMaintenanceApprovalGateTest extends TestCase
         $gitEnvironment = array_filter(getenv(), static fn (string $key): bool => !str_starts_with($key, 'GIT_'), ARRAY_FILTER_USE_KEY);
         $gitEnvironment['GIT_CONFIG_NOSYSTEM'] = '1';
         $gitEnvironment['GIT_CONFIG_GLOBAL'] = DIRECTORY_SEPARATOR === '\\' ? 'NUL' : '/dev/null';
+        // As in tests/bootstrap.php, whose settings the filter above removes.
+        $gitEnvironment += ['GIT_CONFIG_COUNT' => '1', 'GIT_CONFIG_KEY_0' => 'maintenance.auto', 'GIT_CONFIG_VALUE_0' => 'false'];
 
         try {
             foreach ([...$this->expectedPaths(), 'src/Deleted.php', 'src/Old name .php'] as $path) {
