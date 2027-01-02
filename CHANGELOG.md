@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Fixed
+
+- `finish` of a `quick` task names the CLI of the project also in the command that turns the task into a Contract, and in
+  the one that records a Finding. Both named `agent-loop`, which a Composer install does not have on `PATH`.
+
 ## [0.29.14] - 2027-01-02
 
 ### Changed

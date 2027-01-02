@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use ItpContext\Attribute\Rule;
+use voku\AgentLoop\Cli\PrintedCommands;
 use voku\AgentLoop\Context\ArchitectureRules;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\Workflow\Explanation\DecisionBinding;
@@ -1659,7 +1660,7 @@ final readonly class HostFrontDoorCommand
 
         return [
             $catalog->text('Optional: if this run exposed a reusable lesson, record a Finding:'),
-            '  agent-loop learn capture --task ' . $taskId . ' --by <actor> --observation TEXT --hypothesis TEXT --evidence TEXT' . $options,
+            '  ' . PrintedCommands::own('agent-loop learn capture --task ') . $taskId . ' --by <actor> --observation TEXT --hypothesis TEXT --evidence TEXT' . $options,
             '  ' . $catalog->text('Only later tasks on the files in --scope get the Finding. Change it to where the lesson applies.'),
         ];
     }
@@ -1914,7 +1915,7 @@ final readonly class HostFrontDoorCommand
     #[Rule(ArchitectureRules::EveryUncommittedLineCounts)]
     private function fastPathRefusal(TaskContract $contract): ?string
     {
-        $escalation = 'to standard contract: ' . implode(' ', ['agent-loop', ...self::fastPathEscalation($contract->taskId)])
+        $escalation = 'to standard contract: ' . PrintedCommands::own(implode(' ', ['agent-loop', ...self::fastPathEscalation($contract->taskId)]))
             . ' drops the fast-path tags; then approve the new revision.';
         $diff = (new HumanReviewDiffCollector($this->rootPath))->collect($contract);
         if (!$diff->available) {
