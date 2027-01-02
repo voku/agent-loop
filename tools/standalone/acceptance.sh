@@ -190,7 +190,8 @@ if [[ -n "$typescript" ]]; then
         || { cat "$work/rename.err" "$work/rename.json"; fail "map function-rename-plan failed for TypeScript"; }
     agent-loop edit refactor "$work/rename.json" --task=rename >"$work/rename.log" 2>&1 || { cat "$work/rename.log"; fail "the TypeScript rename failed"; }
     renamed=$(cat src/cart.ts src/page.ts)
-    contains "$renamed" "function sum(" && contains "$renamed" "price = sum(1)" || fail "the TypeScript rename was not applied: $renamed"
+    contains "$renamed" "function sum(" || fail "the TypeScript rename did not change the declaration: $renamed"
+    contains "$renamed" "price = sum(1)" || fail "the TypeScript rename did not change the use: $renamed"
 fi
 
 if [[ $# -eq 3 ]]; then
