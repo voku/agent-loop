@@ -98,13 +98,22 @@ transcript are in [Your first governed task](docs/quick-start.md).
 
 ## Start a repository
 
-Without PHP on the machine, install the [standalone distribution](docs/standalone.md), which
-brings its own PHP runtime, and run `agent-loop setup scaffold` instead of the commands below.
+One way fits each project. All of them need a Git repository with a first commit.
 
-Requirements: PHP 8.3+ and Composer (or the [Docker setup](docs/docker.md)).
+| Your project | Install |
+| --- | --- |
+| PHP 8.3+ with Composer | `composer require --dev "voku/agent-loop:^0.29"` |
+| Composer, but an older PHP or a conflict with its packages | [in a folder of its own](docs/quick-start.md#in-a-folder-of-its-own): `tools/agent-loop` |
+| Another language, or no PHP on the machine | the [standalone distribution](docs/standalone.md), which brings its own PHP |
+
+Keep the version in the command: without it, Composer can choose a much older release when something in the project
+does not fit. With it, Composer stops and names what is in the way. There is also a
+[Docker setup](docs/docker.md).
+
+With the first way:
 
 ```bash
-composer require --dev voku/agent-loop
+composer require --dev "voku/agent-loop:^0.29"
 vendor/bin/agent-loop setup scaffold --prefix=SHOP   # the first part of your card ids, such as SHOP-1
 ```
 

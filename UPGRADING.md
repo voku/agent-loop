@@ -21,6 +21,20 @@ vendor/bin/agent-loop setup paths --format=json   # agents and scripts
 
 Do not hardcode `.agent-loop/` anywhere. It is the default, not the contract.
 
+## Every update
+
+From a clean working tree, and in the folder of an isolated install with `--working-dir=tools/agent-loop` on the first line:
+
+```bash
+composer update voku/agent-loop -W                       # -W: the other agent-* packages move along
+vendor/bin/agent-loop setup migrate                      # saved files, such as the board; says when there is nothing to do
+vendor/bin/agent-loop setup install-assets --agent=all   # the skills and instructions of this version
+```
+
+Commit the result together with `composer.lock`. An update by Renovate or Dependabot changes only the lock file, and a
+board of an earlier format cannot be read until somebody migrates it. `vendor/bin/agent-loop setup migrate --check` in CI
+fails on that pull request and names the command.
+
 ---
 
 ## `agent-loop edit` needs `voku/agent-edit`

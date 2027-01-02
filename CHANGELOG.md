@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Changed
+
+- The README names one way to install for each kind of project, with the version in the command, and UPGRADING says what
+  every update needs.
+
 ### Fixed
 
 - A printed command runs as it is printed: `next_action`, the choices of a decision and the refusals name the CLI of
