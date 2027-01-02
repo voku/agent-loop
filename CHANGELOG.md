@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.29.12] - 2027-01-02
+
 ### Added
 
 - `tool` in `map.readers` names a program of the project that answers `map callers` and `map function-rename-plan` for its language, for a language without a server or with something better.
