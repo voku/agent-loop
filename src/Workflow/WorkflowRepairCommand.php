@@ -28,7 +28,7 @@ final readonly class WorkflowRepairCommand
     public function run(array $args): int
     {
         try {
-            if ($args === [] || in_array($args[0], ['help', '--help', '-h'], true)) {
+            if ($args === [] || $args[0] === 'help' || array_intersect(['--help', '-h'], $args) !== []) {
                 echo "Usage: agent-loop repair <task-id> [--max-attempts=2] [--format text|json]\n";
                 echo "Inspect the latest validation failure and project a bounded repair instruction.\n";
 
