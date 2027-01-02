@@ -105,7 +105,16 @@ printf '<?php\n\nnamespace Demo;\n\nfinal class A\n{\n    public function x(): i
 git add -A
 git commit -qm "Initial fixture"
 
-agent-loop setup install-assets --agent=claude --with-hooks --skip-git-config >"$work/install-assets.log" 2>&1 \
+# The host runs the hooks as `php .claude/hooks/...`. Without that command each of them would fail, so nothing is written.
+if [[ "${ACCEPTANCE_ALLOW_HOST_PHP:-0}" != 1 ]]; then
+    agent-loop setup install-assets --agent=claude --with-hooks --skip-git-config >"$work/no-php.log" 2>&1 \
+        && fail "setup install-assets installed PHP hooks for a host without php"
+    contains "$(cat "$work/no-php.log")" "no php on PATH" || { cat "$work/no-php.log"; fail "the missing host php is not named"; }
+    [[ ! -e .claude ]] || fail "the refused setup install-assets wrote files"
+fi
+mkdir -p "$work/host php"
+ln -sf "$php_bin" "$work/host php/php"
+PATH="$work/host php:$PATH" agent-loop setup install-assets --agent=claude --with-hooks --skip-git-config >"$work/install-assets.log" 2>&1 \
     || { cat "$work/install-assets.log"; fail "setup install-assets failed"; }
 [[ -f .claude/skills/agent-loop-discipline/SKILL.md ]] || fail "skills were not installed"
 [[ -f .claude/hooks/context.php ]] || fail "Claude hooks were not installed from the PHAR"
