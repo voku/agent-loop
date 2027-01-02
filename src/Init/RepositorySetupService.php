@@ -791,6 +791,7 @@ final readonly class RepositorySetupService
         }
 
         $host = $selection['host'];
+        $link = (new RepositoryActivation($this->rootPath))->linkInstruction(RepositoryActivation::launcherOutsidePath());
         $runtime = $probe->probe($host);
         $pending = ProjectMigration::pending($this->rootPath);
         if ($pending !== null) {
@@ -811,6 +812,7 @@ final readonly class RepositorySetupService
                 nextAction: $pending->conflicts === [] ? ProjectMigration::COMMAND : $pending->summary(),
                 contributors: $contributors,
                 nextActionEffects: $pending->conflicts === [] ? $pending->summary() : null,
+                link: $link,
             );
         }
         $policy = $this->policyStatus($host);
@@ -855,7 +857,7 @@ final readonly class RepositorySetupService
         }
         if ($next['kind'] === RepositorySetupNextActionKind::NONE) {
             // Before the commit step: the Git hooks call the command too.
-            $next = $this->linkAction() ?? $this->firstUseAction($host, $policy['path']) ?? $next;
+            $next = $this->linkAction($link) ?? $this->firstUseAction($host, $policy['path']) ?? $next;
         }
 
         return new RepositorySetupProjection(
@@ -875,6 +877,7 @@ final readonly class RepositorySetupService
             contributors: $contributors,
             outdated: [...$skills['outdated'], ...$subagents['outdated']],
             nextActionEffects: $next['effects'] ?? null,
+            link: $link,
         );
     }
 
@@ -1341,10 +1344,8 @@ final readonly class RepositorySetupService
     }
 
     /** @return array{kind:RepositorySetupNextActionKind,action:non-empty-string}|null */
-    private function linkAction(): ?array
+    private function linkAction(?string $link): ?array
     {
-        $link = (new RepositoryActivation($this->rootPath))->linkInstruction(RepositoryActivation::launcherOutsidePath());
-
         return $link === null ? null : [
             'kind' => RepositorySetupNextActionKind::HOST_WORK,
             'action' => $link . ' (this writes outside the project: ask the developer once whether you may).',

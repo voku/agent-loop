@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Init;
 
-use Composer\InstalledVersions;
 use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
@@ -46,7 +45,7 @@ final readonly class InitHostStatusCommand
 
         if ($format === 'json') {
             try {
-                echo json_encode([...$status->toArray(), 'agent_loop' => $this->running()], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+                echo json_encode($status->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
             } catch (JsonException $exception) {
                 fwrite(\STDERR, 'Unable to encode host status: ' . $exception->getMessage() . "\n");
 
@@ -59,19 +58,6 @@ final readonly class InitHostStatusCommand
         $this->renderText($status);
 
         return 0;
-    }
-
-    /**
-     * Which agent-loop answers, and how its name becomes a command when the files of the project call it in vain.
-     *
-     * @return array{version: string|null, link: non-empty-string|null}
-     */
-    private function running(): array
-    {
-        return [
-            'version' => InstalledVersions::getPrettyVersion('voku/agent-loop'),
-            'link' => (new RepositoryActivation($this->rootPath))->linkInstruction(RepositoryActivation::launcherOutsidePath()),
-        ];
     }
 
     private function renderText(RepositorySetupProjection $status): void

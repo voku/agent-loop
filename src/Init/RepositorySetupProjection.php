@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Init;
 
+use Composer\InstalledVersions;
+
 final readonly class RepositorySetupProjection
 {
     /**
      * @param list<RepositorySetupContributor> $contributors
      * @param list<string> $outdated managed skills and subagents of the host, as `<kind>/<entry>`, whose installed copy is
      *        as the last install wrote it while its source, or what this agent-loop projects from it, changed since
+     * @param string|null $link how `agent-loop` becomes a command, when the files of the project call it in vain
      */
     public function __construct(
         public ?string $host,
@@ -24,6 +27,7 @@ final readonly class RepositorySetupProjection
         public array $contributors = [],
         public array $outdated = [],
         public ?string $nextActionEffects = null,
+        public ?string $link = null,
     ) {
     }
 
@@ -40,6 +44,7 @@ final readonly class RepositorySetupProjection
      *     next_action_kind: string,
      *     next_action: string|null,
      *     next_action_effects: string|null,
+     *     agent_loop: array{version: string|null, link: string|null},
      *     outdated: list<string>,
      *     contributors: list<array{
      *         owner: non-empty-string,
@@ -64,6 +69,7 @@ final readonly class RepositorySetupProjection
             'next_action_kind' => $this->nextActionKind->value,
             'next_action' => $this->nextAction,
             'next_action_effects' => $this->nextActionEffects,
+            'agent_loop' => ['version' => InstalledVersions::getPrettyVersion('voku/agent-loop'), 'link' => $this->link],
             'outdated' => $this->outdated,
             'contributors' => array_map(
                 static fn (RepositorySetupContributor $contributor): array => $contributor->toArray(),
