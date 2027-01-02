@@ -3,6 +3,8 @@
 
 declare(strict_types=1);
 
+use voku\AgentLoop\Cli\PrintedCommands;
+use voku\AgentLoop\Cli\StartDirectory;
 use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\GitCandidateEvidenceCommand;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
@@ -31,6 +33,11 @@ if (!class_exists(Dispatcher::class)) {
 }
 
 \voku\AgentLoop\MemoryLimit::raiseIfNeeded();
+PrintedCommands::start(getcwd(), array_slice($argv, 1));
+$elsewhere = StartDirectory::elsewhere(getcwd(), array_slice($argv, 1));
+if ($elsewhere !== null) {
+    exit($elsewhere->refuse(array_slice($argv, 1)));
+}
 
 $frontDoor = $argv[1] ?? null;
 if (in_array($frontDoor, ['enter', 'finish', 'quick', 'repair', 'pipeline'], true)) {
@@ -46,7 +53,7 @@ if (($argv[1] ?? null) === 'verify' && GitCandidateEvidenceCommand::requested($v
 
 try {
     exit($dispatcher->run($argv));
-} catch (RuntimeException $exception) {
+} catch (InvalidArgumentException|RuntimeException $exception) {
     // A refusal about the project's files, not a defect of agent-loop: the reason helps, a stack trace does not.
     fwrite(STDERR, '[FAIL] ' . $exception->getMessage() . "\n");
     exit(1);

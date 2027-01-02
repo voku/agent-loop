@@ -50,14 +50,15 @@ add `~/.local/bin`, so the managed pre-commit hook fails with `agent-loop: comma
 into `/usr/local/bin` instead (`sudo ln -sf ~/.local/share/agent-loop/agent-loop /usr/local/bin/agent-loop`),
 or add `~/.local/bin` to PATH in `~/.bash_profile`. In a repository without its own
 `vendor/bin/agent-loop`, the commands agent-loop prints and the Git hooks it installs call
-`agent-loop`. A repository-local Composer install always wins over the standalone one.
+`agent-loop`. Without that name on PATH, as in an application that brings the distribution, the printed
+commands hold the path of the launcher; the tracked files keep `agent-loop`.
 
-Tracked assets (skills, subagents and the `AGENTS.md` router) name the CLI the project declares: a
-project whose `composer.json` requires `voku/agent-loop` (in `require` or `require-dev`) gets
-`vendor/bin/agent-loop`, also when the standalone binary projects them before `composer install` has
-run, so the next Composer-side sync does not rewrite them. Any other project gets `agent-loop`, and its
-`agent-recall-compiler` references stay as written, because a standalone install has no vendor
-directory.
+A project that installs agent-loop with Composer keeps its own install: the printed commands and the
+tracked files (skills, subagents and the `AGENTS.md` router) name its path, `vendor/bin/agent-loop` or
+`tools/<name>/vendor/bin/agent-loop`, also when the standalone runs before `composer install`. Use that
+install there. When its `composer.lock` names another version, setup of the standalone writes nothing and
+says so. In any other project the files name `agent-loop`, with `agent-loop learn` and `agent-loop recall`
+for the commands of agent-learning and agent-recall-compiler.
 
 The directory can live anywhere, including a path with spaces, and the launcher may be reached
 through symlinks. To update, unpack the new archive over the old directory; to uninstall, delete

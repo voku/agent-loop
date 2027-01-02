@@ -90,10 +90,14 @@ composer ci
 
 GitHub Actions runs it (`contract.validation.external_ci`). A task lists its focused checks and may finish before CI does; a pull request is merged only when CI is green on its exact head. A red CI run after the finish is new work, not a reopened task. List `composer ci` in a Contract only when the task needs its result before it finishes; `verify` then takes the trusted CI run (`remote_acceptance`).
 
-Changes to cross-package boundaries, edit/refactoring paths, lifecycle authority, Recall integration, or execution contracts should also run the relevant repository dogfood/installed-consumer workflows. Do not replace executable evidence with a prose claim.
+Changes to cross-package boundaries, edit/refactoring paths, lifecycle authority, Recall integration, or execution contracts should also run the relevant repository dogfood/installed-consumer workflows. Pull requests without a release marker skip most of them, so start them by hand for the branch (`gh workflow run <file> --ref <branch>`). Do not replace executable evidence with a prose claim.
 
 ## Releases
 
 Releases are marker-driven. A `.release/<version>.json` marker must point at a release-ready ancestor commit whose own `CHANGELOG.md` already contains that version. Existing tags are immutable release evidence.
+
+Collect merged changes and release at most once a day. Release earlier only when the published version is broken for its users or the maintainer asks.
+
+The release pull request, the one that adds the marker, also runs the checks that other pull requests skip: the standalone archives, the Docker images, the installed refactorings, and the host, setup and upgrade proofs. Merge it only when all of them are green on its head and the latest CI run of main is green. Main is where PHP 8.4 is tested, and the merge creates the tag: code or dependencies that the release pull request itself brings get their PHP 8.4 tests only after the tag. The agent-ui check stays green when agent-ui breaks, so read its warnings.
 
 When release work is requested and the tag is missing, treat that as work to complete, not as a terminal status to report. If the repository's existing marker/tag flow and available GitHub mutations can produce the missing prerequisites safely, prepare the changelog/release commit, validate the exact current head, merge it, publish the marker, and verify the resulting tag before moving on.

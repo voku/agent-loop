@@ -1,13 +1,10 @@
 name: PHP project onboarding skill dogfood
 
 on:
+  # For a release, and when the check itself changes. Other pull requests skip it: AGENTS.md, "Releases".
   pull_request:
     paths:
-      - 'resources/skills/agent-loop-setup/**'
-      - 'src/Init/**'
-      - 'tests/InitInstallAssetsCommandTest.php'
-      - 'tests/FirstPartyWorkflowAssetsInitTest.php'
-      - 'docs/reference/php-project-onboarding.md'
+      - '.release/**'
       - '.github/workflows/php-setup-skill-dogfood.yml'
   workflow_dispatch:
 

@@ -54,12 +54,8 @@ final readonly class InitAgent
         $resolved = self::resolveConfiguredAlias($normalizedRequestedName, $configOverrides)
             ?? self::resolveBuiltInAlias($normalizedRequestedName);
 
-        if ($resolved === null || !in_array($resolved['canonical'], self::CANONICAL, true)) {
-            throw new InvalidArgumentException('Unknown agent: ' . $requestedName);
-        }
-
-        if (!in_array($resolved['canonical'], $allowedCanonicalAgents, true)) {
-            throw new InvalidArgumentException('Unknown agent: ' . $requestedName);
+        if ($resolved === null || !in_array($resolved['canonical'], array_intersect($allowedCanonicalAgents, self::CANONICAL), true)) {
+            throw new InvalidArgumentException('Unknown agent: ' . $requestedName . '. Use one of ' . implode(', ', $allowedCanonicalAgents) . '.');
         }
 
         return new self($resolved['canonical'], false, $resolved['messages']);

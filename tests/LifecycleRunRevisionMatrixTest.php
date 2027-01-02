@@ -426,7 +426,7 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
             if ($format === 'json') {
                 [$exit, $payload] = $this->frontDoor($fixture, 'enter');
                 self::assertSame('enter.preparation_failed', $payload['blockers'][0]['code'] ?? null, json_encode($payload, JSON_THROW_ON_ERROR));
-                self::assertStringContainsString('requires an exact Git base commit', (string) ($payload['blockers'][0]['message'] ?? ''));
+                self::assertStringContainsString('is not in a Git repository. Run git init, then make a first commit.', (string) ($payload['blockers'][0]['message'] ?? ''));
             } else {
                 [$exit] = $this->frontDoorText($fixture, 'enter');
             }

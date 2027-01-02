@@ -177,6 +177,8 @@ final class WorkflowPlanUnclosableScopeTest extends TestCase
 
     public function testQuickRefusesMetadataScopeBeforeItCreatesAContract(): void
     {
+        exec('cd ' . escapeshellarg($this->root) . ' && git init -q -b main && git add -A && git -c user.name=Test -c user.email=test@example.com commit -qm base', result_code: $git);
+        self::assertSame(0, $git);
         ob_start();
         try {
             $exit = (new HostFrontDoorCommand($this->root))->run('quick', [

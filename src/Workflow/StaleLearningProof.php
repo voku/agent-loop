@@ -70,7 +70,7 @@ final readonly class StaleLearningProof
         return sprintf(
             'Learning was not read, so this task runs without learned notes and rules: %s changed after learned rules were applied. If that change is right, run: %s learn proposal-reanchor --auto',
             implode(', ', $this->targets),
-            (new RepositoryActivation($this->rootPath))->cliPath(),
+            (new RepositoryActivation($this->rootPath))->command(),
         );
     }
 

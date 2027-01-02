@@ -161,8 +161,8 @@ passed, and the 0.21.11 changelog only recorded that agent-ui can install the
 release.
 
 The report-only workflow `.github/workflows/downstream-agent-ui-projection.yml`
-covers that gap. It runs on pull requests that change `src/**` or another
-projection input. It installs the candidate into agent-ui `main` and runs that
+covers that gap. It runs on the pull request of a release, and on one that
+changes the workflow. It installs the candidate into agent-ui `main` and runs that
 test. When the test fails, the workflow writes a warning and the planned asset
 changes to the job summary. The release then needs an agent-ui follow-up that
 raises its agent-loop floor and runs `setup install-assets`.

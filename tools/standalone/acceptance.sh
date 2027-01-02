@@ -95,6 +95,25 @@ step "Lint parses without executing (PHP_BINARY -n -l)"
 mkdir -p "$work/lint"
 "$php_bin" -n "$here/lint-probe.php" "$work/lint" || fail "lint probe failed"
 
+step "Outside PATH, what is printed runs from a path with spaces"
+# A desktop app starts the launcher by its path. Text is for a shell, `executable` starts without one.
+without="$(tr ':' '\n' <<<"$PATH" | grep -Fxv -- "$path_dir" | paste -sd: -)"
+mkdir -p "$work/called by path"
+cd "$work/called by path"
+git init -q
+PATH="$without" "$install/agent-loop" enter DEMO-1 --format=json >"$work/by-path.json" || true
+"$php_bin" -n -r '
+    $answer = json_decode((string) file_get_contents($argv[1]), true);
+    $command = (string) $answer["next_action"];
+    [$word] = preg_split("~ (?=setup |workflow )~", $command);
+    exec($word . " --version 2>&1", $text, $shell);
+    $process = proc_open([$answer["next_action_invocation"]["executable"], "--version"], [1 => ["pipe", "w"]], $pipes);
+    stream_get_contents($pipes[1]);
+    $direct = proc_close($process);
+    fwrite(STDERR, $command . "\n");
+    exit($shell === 0 && $direct === 0 ? 0 : 1);
+' "$work/by-path.json" || { cat "$work/by-path.json"; fail "the printed next action does not run outside PATH"; }
+
 step "Setup in a fresh project"
 project="$work/project dir"
 mkdir -p "$project/src"
@@ -105,7 +124,16 @@ printf '<?php\n\nnamespace Demo;\n\nfinal class A\n{\n    public function x(): i
 git add -A
 git commit -qm "Initial fixture"
 
-agent-loop setup install-assets --agent=claude --with-hooks --skip-git-config >"$work/install-assets.log" 2>&1 \
+# The host runs the hooks as `php .claude/hooks/...`. Without that command each of them would fail, so nothing is written.
+if [[ "${ACCEPTANCE_ALLOW_HOST_PHP:-0}" != 1 ]]; then
+    agent-loop setup install-assets --agent=claude --with-hooks --skip-git-config >"$work/no-php.log" 2>&1 \
+        && fail "setup install-assets installed PHP hooks for a host without php"
+    contains "$(cat "$work/no-php.log")" "no php on PATH" || { cat "$work/no-php.log"; fail "the missing host php is not named"; }
+    [[ ! -e .claude ]] || fail "the refused setup install-assets wrote files"
+fi
+mkdir -p "$work/host php"
+ln -sf "$php_bin" "$work/host php/php"
+PATH="$work/host php:$PATH" agent-loop setup install-assets --agent=claude --with-hooks --skip-git-config >"$work/install-assets.log" 2>&1 \
     || { cat "$work/install-assets.log"; fail "setup install-assets failed"; }
 [[ -f .claude/skills/agent-loop-discipline/SKILL.md ]] || fail "skills were not installed"
 [[ -f .claude/hooks/context.php ]] || fail "Claude hooks were not installed from the PHAR"

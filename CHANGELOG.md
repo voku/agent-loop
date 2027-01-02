@@ -1,8 +1,53 @@
 ## [Unreleased]
 
+### Changed
+
+- Only for work on agent-loop itself: a pull request starts about 10 CI jobs instead of up to 40. It tests PHP 8.3 and 8.5, and main tests PHP 8.4. The checks of the installed product (standalone archives, Docker images, hosts, setup, upgrade) run on the pull request of a release.
+
+## [0.29.14] - 2027-01-02
+
+### Changed
+
+- The standalone archive brings `voku/agent-edit` 0.9.2, `voku/agent-kanban` 0.6.6 and `voku/agent-session` 0.7.9, whose errors name
+  what is missing and a command that works.
+- The README names one way to install for each kind of project, with the version in the command, and UPGRADING says what
+  every update needs.
+
 ### Fixed
 
+- `finish` of a `quick` task said to undo every undeclared file, also one that came from another branch by a merge, a pull or
+  a rebase. Undoing that takes the work of others out of the result. It says now to keep such work, and names the command
+  that shows where a change comes from. It refuses as before.
+- A printed command runs as it is printed: `next_action`, the choices of a decision and the refusals name the CLI of
+  the project, such as `vendor/bin/agent-loop`, and not `agent-loop`, which a Composer install does not have on PATH.
+  Saved records keep the plain name. What people or tests wrote, such as a goal or a finding, is printed as it is.
+- An install in a folder that agent-loop did not know, such as a shared `tools/vendor/bin`, is named by the path it was
+  started with. Setup named `vendor/bin/agent-loop` there, which does not exist.
+- Started in a folder below the project, a command stops and names the command that runs in the project. It took the
+  folder as a project of its own: an approved task was `unplanned`, and `quick` and `workflow plan` wrote a second
+  `.agent-loop` there. `setup scaffold` still sets up a folder on purpose, except in the folder that only installs
+  agent-loop, such as `tools/agent-loop`.
+- A project without Git or without a first commit is told so at the start: by `setup host-status`, by `quick` before it
+  creates a Contract, and as a warning by `workflow plan`. `enter` refused after the approval, and named an option that
+  it does not have.
+- `board` in a project without a board names the command that adds one. It named files of another layout.
+- `map build` says which PHP extension is missing. It said "could not find driver".
+- A standalone install that is not on `PATH`, as in a desktop app that brings one, prints its own path in commands. It
+  printed `agent-loop`, which did not run there.
+- A standalone install keeps the path in the tracked files of a project that installs agent-loop in a folder such as
+  `tools/agent-loop`. It rewrote them to `agent-loop`.
+- The installed skills name commands that exist: `agent-learning` and `agent-learning-note` get the path of an isolated
+  install, and `agent-loop learn`, `agent-loop learn note` and `agent-loop recall` for a standalone one.
+- `AGENTS.md` and a Git hook say how to install agent-loop when it is missing, such as after a fresh clone. The hooks also
+  find a program that is only on the `PATH` of the shell that commits.
+- `setup install-assets --with-hooks` refuses without PHP on `PATH`. It reported success for hooks that could not run.
+- Setup does not write the files of another version than the project's `composer.lock` names, and says which command to use.
+  A standalone install and a `vendor/` from before a pull replaced the skills of the project by their own, and
+  `setup host-status` asked for that again and again.
+- An unknown agent is answered with the names there are, and a missing agent-edit with the command that fits the install.
+- A file or folder that cannot be written is one sentence, and no PHP stack trace.
 - `workflow status --all` no longer compares every file of the project with the map again for each task that waits for a decision. In a project with 20 tasks, four of them waiting, it takes 0.4 seconds instead of 0.8.
+- A stage prompt and a decision no longer tear letters such as "Å", "ą" and "х" apart. A goal with "Åberg" reached the agent as a broken character, a line break and "berg".
 
 ## [0.29.13] - 2027-01-02
 

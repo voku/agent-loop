@@ -1,15 +1,12 @@
 name: Installed class constant refactor lifecycle
 
 on:
-  # Only changes that can affect a refactoring, and every release (its .release marker).
+  # For a release, and for changes that can affect a refactoring. Other pull requests skip it: AGENTS.md, "Releases".
   pull_request:
     paths:
-      - 'composer.json'
-      - 'composer.lock'
-      - 'bin/**'
+      - '.release/**'
       - 'src/Edit/**'
       - 'src/Map/**'
-      - '.release/**'
       - '.github/workflows/installed-class-constant-refactor.yml'
   workflow_dispatch:
 

@@ -68,6 +68,34 @@ agent_loop_hooks_container_name() {
         awk -v image="$AGENT_LOOP_CONTAINER_IMAGE" '$2 == image {print $1; exit}'
 }
 
+# A login shell can have another PATH than the shell of the commit, so what either of them finds is used.
+agent_loop_hooks_on_host() {
+    bash -lc 'PATH="$PATH:$1"; eval "$2"' agent-loop-hook "$PATH" "$1"
+    local status=$?
+    [[ $status -eq 127 ]] && agent_loop_hooks_say_missing
+
+    return $status
+}
+
+# Without this, a clone without dependencies reports a path and "No such file or directory".
+agent_loop_hooks_say_missing() {
+    local bin="${AGENT_LOOP_BIN:-vendor/bin/agent-loop}"
+    local remedy
+    case "$bin" in
+        vendor/bin/agent-loop | */vendor/bin/agent-loop)
+            if [[ -e "$bin" ]]; then
+                remedy="it needs PHP on PATH"
+            elif [[ "$bin" == vendor/* || "$bin" == "$PWD"/vendor/* ]]; then
+                remedy="run composer install"
+            else
+                remedy="run composer install --working-dir=${bin%/vendor/bin/agent-loop}"
+            fi
+            ;;
+        *) remedy="put it on PATH, see https://github.com/voku/agent-loop/blob/main/docs/standalone.md" ;;
+    esac
+    printf 'This Git hook could not run %s: %s.\n' "$bin" "$remedy" >&2
+}
+
 # Runs a command where the project tooling actually lives: inside the current
 # container, through compose, through a matching container, or on the host.
 # Returns the command's own exit code; callers decide whether that may fail.
@@ -85,7 +113,7 @@ agent_loop_hooks_run() {
     fi
 
     if ! agent_loop_hooks_docker_available || [[ -z "$AGENT_LOOP_CONTAINER_WORKDIR" ]]; then
-        bash -lc "$command"
+        agent_loop_hooks_on_host "$command"
 
         return $?
     fi
@@ -105,7 +133,7 @@ agent_loop_hooks_run() {
     local container_name
     container_name="$(agent_loop_hooks_container_name)"
     if [[ -z "$container_name" ]]; then
-        bash -lc "$command"
+        agent_loop_hooks_on_host "$command"
 
         return $?
     fi
@@ -149,11 +177,13 @@ agent_loop_hooks_resolve_default_bin() {
     local repo_root
     repo_root="$(agent_loop_hooks_repo_root)" || return 1
 
-    if [[ -x "$repo_root/vendor/bin/agent-loop" ]]; then
-        AGENT_LOOP_BIN="$repo_root/vendor/bin/agent-loop"
-    elif [[ -x "$repo_root/bin/agent-loop" ]]; then
-        AGENT_LOOP_BIN="$repo_root/bin/agent-loop"
-    fi
+    local candidate
+    for candidate in "$repo_root"/vendor/bin/agent-loop "$repo_root"/bin/agent-loop "$repo_root"/tools/*/vendor/bin/agent-loop; do
+        if [[ -x "$candidate" ]]; then
+            AGENT_LOOP_BIN="$candidate"
+            break
+        fi
+    done
 
     export AGENT_LOOP_BIN
 }

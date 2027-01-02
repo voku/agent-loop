@@ -70,16 +70,38 @@ final class RepositoryActivationTest extends TestCase
         }
     }
 
-    public function testAStandaloneOnlyProjectProjectsTheBareCommandAndLeavesRecallReferences(): void
+    /** A standalone run in a clone without the tool's vendor directory rewrote the tracked files to the bare command. */
+    public function testAStandaloneRunProjectsThePathOfAnIsolatedInstall(): void
+    {
+        file_put_contents($this->root . '/composer.json', '{"name": "acme/legacy"}');
+        mkdir($this->root . '/tools/agent-loop', 0o775, true);
+        file_put_contents($this->root . '/tools/agent-loop/composer.json', '{"require-dev": {"voku/agent-loop": "^0.29"}}');
+        $activation = new RepositoryActivation($this->root, 'agent-loop');
+
+        self::assertSame('agent-loop', $activation->cliPath());
+        self::assertSame('tools/agent-loop/vendor/bin/agent-loop', $activation->projectedCliPath());
+        self::assertSame('run `composer install --working-dir=tools/agent-loop`', $activation->installInstruction());
+        self::assertSame('composer require --dev voku/agent-edit --working-dir=tools/agent-loop', $activation->composerRequireDev('voku/agent-edit'));
+        self::assertSame(
+            "tools/agent-loop/vendor/bin/agent-learning prepare\ntools/agent-loop/vendor/bin/agent-learning-note publish\n",
+            ProjectedCliPaths::of($activation)->apply("vendor/bin/agent-learning prepare\nvendor/bin/agent-learning-note publish\n"),
+        );
+
+        mkdir($this->root . '/tools/other', 0o775, true);
+        file_put_contents($this->root . '/tools/other/composer.json', '{"require": {"voku/agent-loop": "^0.29"}}');
+        self::assertSame('agent-loop', $activation->projectedCliPath(), 'two candidates are no answer');
+    }
+
+    public function testAStandaloneOnlyProjectProjectsCommandsThatTheStandaloneHas(): void
     {
         $this->writeComposerName('acme/app');
         $activation = new RepositoryActivation($this->root, 'agent-loop');
 
         self::assertSame('agent-loop', $activation->projectedCliPath());
         self::assertSame(
-            "agent-loop enter\nvendor/bin/agent-recall-compiler compile\nvendor/voku/agent-recall-compiler/resources\n",
-            ProjectedCliPaths::of($activation)->apply("vendor/bin/agent-loop enter\nvendor/bin/agent-recall-compiler compile\nvendor/voku/agent-recall-compiler/resources\n"),
-            'a standalone install has no vendor directory, so the Recall references are not rewritten to ./bin',
+            "agent-loop enter\nagent-loop recall compile\nagent-loop learn prepare\nagent-loop learn note publish\nvendor/voku/agent-recall-compiler/resources\n",
+            ProjectedCliPaths::of($activation)->apply("vendor/bin/agent-loop enter\nvendor/bin/agent-recall-compiler compile\nvendor/bin/agent-learning prepare\nvendor/bin/agent-learning-note publish\nvendor/voku/agent-recall-compiler/resources\n"),
+            'a standalone install has no vendor directory, so a file in one stays as it is written',
         );
     }
 

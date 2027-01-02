@@ -631,8 +631,8 @@ final readonly class ExecutionPlanStore
         $baseCommit = $contract->baseCommit ?? GitWorkTree::headCommit($this->rootPath);
         if ($baseCommit === null || preg_match('/^[0-9a-f]{40,64}$/', $baseCommit) !== 1) {
             throw new RuntimeException(
-                'External execution profile ' . $profile->value
-                . ' requires an exact Git base commit. Provide --base-commit or prepare the Run inside a Git worktree with HEAD.',
+                GitWorkTree::missingCommit($this->rootPath)
+                ?? 'External execution profile ' . $profile->value . ' requires an exact Git base commit, and the Contract names ' . $baseCommit . '.',
             );
         }
 

@@ -1,7 +1,13 @@
 name: Acceptance criteria candidate dogfood
 
 on:
+  # For a release, and when the check itself changes. Other pull requests skip it: AGENTS.md, "Releases".
   pull_request:
+    paths:
+      - '.release/**'
+      - 'tools/acceptance-criteria-dogfood.php'
+      - '.github/workflows/acceptance-criteria-candidate.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read

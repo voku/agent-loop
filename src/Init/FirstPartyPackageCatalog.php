@@ -445,9 +445,11 @@ final readonly class FirstPartyPackageCatalog
             );
         }
 
+        $activation = new RepositoryActivation($projectRoot);
+
         return str_replace(
-            '{{agent_loop_cli}}',
-            (new RepositoryActivation($projectRoot))->projectedCliPath(),
+            ['{{agent_loop_cli}}', '{{agent_loop_install}}'],
+            [$activation->projectedCliPath(), $activation->installInstruction()],
             $text,
         );
     }
