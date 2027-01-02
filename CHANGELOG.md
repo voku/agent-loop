@@ -2,7 +2,26 @@
 
 ### Added
 
-- `map callers` and `map function-rename-plan` work for Go, Python and Rust when their language server is installed (`gopls`, `pyright-langserver`, `rust-analyzer`), and for TypeScript and Blood functions with their compilers. `server` in `map.readers` names the server of any other language.
+- `map callers` and `map function-rename-plan` work for Go, Python and Rust when their language server is installed (`gopls`, `pyright-langserver`, `rust-analyzer`). `server` in `map.readers` names the server of any other language.
+- `analyzers` finds slop-scan by its configuration file: the one for PHP and the one for JavaScript and TypeScript.
+
+### Changed
+
+- The setup skill is called `agent-loop-setup` and says that it is for projects in every language. Its name was `agent-loop-php-setup`, and an agent told the developer of a Go project that it is not needed there. The next `setup install-assets` replaces the old one. A setup page such as the one of agent-ui does not remove an installed skill: it stops there and names that command.
+
+## [0.29.9] - 2027-01-02
+
+### Added
+
+- `map function-rename-plan` and `edit refactor` rename a function in Blood, TypeScript and JavaScript too, such as `src/cart.ts#total`. The compiler of the project finds the places, for TypeScript up to version 6. The plan is `blocked` when the new name is taken, and `review_required` when a use is unclear. Nothing checks the changed files afterwards, so run the compiler and the tests. Not in the standalone distribution for TypeScript and JavaScript, which cannot read these languages yet.
+
+### Changed
+
+- Requires `voku/agent-map` 0.26.38. `edit refactor` needs `voku/agent-edit` 0.9.1 when that optional package is installed. A project with 0.9.0 updates both together: `composer update voku/agent-loop voku/agent-edit --with-all-dependencies`.
+
+### Fixed
+
+- The map has no files below `.agent-edit` and `.agent-loop` any more. Before, a map of the whole project held the copies that an edit keeps, so a second rename was only `review_required`.
 
 ## [0.29.8] - 2027-01-01
 

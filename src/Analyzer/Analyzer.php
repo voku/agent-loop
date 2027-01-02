@@ -23,6 +23,8 @@ final readonly class Analyzer
         public AnalyzerFormat $format,
         public string $source,
         public ?string $problem = null,
+        /** Ends with 0 whatever it finds, so as a check of a task it would always pass. */
+        public bool $onlyAdvises = false,
     ) {
     }
 

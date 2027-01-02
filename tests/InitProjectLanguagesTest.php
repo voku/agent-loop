@@ -124,7 +124,7 @@ final class InitProjectLanguagesTest extends TestCase
     {
         $this->write([
             'web/package.json' => '{"packageManager":"yarn@4.1.0","scripts":{"lint:fix":"eslint . --fix","lint":"eslint --fix .","test:watch":"vitest --watch","check-types":"tsc --noEmit","test":"npm run unit","unit":"vitest"}}',
-            'web/eslint.config.js' => '', 'web/tsconfig.json' => '{}',
+            'web/eslint.config.js' => '', 'web/slop-scan.config.ts' => '', 'web/tsconfig.json' => '{}',
         ]);
 
         self::assertSame(

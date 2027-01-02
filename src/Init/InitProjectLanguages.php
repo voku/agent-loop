@@ -207,7 +207,7 @@ final readonly class InitProjectLanguages
             $command = $this->commandLine($analyzer);
             $detected = $analyzer->source === Analyzer::DETECTED;
             // The project calls the tool itself, so its script is the better check.
-            if ($analyzer->problem !== null || ($detected && (!isset($scripts[$analyzer->directory]) || self::isCalled($command, $scripts[$analyzer->directory])))) {
+            if ($analyzer->problem !== null || $analyzer->onlyAdvises || ($detected && (!isset($scripts[$analyzer->directory]) || self::isCalled($command, $scripts[$analyzer->directory])))) {
                 continue;
             }
             $checks[] = $this->check($analyzer->directory, $command, 'analyzer ' . $analyzer->name, array_values(array_unique(self::calls($command))));
