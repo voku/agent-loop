@@ -813,7 +813,7 @@ final class HostFrontDoorCommandTest extends TestCase
 
         self::assertSame(1, $finish['exit']);
         self::assertStringContainsString('modified undeclared file(s): ' . $files . '. Undo your change there and run finish again, but keep work that came from another branch', $finish['stdout']);
-        self::assertStringContainsString('`git log -p ' . $base . '.. -- <file>` shows where a change comes from', $finish['stdout']);
+        self::assertStringContainsString('`git log -p ' . $base . '.. -- :/<file>` shows where a change comes from', $finish['stdout']);
     }
 
     /**
