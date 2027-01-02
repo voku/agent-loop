@@ -270,6 +270,7 @@ final readonly class WorkflowPlanCommand
             ...ContractValidationGuidance::outputLines($guidance),
             ...array_map(static fn (string $warning): string => preg_replace('/\A\[WARN\] /', '', $warning) ?? $warning, $approvalPolicy['warnings'] ?? []),
             ...$this->sharedCheckoutExportWarnings($contract),
+            ...$this->missingCommitWarnings($contract),
             ...$this->missingCardWarnings($contract),
         ];
         if ($contract->hasCarriedApproval()) {
@@ -435,6 +436,18 @@ final readonly class WorkflowPlanCommand
         }
 
         return ['next_action' => $policy->nextAction, 'human_decision' => $decision];
+    }
+
+    /**
+     * Every profile with a review compares the change with a commit. Enter said so only after the approval.
+     *
+     * @return list<string>
+     */
+    private function missingCommitWarnings(TaskContract $contract): array
+    {
+        $missing = $contract->baseCommit === null ? GitWorkTree::missingCommit($this->rootPath) : null;
+
+        return $missing === null ? [] : [$missing . ' Only the manual profile, which has no review, starts without one.'];
     }
 
     /**

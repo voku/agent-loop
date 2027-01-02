@@ -6,6 +6,8 @@ namespace voku\AgentLoop;
 
 use Composer\InstalledVersions;
 use voku\AgentKanban\Cli\CliApplication;
+use voku\AgentKanban\Exception\AgentKanbanException;
+use voku\AgentKanban\Repository\BoardContextResolver;
 use voku\AgentLearning\Cli as LearningCli;
 use voku\AgentLearning\FindingExporter;
 use voku\AgentMap\Cli\CliApplication as AgentMapCli;
@@ -20,6 +22,7 @@ use voku\AgentLoop\ExternalIssue\JiraIssueProvider;
 use voku\AgentLoop\ExternalIssue\ProjectIssuePersistencePolicy;
 use voku\AgentLoop\GitHooks\GitHooksCli;
 use voku\AgentLoop\Init\InitCli;
+use voku\AgentLoop\Init\RepositorySetupService;
 use voku\AgentLoop\LineNotes\LineNotesCommand;
 use voku\AgentLoop\Workflow\FocusedTestCoverageClaims;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
@@ -89,7 +92,7 @@ final class Dispatcher
             CommandId::Analyzers => (new AnalyzersCommand($this->rootPath))->run($rest),
             CommandId::LineNotes => (new LineNotesCommand($this->rootPath))->run($rest),
             CommandId::Edit => (new EditCommand($this->rootPath))->run($rest),
-            CommandId::Board => $this->board($rest)->run($this->subArgv($scriptName, $rest)),
+            CommandId::Board => $this->dispatchBoard($scriptName, $rest),
             CommandId::Verify => (new AgentLoopVerifier($this->rootPath))->run($rest),
             CommandId::Learn => $this->dispatchLearn($scriptName, $rest),
             CommandId::Recall => $this->dispatchRecall($scriptName, $rest),
@@ -117,6 +120,28 @@ final class Dispatcher
             'github' => GitHubIssueProvider::class,
             'jira' => JiraIssueProvider::class,
         ], persistencePolicy: new ProjectIssuePersistencePolicy($this->rootPath, $arguments));
+    }
+
+    /**
+     * agent-kanban names the files it looks for; here one command writes them.
+     *
+     * @param list<string> $rest
+     */
+    private function dispatchBoard(string $scriptName, array $rest): int
+    {
+        $exit = $this->board($rest)->run($this->subArgv($scriptName, $rest));
+        if ($exit !== 0 && !$this->hasOption($rest, 'root') && !$this->hasOption($rest, 'config')) {
+            try {
+                $missing = (new BoardContextResolver())->resolveOptional($this->layout()->boardRoot()) === null;
+            } catch (AgentKanbanException) {
+                $missing = false;
+            }
+            if ($missing) {
+                fwrite(STDERR, 'This project has no board yet. Run: ' . (new RepositorySetupService($this->rootPath))->boardScaffoldCommand() . "\n");
+            }
+        }
+
+        return $exit;
     }
 
     /** @param list<string> $rest */
@@ -272,11 +297,17 @@ final class Dispatcher
             }
         }
 
-        return (new AgentMapCli(
+        $exit = (new AgentMapCli(
             projectRoot: $this->rootPath,
             mapRoot: $this->layout()->mapRoot(),
             languages: $languages,
         ))->run($this->subArgv($scriptName, $rest));
+        $missing = $exit === 0 ? null : PhpRuntime::missingExtension();
+        if ($missing !== null) {
+            fwrite(STDERR, '[FAIL] map: this is ' . $missing . ".\n");
+        }
+
+        return $exit;
     }
 
     /**
