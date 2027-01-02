@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- A stage prompt and a decision no longer tear letters such as "Å", "ą" and "х" apart. A goal with "Åberg" reached the agent as a broken character, a line break and "berg".
 - `map` plans that rename a private property or class constant, and those that remove a private method, property or class constant, said `safe` when another place looks for it by its name, such as `new ReflectionProperty(Order::class, 'total')`. Such a plan is `review_required` now and names the place. The same holds for `map function-rename-plan` in TypeScript and JavaScript when the program uses the name while it runs, such as `total.name` or `'total' in cart`.
 - `map rename-plan` knows the class of an object that the same function creates, and asks for fewer reviews.
 - `board render --search` also finds a card by its title, its next action and its wave. Before, a search for a word of the title found nothing.

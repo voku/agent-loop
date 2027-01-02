@@ -648,7 +648,7 @@ final readonly class InitRecommendCommand
      */
     private function neonList(string $content, string $key): ?array
     {
-        $lines = preg_split('/\R/', $content);
+        $lines = preg_split('/(*BSR_ANYCRLF)\R/', $content);
         if ($lines === false) {
             return null;
         }

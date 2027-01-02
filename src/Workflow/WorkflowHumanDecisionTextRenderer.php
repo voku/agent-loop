@@ -577,7 +577,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
     private function appendText(array &$lines, string $label, string $value): void
     {
         $lines[] = $label . ':';
-        foreach (preg_split('/\R/', $value) ?: [$value] as $line) {
+        foreach (preg_split('/(*BSR_ANYCRLF)\R/', $value) ?: [$value] as $line) {
             $lines[] = '  ' . $line;
         }
     }

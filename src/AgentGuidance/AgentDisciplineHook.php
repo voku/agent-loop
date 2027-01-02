@@ -583,7 +583,7 @@ final readonly class AgentDisciplineHook
 
     private function stripFrontmatter(string $content): string
     {
-        return preg_replace('/\A---\R.*?\R---\R/s', '', $content, 1) ?? $content;
+        return preg_replace('/(*BSR_ANYCRLF)\A---\R.*?\R---\R/s', '', $content, 1) ?? $content;
     }
 
     private function truncateUtf8ByBytes(string $context, int $maxBytes): string
