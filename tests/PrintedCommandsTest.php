@@ -199,6 +199,25 @@ final class PrintedCommandsTest extends TestCase
         }
     }
 
+    /** The two ways out of a quick task: its change grew too large, or it is done. */
+    public function testAQuickTaskNamesCommandsThatExist(): void
+    {
+        $cli = 'tools/agent-loop/vendor/bin/agent-loop';
+        $this->project($cli);
+        file_put_contents($this->root . '/.git/info/exclude', "/tools/\n");
+        $quick = $this->agentLoop($cli, ['quick', 'Q-1', 'Say b', '--file=a.txt', '--verify=true']);
+        self::assertSame(0, $quick->getExitCode(), $quick->getErrorOutput());
+
+        file_put_contents($this->root . '/a.txt', str_repeat("b\n", 70));
+        $refusal = $this->agentLoop($cli, ['finish', 'Q-1']);
+        self::assertStringContainsString('escalate to standard contract: ' . $cli . ' workflow plan Q-1 --supersede ', $refusal->getErrorOutput() . $refusal->getOutput());
+
+        file_put_contents($this->root . '/a.txt', "b\n");
+        $done = $this->agentLoop($cli, ['finish', 'Q-1']);
+        self::assertSame(0, $done->getExitCode(), $done->getErrorOutput());
+        self::assertStringContainsString("\n  " . $cli . ' learn capture --task Q-1 ', $done->getOutput());
+    }
+
     /** The person approves the sentence that is saved, and the next agent works on it. */
     public function testWhatAPersonWroteIsPrintedAsItWasWritten(): void
     {
