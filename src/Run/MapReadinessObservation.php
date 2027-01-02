@@ -29,7 +29,7 @@ final class MapReadinessObservation
     /**
      * @template T
      * @param callable(): T $operation
-     * @return T
+     * @phpstan-return T
      */
     public static function during(string $rootPath, callable $operation): mixed
     {
