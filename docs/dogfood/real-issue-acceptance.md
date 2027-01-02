@@ -449,7 +449,7 @@ architecture-rule experiment:
 | Discovery via `init tools` | yes | yes |
 | Guidance in the skills | yes | yes |
 | Composer dependency | **`require-dev`** | **no** |
-| Runs in CI | `composer ci` → `context:validate` | its own job, from `tools/slop-scan` |
+| Runs in CI | `composer ci` → `context:validate` | `composer ci` → `review:slop`, from `tools/slop-scan` |
 
 `ArchitectureRules` moved out of `src/` into the dev-only `tools/Context/`
 namespace. `context:validate` remains a CI check, not production autoload or
