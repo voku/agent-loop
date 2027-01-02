@@ -3,6 +3,7 @@
 ### Added
 
 - `map callers` and `map function-rename-plan` work for Go, Python and Rust when their language server is installed (`gopls`, `pyright-langserver`, `rust-analyzer`). `server` in `map.readers` names the server of any other language.
+- `tool` in `map.readers` names a program of the project that answers both commands for its language, for a language without a server or with something better.
 - `analyzers` finds slop-scan by its configuration file: the one for PHP and the one for JavaScript and TypeScript.
 
 ### Changed

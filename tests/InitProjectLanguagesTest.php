@@ -361,6 +361,33 @@ final class InitProjectLanguagesTest extends TestCase
         self::assertStringContainsString('`tools/no-such-server` is missing', $output);
     }
 
+    public function testAProgramOfTheProjectIsAskedForCallersAndARename(): void
+    {
+        $this->write(['rules/a.rule' => "total\n", 'rules/b.rule' => "first\nuses total\n", '.agent-loop/init.json' => '{"map":{"languages":["rules"],"paths":["rules"],"readers":[{"name":"rules","files":[".rule"],"command":["tools/rules"],"tool":["tools/uses"]}]}}']);
+        $this->write([
+            'tools/rules' => "#!/bin/sh\necho '{\"_type\": \"tag\", \"name\": \"total\", \"path\": \"rules/a.rule\", \"line\": 1, \"kind\": \"function\"}'\necho '{\"_type\": \"tag\", \"name\": \"first\", \"path\": \"rules/b.rule\", \"line\": 1, \"end\": 2, \"kind\": \"function\"}'\n",
+            'tools/uses' => <<<'SH'
+                #!/bin/sh
+                case "$(cat)" in
+                    *'"do":"callers"'*) echo '{"uses": [{"file": "rules/b.rule", "line": 2}]}' ;;
+                    *) echo '{"places": [{"file": "rules/a.rule", "at": 0, "text": "sum"}, {"file": "rules/b.rule", "at": 11, "text": "sum"}], "unclear": [], "problems": []}' ;;
+                esac
+
+                SH,
+        ]);
+        chmod($this->root . '/tools/rules', 0o755);
+        chmod($this->root . '/tools/uses', 0o755);
+
+        [$exit, $output] = $this->map('build');
+        self::assertSame(0, $exit, $output);
+        [$exit, $output] = $this->map('callers', 'rules/a.rule#total');
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('rules/b.rule:2', $output);
+        [$exit, $output] = $this->map('function-rename-plan', 'rules/a.rule#total', 'sum', '--format=json');
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('"status": "safe"', $output);
+    }
+
     #[DataProvider('unreadableReaders')]
     public function testAReaderThatCannotBeReadMakesTheSettingInvalid(string $readers, string $reason): void
     {
@@ -379,6 +406,7 @@ final class InitProjectLanguagesTest extends TestCase
         yield 'an unknown key' => ['[{"name":"ruby","files":[".rb"],"format":"x"}]', 'map.readers must be a list of objects'];
         yield 'a command line' => ['[{"name":"ruby","files":[".rb"],"command":"ctags -x"}]', 'map.readers must be a list of objects'];
         yield 'a server that is no list' => ['[{"name":"ruby","files":[".rb"],"server":"ruby-lsp"}]', 'map.readers must be a list of objects'];
+        yield 'a server and a tool' => ['[{"name":"ruby","files":[".rb"],"server":["ruby-lsp"],"tool":["tools/uses"]}]', 'map.readers must be a list of objects'];
         yield 'twice' => ['[{"name":"ruby","files":[".rb"]},{"name":"ruby","files":[".rake"]}]', '"ruby" is there twice'];
         yield 'no end of a name' => ['[{"name":"ruby","files":["rb"]}]', 'map.readers is invalid. The end of a file name begins with a dot'];
         yield 'PHP' => ['[{"name":"php","files":[".php"]}]', 'map.readers is invalid. agent-map reads PHP itself'];
