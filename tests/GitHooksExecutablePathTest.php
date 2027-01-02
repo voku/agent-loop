@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Process\Process;
 
 final class GitHooksExecutablePathTest extends TestCase
 {
@@ -51,6 +53,56 @@ final class GitHooksExecutablePathTest extends TestCase
         self::assertSame('php -d memory_limit=4G tools/agent-loop.php', $this->resolvedBin([
             'AGENT_LOOP_BIN' => 'php -d memory_limit=4G tools/agent-loop.php',
         ]));
+    }
+
+    public function testAnIsolatedInstallIsFound(): void
+    {
+        $binary = $this->root . '/tools/agent-loop/vendor/bin/agent-loop';
+        mkdir(dirname($binary), 0o775, true);
+        file_put_contents($binary, "#!/usr/bin/env php\n");
+        chmod($binary, 0o755);
+
+        self::assertSame($binary, $this->resolvedBin());
+    }
+
+    #[DataProvider('missingPrograms')]
+    public function testAMissingProgramIsNamedWithWhatInstallsIt(string $bin, string $remedy): void
+    {
+        $process = $this->hookRun(['AGENT_LOOP_BIN' => $bin]);
+
+        self::assertSame(127, $process->getExitCode());
+        self::assertStringContainsString('This Git hook could not run ' . $bin . ': ' . $remedy, $process->getErrorOutput());
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function missingPrograms(): iterable
+    {
+        yield 'Composer' => ['vendor/bin/agent-loop', 'run composer install.'];
+        yield 'isolated' => ['tools/agent-loop/vendor/bin/agent-loop', 'run composer install --working-dir=tools/agent-loop.'];
+        yield 'standalone' => ['agent-loop-that-is-not-there', 'put it on PATH'];
+    }
+
+    /** A login shell may reset PATH; the commit came from a shell that finds the program. */
+    public function testTheProgramOnThePathOfTheCommitIsUsed(): void
+    {
+        mkdir($this->root . '/only here');
+        file_put_contents($this->root . '/only here/agent-loop-of-this-test', "#!/bin/sh\necho \"ran \$1\"\n");
+        chmod($this->root . '/only here/agent-loop-of-this-test', 0o755);
+
+        $process = $this->hookRun(['AGENT_LOOP_BIN' => 'agent-loop-of-this-test', 'PATH' => $this->root . '/only here:' . getenv('PATH')]);
+
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        self::assertSame("ran githooks\n", $process->getOutput());
+    }
+
+    /** @param array<string, string> $environment */
+    private function hookRun(array $environment): Process
+    {
+        $helper = dirname(__DIR__) . '/resources/githooks/lib/agent-loop-hooks.sh';
+        $process = new Process(['bash', '-c', '. "$1"; agent_loop_hooks_run "$AGENT_LOOP_BIN githooks"', 'hook', $helper], $this->root, $environment);
+        $process->run();
+
+        return $process;
     }
 
     /** @param array<string, string> $environment */

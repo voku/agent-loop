@@ -171,7 +171,7 @@ final readonly class InitRecommendCommand
         }
         $declaresLanguages = $mapLanguages !== [PhpLanguage::NAME];
 
-        $cliPath = (new RepositoryActivation($root))->cliPath();
+        $cliPath = (new RepositoryActivation($root))->command();
         $mapCommand = $paths === [] ? null : $cliPath . ' map build --paths=' . implode(',', $paths)
             . ($declaresLanguages ? ' --languages=' . implode(',', $mapLanguages) : '');
         $actions = [$cliPath . ' setup sync-tools --dry-run'];
@@ -648,7 +648,7 @@ final readonly class InitRecommendCommand
      */
     private function neonList(string $content, string $key): ?array
     {
-        $lines = preg_split('/\R/', $content);
+        $lines = preg_split('/(*BSR_ANYCRLF)\R/', $content);
         if ($lines === false) {
             return null;
         }

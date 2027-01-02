@@ -6,8 +6,11 @@ namespace voku\AgentLoop;
 
 use Composer\InstalledVersions;
 use voku\AgentKanban\Cli\CliApplication;
+use voku\AgentKanban\Exception\AgentKanbanException;
+use voku\AgentKanban\Repository\BoardContextResolver;
 use voku\AgentLearning\Cli as LearningCli;
 use voku\AgentLearning\FindingExporter;
+use voku\AgentLearning\LearningNoteCli;
 use voku\AgentMap\Cli\CliApplication as AgentMapCli;
 use voku\AgentLoop\Analyzer\AnalyzersCommand;
 use voku\AgentLoop\Cli\CommandCatalog;
@@ -20,6 +23,7 @@ use voku\AgentLoop\ExternalIssue\JiraIssueProvider;
 use voku\AgentLoop\ExternalIssue\ProjectIssuePersistencePolicy;
 use voku\AgentLoop\GitHooks\GitHooksCli;
 use voku\AgentLoop\Init\InitCli;
+use voku\AgentLoop\Init\RepositorySetupService;
 use voku\AgentLoop\LineNotes\LineNotesCommand;
 use voku\AgentLoop\Workflow\FocusedTestCoverageClaims;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
@@ -89,7 +93,7 @@ final class Dispatcher
             CommandId::Analyzers => (new AnalyzersCommand($this->rootPath))->run($rest),
             CommandId::LineNotes => (new LineNotesCommand($this->rootPath))->run($rest),
             CommandId::Edit => (new EditCommand($this->rootPath))->run($rest),
-            CommandId::Board => $this->board($rest)->run($this->subArgv($scriptName, $rest)),
+            CommandId::Board => $this->dispatchBoard($scriptName, $rest),
             CommandId::Verify => (new AgentLoopVerifier($this->rootPath))->run($rest),
             CommandId::Learn => $this->dispatchLearn($scriptName, $rest),
             CommandId::Recall => $this->dispatchRecall($scriptName, $rest),
@@ -119,6 +123,30 @@ final class Dispatcher
         ], persistencePolicy: new ProjectIssuePersistencePolicy($this->rootPath, $arguments));
     }
 
+    /**
+     * agent-kanban names the files it looks for; here one command writes them.
+     *
+     * @param list<string> $rest
+     */
+    private function dispatchBoard(string $scriptName, array $rest): int
+    {
+        $exit = $this->board($rest)->run($this->subArgv($scriptName, $rest));
+        if ($exit !== 0 && !$this->hasOption($rest, 'root') && !$this->hasOption($rest, 'config')) {
+            try {
+                // setup scaffold makes a board in the state root, which a project with another board folder does not read.
+                $missing = $this->layout()->boardRoot() === $this->layout()->stateRoot()
+                    && (new BoardContextResolver())->resolveOptional($this->layout()->boardRoot()) === null;
+            } catch (AgentKanbanException) {
+                $missing = false;
+            }
+            if ($missing) {
+                fwrite(STDERR, 'This project has no board yet. Run: ' . (new RepositorySetupService($this->rootPath))->boardScaffoldCommand() . "\n");
+            }
+        }
+
+        return $exit;
+    }
+
     /** @param list<string> $rest */
     private function dispatchLearn(string $scriptName, array $rest): int
     {
@@ -128,6 +156,10 @@ final class Dispatcher
         }
         if ($command === 'capture') {
             $rest[0] = 'finding-capture';
+        }
+        // A standalone install has no program agent-learning-note beside it.
+        if ($command === 'note') {
+            return (new LearningNoteCli())->run($this->subArgv($scriptName, array_slice($rest, 1)));
         }
 
         if (!in_array($command, ['help', '--help', '-h', ''], true) && !$this->hasOption($rest, 'root')) {
@@ -139,6 +171,7 @@ final class Dispatcher
         $exit = (new LearningCli())->run($this->subArgv($scriptName, $rest));
         if ($exit === 0 && in_array($command, ['help', '--help', '-h', ''], true)) {
             echo "\nagent-loop extension:\n";
+            echo "  note ...   the commands of agent-learning-note; note help lists them\n";
             echo "  capture --task TASK --by ACTOR --observation TEXT --hypothesis TEXT --evidence TEXT [--scope PATH]\n";
             echo "  finding-export --target-package PACKAGE --source-repository OWNER/REPO [--root PATH]\n";
         }
@@ -272,11 +305,17 @@ final class Dispatcher
             }
         }
 
-        return (new AgentMapCli(
+        $exit = (new AgentMapCli(
             projectRoot: $this->rootPath,
             mapRoot: $this->layout()->mapRoot(),
             languages: $languages,
         ))->run($this->subArgv($scriptName, $rest));
+        $missing = $exit === 0 ? null : PhpRuntime::missingExtension();
+        if ($missing !== null) {
+            fwrite(STDERR, '[FAIL] map: this is ' . $missing . ".\n");
+        }
+
+        return $exit;
     }
 
     /**

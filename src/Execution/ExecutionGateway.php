@@ -4425,7 +4425,7 @@ final readonly class ExecutionGateway
      */
     private static function contractList(string $heading, array $entries): array
     {
-        return $entries === [] ? [] : [$heading, ...array_map(static fn (string $entry): string => '- ' . preg_replace('/\R/', "\n  ", $entry), $entries)];
+        return $entries === [] ? [] : [$heading, ...array_map(static fn (string $entry): string => '- ' . preg_replace('/(*BSR_ANYCRLF)\R/', "\n  ", $entry), $entries)];
     }
 
     /**

@@ -9,6 +9,7 @@ use voku\AgentEdit\EditEngine;
 use voku\AgentLoop\Edit\Refactor\RefactorEditCommand;
 use voku\AgentLoop\Edit\Refactor\RefactorVerifyDispatchCommand;
 use voku\AgentLoop\Edit\Verify\EditVerifyCommand;
+use voku\AgentLoop\Init\RepositoryActivation;
 use voku\AgentLoop\Workflow\ExecutionContractStore;
 
 final readonly class EditCommand
@@ -82,7 +83,7 @@ final readonly class EditCommand
         if (class_exists(EditEngine::class)) {
             return true;
         }
-        fwrite(STDERR, "[ERROR] `agent-loop edit` needs the package voku/agent-edit, which is not installed: composer require --dev voku/agent-edit\n");
+        fwrite(STDERR, "[ERROR] `agent-loop edit` needs the package voku/agent-edit, which is not installed: " . (new RepositoryActivation($this->projectRoot))->composerRequireDev('voku/agent-edit') . "\n");
 
         return false;
     }

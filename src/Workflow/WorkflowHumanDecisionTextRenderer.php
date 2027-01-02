@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use InvalidArgumentException;
+use voku\AgentLoop\Cli\PrintedCommands;
 use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
@@ -89,7 +90,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
         }
         $runnable = [];
         foreach ($labels as $command => $names) {
-            $runnable[] = '  ' . implode(' / ', $names) . ': ' . $command;
+            $runnable[] = '  ' . implode(' / ', $names) . ': ' . PrintedCommands::own($command);
         }
         if ($runnable !== []) {
             $language = is_string($brief['language'] ?? null) ? $brief['language'] : MessageCatalog::SOURCE_LANGUAGE;
@@ -220,9 +221,9 @@ final readonly class WorkflowHumanDecisionTextRenderer
         $lines[] = $card->authorizes;
         $lines[] = $catalog->text('Available choices:');
         foreach ($card->choices as $choice) {
-            $lines[] = '  ' . $choice['label'] . ': ' . $choice['effect'];
+            $lines[] = '  ' . $choice['label'] . ': ' . PrintedCommands::own($choice['effect']);
             if ($choice['command'] !== null) {
-                $lines[] = '    ' . ($choice['id'] === 'approve' ? $catalog->text('Approval action: ') : '') . $choice['command'];
+                $lines[] = '    ' . ($choice['id'] === 'approve' ? $catalog->text('Approval action: ') : '') . PrintedCommands::own($choice['command']);
             }
         }
 
@@ -259,7 +260,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
         $lines[] = $catalog->text('Choices:');
         foreach ($card->choices as $index => $choice) {
             $branch = $index === array_key_last($card->choices) ? '  `-- ' : '  |-- ';
-            $lines[] = $branch . $choice['label'] . ': ' . ($choice['command'] ?? $choice['effect']);
+            $lines[] = $branch . $choice['label'] . ': ' . PrintedCommands::own($choice['command'] ?? $choice['effect']);
         }
         if (is_string($taskId)) {
             $lines[] = $catalog->text('Offline view: ') . 'agent-loop workflow explain ' . $taskId . ' --card';
@@ -577,7 +578,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
     private function appendText(array &$lines, string $label, string $value): void
     {
         $lines[] = $label . ':';
-        foreach (preg_split('/\R/', $value) ?: [$value] as $line) {
+        foreach (preg_split('/(*BSR_ANYCRLF)\R/', $value) ?: [$value] as $line) {
             $lines[] = '  ' . $line;
         }
     }

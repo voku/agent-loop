@@ -106,7 +106,7 @@ final class MemoryPromotionAnalyzer
      */
     private function analyze(string $content): array
     {
-        $lines = preg_split('/\R/', $content) ?: [];
+        $lines = preg_split('/(*BSR_ANYCRLF)\R/', $content) ?: [];
         $durableHeading = $this->findHeading($lines, [self::DURABLE_HEADING]);
         $archiveHeading = $this->findHeading($lines, self::ARCHIVE_HEADINGS);
 

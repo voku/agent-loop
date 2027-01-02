@@ -25,6 +25,22 @@ final readonly class GitWorkTree
         return $head;
     }
 
+    /** What is missing before a change can be compared with a commit, as an instruction, or null when a commit is there. */
+    public static function missingCommit(string $rootPath): ?string
+    {
+        if (self::headCommit($rootPath) !== null) {
+            return null;
+        }
+        $why = 'Agent Loop compares a change with a Git commit, and ';
+        if (self::ask($rootPath, ['git', '--version']) === null) {
+            return $why . 'git was not found. Install Git.';
+        }
+
+        return self::detected($rootPath)
+            ? $why . 'this repository has none yet. Make a first commit.'
+            : $why . 'this directory is not in a Git repository. Run git init, then make a first commit.';
+    }
+
     /**
      * Resolve a revision expression to one exact commit, or refuse it.
      *

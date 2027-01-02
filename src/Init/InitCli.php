@@ -128,6 +128,12 @@ final readonly class InitCli
         if (isset(self::COMMAND_HELP[$command]) && $this->containsHelpToken($rest)) {
             return $this->printCommandUsage($command);
         }
+        $otherVersion = ProjectVersion::refusal($this->rootPath, $tokens);
+        if ($otherVersion !== null) {
+            fwrite(\STDERR, '[FAIL] setup ' . $command . ': ' . $otherVersion . "\n");
+
+            return 1;
+        }
 
         return match ($command) {
             'help', '--help', '-h', '' => $this->printUsage(0),

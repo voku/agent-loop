@@ -17,7 +17,7 @@ The **coding agent**, not the developer, performs discovery and proposes the wor
 From the PHP project root, the agent uses the project's normal Composer process after approval:
 
 ```bash
-composer require --dev voku/agent-loop
+composer require --dev "voku/agent-loop:^0.29"
 vendor/bin/agent-loop setup recommend --format=json
 vendor/bin/agent-loop setup install-assets --agent=codex --dry-run --skip-git-config
 ```
