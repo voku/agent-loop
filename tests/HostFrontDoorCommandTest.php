@@ -586,6 +586,8 @@ final class HostFrontDoorCommandTest extends TestCase
         if (!mkdir($this->root . '/.agent-loop/learning', 0o775, true) && !is_dir($this->root . '/.agent-loop/learning')) {
             throw new RuntimeException('Unable to create learning directory.');
         }
+        exec('cd ' . escapeshellarg($this->root) . ' && git init -q -b main && git add -A && git -c user.name=Test -c user.email=test@example.com commit -qm base', result_code: $git);
+        self::assertSame(0, $git);
 
         $result = $this->runBinary([
             'quick',
@@ -659,7 +661,7 @@ final class HostFrontDoorCommandTest extends TestCase
 
     public function testQuickFinishDoesNotAutoCloseWithoutDiffEvidence(): void
     {
-        // No Git checkout: the Contract has no base commit, so the fast-path
+        // quick needs a commit. When Git is gone afterwards, the fast-path
         // scope and line ceilings cannot be verified. Unverifiable evidence
         // must not be treated as a clean micro-task.
         $sourceDirectory = $this->root . '/src';
@@ -670,6 +672,8 @@ final class HostFrontDoorCommandTest extends TestCase
         if (!mkdir($this->root . '/.agent-loop/learning', 0o775, true) && !is_dir($this->root . '/.agent-loop/learning')) {
             throw new RuntimeException('Unable to create learning directory.');
         }
+        exec('cd ' . escapeshellarg($this->root) . ' && git init -q -b main && git add -A && git -c user.name=Test -c user.email=test@example.com commit -qm base', result_code: $git);
+        self::assertSame(0, $git);
 
         $quickResult = $this->runBinary([
             'quick',
@@ -680,7 +684,7 @@ final class HostFrontDoorCommandTest extends TestCase
             '--format=json',
         ]);
         self::assertSame(0, $quickResult['exit'], $quickResult['stderr']);
-        self::assertNull((new TaskContractStore($this->root))->load('QUICK-NODIFF-1')->baseCommit);
+        rename($this->root . '/.git', $this->root . '/git-is-gone');
 
         // An out-of-scope change the fast path would refuse if it could see it.
         file_put_contents($sourceDirectory . '/Undeclared.php', "<?php\nfinal class Undeclared {}\n");
@@ -688,7 +692,7 @@ final class HostFrontDoorCommandTest extends TestCase
         $finishResult = $this->runBinary(['finish', 'QUICK-NODIFF-1', '--format=json']);
         $finishPayload = $this->json($finishResult['stdout']);
         self::assertFalse($finishPayload['complete'], $finishResult['stdout']);
-        self::assertStringContainsString('Fast-path auto-close requires diff evidence', $finishResult['stdout'] . $finishResult['stderr']);
+        self::assertSame(1, $finishResult['exit'], $finishResult['stdout']);
     }
 
     public function testQuickFinishIgnoresUnchangedPreexistingOutOfScopeChanges(): void
@@ -784,6 +788,63 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertStringContainsString('Fast-path scope violated: modified undeclared file(s): src/Other.php.', $finish['stdout']);
     }
 
+    /** @return iterable<string, array{string, string}> what happens after quick started, and the undeclared file */
+    public static function undeclaredChanges(): iterable
+    {
+        $fix = 'echo "// fix" >> src/Target.php';
+        $own = 'echo "// own" >> src/Own.php';
+        $theirs = 'git switch -q main && echo "// theirs" >> src/Other.php && git commit -qam theirs && git switch -q fix';
+        yield 'another branch, by a merge' => [$fix . ' && git commit -qam fix && ' . $theirs . ' && git merge -q --no-edit main', 'src/Other.php'];
+        yield 'another branch, by a fast-forward' => [$theirs . ' && ' . $fix . ' && git merge -q --ff-only main', 'src/Other.php'];
+        yield 'another branch, by a rebase' => [$fix . ' && git commit -qam fix && ' . $theirs . ' && git rebase -q main', 'src/Other.php'];
+        yield 'another branch, by a squash' => [$fix . ' && git commit -qam fix && ' . $theirs . ' && git merge -q --squash main > /dev/null 2>&1 && git commit -qm squash', 'src/Other.php'];
+        yield 'the task, next to a merge' => [$fix . ' && git commit -qam fix && ' . $theirs . ' && git merge -q --no-edit main && ' . $own, 'src/Other.php, src/Own.php'];
+        yield 'the task, in the own branch merged into main' => [$fix . ' && ' . $own . ' && git commit -qam fix && git switch -q main && git merge -q --no-ff --no-edit fix', 'src/Own.php'];
+        // No declared file changed, and the change is on main: neither says that it is the work of somebody else.
+        yield 'the task alone, and then on main' => [$own . ' && git commit -qam own && git switch -q main && git merge -q --ff-only fix', 'src/Own.php'];
+        yield 'the task alone, and back from main' => [$own . ' && git commit -qam own && git switch -q main && git merge -q --no-ff --no-edit fix && git switch -q fix && git merge -q --ff-only main && ' . $fix, 'src/Own.php'];
+    }
+
+    /** It said to undo the files of a merge, which takes the work of the other branch out of the result. */
+    #[DataProvider('undeclaredChanges')]
+    public function testQuickFinishRefusesEveryUndeclaredChangeAndDoesNotGuessWhoseItIs(string $commands, string $files): void
+    {
+        $git = $this->quickOnABranch();
+        $base = substr($git('git rev-parse HEAD'), 0, 12);
+        $git($commands);
+
+        $finish = $this->runBinary(['finish', 'QUICK-MERGE', '--format=json']);
+
+        self::assertSame(1, $finish['exit']);
+        self::assertStringContainsString('modified undeclared file(s): ' . $files . '. Undo your change there and run finish again, but keep work that came from another branch', $finish['stdout']);
+        self::assertStringContainsString('`git log -p ' . $base . '.. -- :/<file>` shows where a change comes from', $finish['stdout']);
+    }
+
+    /**
+     * A quick task on src/Target.php, started on the branch fix.
+     *
+     * @return \Closure(string): string runs shell commands in the project
+     */
+    private function quickOnABranch(): \Closure
+    {
+        mkdir($this->root . '/src', 0o775, true);
+        mkdir($this->root . '/.agent-loop/learning', 0o775, true);
+        foreach (['Target', 'Other', 'Own'] as $class) {
+            file_put_contents($this->root . "/src/{$class}.php", "<?php\n" . str_repeat("// line\n", 9) . "final class {$class} {}\n");
+        }
+        $git = function (string $commands): string {
+            exec('cd ' . escapeshellarg($this->root) . ' && ' . $commands, $output, $exit);
+            self::assertSame(0, $exit, $commands);
+
+            return implode("\n", $output);
+        };
+        $git('git init -q -b main && git config user.name Test && git config user.email test@example.com && git add src && git commit -qm base && git switch -qc fix');
+        $quick = $this->runBinary(['quick', 'QUICK-MERGE', 'Change Target', '--file=src/Target.php', '--verify=php -r "exit(0);"', '--format=json']);
+        self::assertSame(0, $quick['exit'], $quick['stdout'] . $quick['stderr']);
+
+        return $git;
+    }
+
     public function testQuickTaskEscalatedThroughSupersedeNoLongerAppliesTheFastPathLineLimit(): void
     {
         $sourceDirectory = $this->root . '/src';
@@ -854,7 +915,7 @@ final class HostFrontDoorCommandTest extends TestCase
         file_put_contents($this->root . '/' . $file, "<?php\n" . str_repeat("// line\n", $lines));
 
         $wayOut = 'agent-loop workflow plan QUICK-OUT-1 --supersede ';
-        $reason .= ' and run finish again, or escalate to standard contract: ' . $wayOut;
+        $escalation = 'escalate to standard contract: ' . $wayOut;
         foreach (['finish', 'enter'] as $command) {
             $result = $this->runBinary([$command, 'QUICK-OUT-1', '--format=json']);
             $payload = $this->json($result['stdout']);
@@ -862,7 +923,9 @@ final class HostFrontDoorCommandTest extends TestCase
             self::assertStringStartsWith($wayOut, $payload['next_action'], $command);
             self::assertSame('command_template', $payload['next_action_kind'], $command);
             self::assertSame($payload['next_action'], implode(' ', ['agent-loop', ...$payload['next_action_invocation']['arguments']]), $command);
-            self::assertStringContainsString($reason, ($payload['blockers'] ?? $payload['warnings'])[0]['message'], $command);
+            $message = ($payload['blockers'] ?? $payload['warnings'])[0]['message'];
+            self::assertStringStartsWith($reason . ' and run finish again', $message, $command);
+            self::assertStringContainsString($escalation, $message, $command);
         }
         $text = $this->runBinary(['enter', 'QUICK-OUT-1'])['stdout'];
         self::assertStringContainsString("\nNext: " . $wayOut, $text);

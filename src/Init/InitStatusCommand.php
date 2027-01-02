@@ -192,7 +192,7 @@ final readonly class InitStatusCommand
         array $projectedAgents,
         array $gitIntegrationChecks,
     ): array {
-        $commands = $migrationPending ? [$activation->cliPath() . ' setup migrate'] : [];
+        $commands = $migrationPending ? [$activation->command() . ' setup migrate'] : [];
         if ($projectedAgents === []) {
             $commands[] = $activation->installAssetsCommand();
         }

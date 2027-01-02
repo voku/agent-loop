@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use voku\AgentLoop\Cli\PrintedCommands;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Workflow\Explanation\ExplanationTable;
@@ -47,7 +48,7 @@ final readonly class WorkflowDecisionTerminalRenderer
      */
     public static function detect(): ?self
     {
-        if (ob_get_level() > 0 || !defined('STDOUT') || !stream_isatty(\STDOUT)) {
+        if (ob_get_level() > PrintedCommands::bufferLevel() || !defined('STDOUT') || !stream_isatty(\STDOUT)) {
             return null;
         }
         $size = PHP_OS_FAMILY !== 'Windows' && function_exists('exec') ? @exec('stty size 2>/dev/null') : false;
@@ -424,8 +425,8 @@ final readonly class WorkflowDecisionTerminalRenderer
             if (is_array($choice) && is_string($choice['label'] ?? null)) {
                 $list[] = [
                     'label' => InitConfigLoader::oneLine($choice['label']),
-                    'effect' => WorkflowTextRows::clean(is_string($choice['effect'] ?? null) ? $choice['effect'] : ''),
-                    'command' => is_string($choice['command'] ?? null) ? InitConfigLoader::oneLine($choice['command']) : null,
+                    'effect' => PrintedCommands::own(WorkflowTextRows::clean(is_string($choice['effect'] ?? null) ? $choice['effect'] : '')),
+                    'command' => is_string($choice['command'] ?? null) ? PrintedCommands::own(InitConfigLoader::oneLine($choice['command'])) : null,
                 ];
             }
         }

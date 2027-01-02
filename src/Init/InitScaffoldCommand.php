@@ -127,7 +127,7 @@ GITIGNORE;
         if (!$dryRun && !$hasBoardIdentity) {
             $hasBoardIdentity = (new BoardContextResolver())->resolveOptional($stateRoot) !== null;
         }
-        $cliPath = (new RepositoryActivation($root))->cliPath();
+        $cliPath = (new RepositoryActivation($root))->command();
 
         if ($agent !== null) {
             foreach ($agent->messages() as $message) {

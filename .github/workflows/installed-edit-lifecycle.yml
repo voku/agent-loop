@@ -1,15 +1,12 @@
 name: Installed agent-edit refactor lifecycle
 
 on:
-  # Only changes that can affect a refactoring, and every release (its .release marker).
+  # For a release, and for changes that can affect a refactoring. Other pull requests skip it: AGENTS.md, "Releases".
   pull_request:
     paths:
-      - 'composer.json'
-      - 'composer.lock'
-      - 'bin/**'
+      - '.release/**'
       - 'src/Edit/**'
       - 'src/Map/**'
-      - '.release/**'
       - 'tools/installed-edit-lifecycle.sh'
       - '.github/workflows/installed-edit-lifecycle.yml'
   workflow_dispatch:
@@ -23,13 +20,9 @@ concurrency:
 
 jobs:
   installed-edit-lifecycle:
-    name: installed ${{ matrix.scenario }}
+    name: installed refactorings
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        scenario: [method-rename, method-rename-residue, class-rename, class-move, method-move, property-rename, method-removal, class-removal]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -65,19 +58,31 @@ jobs:
           MAP_VERSION: 0.26.42
         run: |
           set -euo pipefail
-          bash tools/installed-edit-lifecycle.sh "${{ matrix.scenario }}" "${RUNNER_TEMP}/agent-loop-installed-edit-${{ matrix.scenario }}"
+          # One scenario takes about ten seconds, so all of them share one machine. A failed one does not stop the others.
+          failed=()
+          for scenario in method-rename method-rename-residue class-rename class-move method-move property-rename method-removal class-removal; do
+            echo "::group::$scenario"
+            bash tools/installed-edit-lifecycle.sh "$scenario" "${RUNNER_TEMP}/agent-loop-installed-edit-$scenario" || failed+=("$scenario")
+            echo '::endgroup::'
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::error::Failed scenarios: ${failed[*]}"
+            exit 1
+          fi
 
       - name: Upload installed agent-edit evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: installed-edit-lifecycle-${{ matrix.scenario }}-${{ github.sha }}
+          name: installed-edit-lifecycle-${{ github.sha }}
           if-no-files-found: warn
+          # The evidence lies below .agent-loop, and a path with a wildcard skips hidden directories without a word.
+          include-hidden-files: true
           path: |
-            ${{ runner.temp }}/agent-loop-installed-edit-${{ matrix.scenario }}/resolved-agent-edit.json
-            ${{ runner.temp }}/agent-loop-installed-edit-${{ matrix.scenario }}/.agent-loop/edit/DEMO-1/plan.json
-            ${{ runner.temp }}/agent-loop-installed-edit-${{ matrix.scenario }}/.agent-loop/edit/DEMO-1/execution.json
-            ${{ runner.temp }}/agent-loop-installed-edit-${{ matrix.scenario }}/.agent-loop/edit/DEMO-1/verification-result.json
-            ${{ runner.temp }}/agent-loop-installed-edit-${{ matrix.scenario }}/finish.json
-            ${{ runner.temp }}/agent-loop-installed-edit-${{ matrix.scenario }}/status.json
-            ${{ runner.temp }}/agent-loop-installed-edit-${{ matrix.scenario }}/finish-blocked.out
+            ${{ runner.temp }}/agent-loop-installed-edit-*/resolved-agent-edit.json
+            ${{ runner.temp }}/agent-loop-installed-edit-*/.agent-loop/edit/DEMO-1/plan.json
+            ${{ runner.temp }}/agent-loop-installed-edit-*/.agent-loop/edit/DEMO-1/execution.json
+            ${{ runner.temp }}/agent-loop-installed-edit-*/.agent-loop/edit/DEMO-1/verification-result.json
+            ${{ runner.temp }}/agent-loop-installed-edit-*/finish.json
+            ${{ runner.temp }}/agent-loop-installed-edit-*/status.json
+            ${{ runner.temp }}/agent-loop-installed-edit-*/finish-blocked.out

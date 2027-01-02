@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow\Explanation;
 
+use voku\AgentLoop\Cli\PrintedCommands;
 use voku\AgentLoop\Presentation\Mermaid\MermaidDiagram;
 use voku\AgentLoop\Presentation\Mermaid\NodeMermaidAsciiRenderer;
 use voku\AgentLoop\Presentation\TerminalText;
@@ -77,7 +78,7 @@ final class DecisionExplanationTextRenderer
         };
         $lines = TerminalText::wrap($mark . ' ' . $w->text($binding->status . '.title'), $width);
         array_push($lines, ...TerminalText::wrap($w->text('cause.' . $binding->cause) . ' ' . $w->text($binding->status . '.body'), $width, '     '));
-        array_push($lines, ...TerminalText::wrap($w->text('recheck') . ' agent-loop enter ' . TerminalText::line($taskId), $width, '     '));
+        array_push($lines, ...TerminalText::wrap($w->text('recheck') . ' ' . PrintedCommands::own('agent-loop enter ' . TerminalText::line($taskId)), $width, '     '));
 
         return $lines;
     }

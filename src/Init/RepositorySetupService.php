@@ -848,6 +848,11 @@ final readonly class RepositorySetupService
             $skills['halts'] || $subagents['halts'],
             implode(' ', array_filter([$skills['decision'], $subagents['decision']], static fn (?string $decision): bool => $decision !== null)),
         );
+        $otherVersion = $next['kind'] === RepositorySetupNextActionKind::NONE ? null : ProjectVersion::mismatch($this->rootPath);
+        if ($otherVersion !== null) {
+            // The files look outdated only to the version that runs.
+            $next = ['kind' => RepositorySetupNextActionKind::HOST_WORK, 'action' => $otherVersion];
+        }
         if ($next['kind'] === RepositorySetupNextActionKind::NONE) {
             $next = $this->firstUseAction($host, $policy['path']) ?? $next;
         }
@@ -1223,7 +1228,7 @@ final readonly class RepositorySetupService
         }
 
         if ($integration->policy === RepositorySetupIntegrationState::MISSING) {
-            $command = (new RepositoryActivation($this->rootPath))->cliPath() . ' setup sync-policy --agent=' . $host;
+            $command = (new RepositoryActivation($this->rootPath))->command() . ' setup sync-policy --agent=' . $host;
 
             return [
                 'kind' => RepositorySetupNextActionKind::COMMAND,
@@ -1318,7 +1323,7 @@ final readonly class RepositorySetupService
     {
         $activation = new RepositoryActivation($this->rootPath);
 
-        return $activation->cliPath() . ' setup install-assets --agent=' . $host
+        return $activation->command() . ' setup install-assets --agent=' . $host
             . ($adoptExisting ? ' --adopt-existing' : '') . $activation->installAssetsGitSuffix();
     }
 
@@ -1345,13 +1350,12 @@ final readonly class RepositorySetupService
      */
     private function firstUseAction(string $host, ?string $policyPath): ?array
     {
-        $head = GitWorkTree::headCommit($this->rootPath);
-        if ($head === null || GitWorkTree::ignores($this->rootPath, ProjectLayout::CONFIG_RELATIVE)) {
+        if (GitWorkTree::ignores($this->rootPath, ProjectLayout::CONFIG_RELATIVE)) {
             return null;
         }
         $layout = new ProjectLayout($this->rootPath);
         if (!is_file($layout->configPath())) {
-            $scaffold = (new RepositoryActivation($this->rootPath))->cliPath() . ' setup scaffold --prefix=';
+            $scaffold = (new RepositoryActivation($this->rootPath))->command() . ' setup scaffold --prefix=';
             $prefix = $this->derivedBoardPrefix();
             if ($prefix === null) {
                 return [
@@ -1362,6 +1366,14 @@ final readonly class RepositorySetupService
             }
 
             return ['kind' => RepositorySetupNextActionKind::COMMAND, 'action' => $scaffold . $prefix . ' --agent=' . $host];
+        }
+        $head = GitWorkTree::headCommit($this->rootPath);
+        if ($head === null) {
+            return [
+                'kind' => RepositorySetupNextActionKind::HOST_WORK,
+                'action' => GitWorkTree::missingCommit($this->rootPath)
+                    . ' Commit only if the developer already authorized commits; otherwise ask the developer once whether you may.',
+            ];
         }
         if (GitWorkTree::tracksPathAt($this->rootPath, $head, './' . ProjectLayout::CONFIG_RELATIVE)) {
             return null;
@@ -1405,6 +1417,12 @@ final readonly class RepositorySetupService
                 . ', and only if the developer already authorized commits; otherwise ask the developer once whether you may.'
                 . $this->commitPolicyQuestion() . ' A setup default never authorizes a commit.',
         ];
+    }
+
+    /** Adds a board to this project, also when it is already set up without one. */
+    public function boardScaffoldCommand(): string
+    {
+        return (new RepositoryActivation($this->rootPath))->command() . ' setup scaffold --prefix=' . ($this->derivedBoardPrefix() ?? '<PREFIX>');
     }
 
     /**

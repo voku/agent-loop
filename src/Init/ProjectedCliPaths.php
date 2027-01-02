@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Init;
 
 /**
- * Rewrites the package-relative CLI references in a projected asset (`vendor/bin/agent-loop`,
- * `vendor/bin/agent-recall-compiler`, `vendor/voku/agent-recall-compiler/`) to the paths of this project (#1562).
+ * Rewrites the package-relative CLI references in a projected asset, such as `vendor/bin/agent-loop`, to the paths of
+ * this project (#1562).
  *
- * agent-loop's path is {@see RepositoryActivation::projectedCliPath()}. The Recall compiler lives in the Composer
+ * agent-loop's path is {@see RepositoryActivation::projectedCliPath()}. The other programs live in the Composer
  * vendor directory that installed agent-loop: `vendor` for a consumer and for the package checkout itself,
- * `tools/<name>/vendor` for an isolated tool install. A standalone install has no such directory, so its Recall
- * references stay as written instead of pointing at `./bin/...`.
+ * `tools/<name>/vendor` for an isolated tool install. A standalone install has no such directory and answers their
+ * commands itself; a file reference into the Recall package stays as written there.
  */
 final readonly class ProjectedCliPaths
 {
@@ -35,16 +35,18 @@ final readonly class ProjectedCliPaths
 
     public function apply(string $content): string
     {
-        $search = ['vendor/bin/agent-loop'];
-        $replace = [$this->agentLoop];
-        if ($this->vendorRoot !== null) {
-            $search[] = 'vendor/bin/agent-recall-compiler';
-            $replace[] = $this->vendorRoot . '/bin/agent-recall-compiler';
-            $search[] = 'vendor/voku/agent-recall-compiler/';
-            $replace[] = $this->vendorRoot . '/voku/agent-recall-compiler/';
-        }
-
-        return str_replace($search, $replace, $content);
+        // strtr takes the longest match, so agent-learning-note is not read as agent-learning.
+        return strtr($content, ['vendor/bin/agent-loop' => $this->agentLoop] + ($this->vendorRoot === null
+            ? [
+                'vendor/bin/agent-recall-compiler' => $this->agentLoop . ' recall',
+                'vendor/bin/agent-learning' => $this->agentLoop . ' learn',
+                'vendor/bin/agent-learning-note' => $this->agentLoop . ' learn note',
+            ]
+            : [
+                'vendor/bin/agent-recall-compiler' => $this->vendorRoot . '/bin/agent-recall-compiler',
+                'vendor/voku/agent-recall-compiler/' => $this->vendorRoot . '/voku/agent-recall-compiler/',
+                'vendor/bin/agent-learning' => $this->vendorRoot . '/bin/agent-learning',
+            ]));
     }
 
     private static function vendorRootOf(string $agentLoop): ?string
