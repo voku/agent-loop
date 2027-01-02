@@ -13,7 +13,6 @@ use voku\AgentLearning\RunLearningDecisionStatus;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
-use voku\AgentLoop\Workflow\HumanReviewDiffCollector;
 use voku\AgentLoop\Workflow\AcceptanceCriteriaPrompt;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
@@ -789,105 +788,36 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertStringContainsString('Fast-path scope violated: modified undeclared file(s): src/Other.php.', $finish['stdout']);
     }
 
-    /** It said to undo the files of the merge, which takes the other branch's work out of the result. */
-    public function testQuickFinishDoesNotAskToUndoWhatAMergeBrought(): void
-    {
-        $theirs = $this->quickWithMerge();
-
-        $finish = $this->runBinary(['finish', 'QUICK-MERGE', '--format=json']);
-
-        self::assertSame(1, $finish['exit']);
-        self::assertStringContainsString('what came from another branch since then (undeclared: src/Other.php). Do not undo that.', $finish['stdout']);
-        self::assertStringNotContainsString('Undo your change there', $finish['stdout']);
-        self::assertStringContainsString('--base-commit ' . $theirs, $finish['stdout']);
-        $plan = $this->runBinary(['workflow', 'plan', 'QUICK-MERGE', '--supersede', '--by', 'lars', '--goal', 'Change Target', '--file', 'src/Target.php', '--validation', 'php -r "exit(0);"', '--base-commit', $theirs]);
-        self::assertSame(0, $plan['exit'], $plan['stdout'] . $plan['stderr']);
-        $contract = (new TaskContractStore($this->root))->load('QUICK-MERGE');
-        self::assertSame($theirs, $contract->baseCommit);
-        self::assertSame(['src/Target.php'], (new HumanReviewDiffCollector($this->root))->collect($contract)->changedFiles, 'the review still sees the change of the task, and only that');
-    }
-
-    /** @return iterable<string, array{string, string}> */
-    public static function ownUndeclaredChanges(): iterable
-    {
-        yield 'committed before the merge' => ['echo "// own" >> src/Own.php && git commit -qam own', 'true'];
-        yield 'not committed' => ['true', 'echo "// own" >> src/Own.php'];
-        yield 'committed after the merge' => ['true', 'echo "// own" >> src/Own.php && git commit -qam own'];
-        yield 'a new file' => ['true', 'echo own > src/Own.php.new'];
-        yield 'a deleted file' => ['true', 'rm src/Own.php'];
-        yield 'in a file the merge changed too' => ['true', 'echo "// own" >> src/Other.php'];
-    }
-
-    /** A merge does not vouch for what the task itself changed outside its files. */
-    #[DataProvider('ownUndeclaredChanges')]
-    public function testQuickFinishStillRefusesAnOwnUndeclaredChangeNextToAMerge(string $before, string $after): void
-    {
-        $this->quickWithMerge($before, $after);
-
-        $finish = $this->runBinary(['finish', 'QUICK-MERGE', '--format=json']);
-
-        self::assertSame(1, $finish['exit']);
-        $own = str_contains($after, 'Other') ? 'src/Other.php' : (str_contains($after, '.new') ? 'src/Own.php.new' : 'src/Own.php');
-        self::assertStringContainsString('modified undeclared file(s): ' . $own . '. Undo your change there', $finish['stdout']);
-        self::assertStringNotContainsString('Do not undo that', $finish['stdout']);
-        self::assertSame($own === 'src/Other.php', str_contains($finish['stdout'], 'undo only lines of your own there, never the whole file.'));
-        self::assertSame($own !== 'src/Other.php', str_contains($finish['stdout'], 'Keep what came from another branch: src/Other.php.'));
-    }
-
-    /** @return iterable<string, array{string, string, string}> what happens after quick started, the message, and what it must not say */
-    public static function otherWaysToAnotherBranch(): iterable
+    /** @return iterable<string, array{string, string}> what happens after quick started, and the undeclared file */
+    public static function undeclaredChanges(): iterable
     {
         $fix = 'echo "// fix" >> src/Target.php';
+        $own = 'echo "// own" >> src/Own.php';
         $theirs = 'git switch -q main && echo "// theirs" >> src/Other.php && git commit -qam theirs && git switch -q fix';
-        yield 'a fast-forward' => [$theirs . ' && ' . $fix . ' && git merge -q --ff-only main', 'src/Other.php). Do not undo that.', 'Undo your change'];
-        yield 'a rebase' => [$fix . ' && git commit -qam fix && ' . $theirs . ' && git rebase -q main', 'src/Other.php). Do not undo that.', 'Undo your change'];
-        yield 'two merges' => [
-            $fix . ' && git commit -qam fix && git switch -qc one main && echo one >> src/Other.php && git commit -qam one && git switch -qc two main && echo two >> src/Own.php && git commit -qam two && git switch -q fix && git merge -q --no-edit one && git merge -q --no-edit two',
-            'src/Other.php, src/Own.php). Do not undo that.', 'Undo your change',
-        ];
-        yield 'the own branch merged into main' => [
-            $fix . ' && echo "// own" >> src/Own.php && git commit -qam fix && git switch -q main && git merge -q --no-ff --no-edit fix',
-            'modified undeclared file(s): src/Own.php. Undo your change there', 'Do not undo that',
-        ];
-        yield 'the other branch changed the file of the task too' => [
-            'git switch -q main && echo "// theirs" >> src/Other.php && sed -i "s/^<?php/<?php \/\/ theirs/" src/Target.php && git commit -qam theirs && git switch -q fix && echo "// fix" >> src/Target.php && git merge -q --no-edit main 2>/dev/null || { git stash -q && git merge -q --no-edit main && git stash pop -q; }',
-            'Another branch changed src/Other.php too: undo only lines of your own there', 'Do not undo that',
-        ];
+        yield 'another branch, by a merge' => [$fix . ' && git commit -qam fix && ' . $theirs . ' && git merge -q --no-edit main', 'src/Other.php'];
+        yield 'another branch, by a fast-forward' => [$theirs . ' && ' . $fix . ' && git merge -q --ff-only main', 'src/Other.php'];
+        yield 'another branch, by a rebase' => [$fix . ' && git commit -qam fix && ' . $theirs . ' && git rebase -q main', 'src/Other.php'];
+        yield 'another branch, by a squash' => [$fix . ' && git commit -qam fix && ' . $theirs . ' && git merge -q --squash main > /dev/null 2>&1 && git commit -qm squash', 'src/Other.php'];
+        yield 'the task, next to a merge' => [$fix . ' && git commit -qam fix && ' . $theirs . ' && git merge -q --no-edit main && ' . $own, 'src/Other.php, src/Own.php'];
+        yield 'the task, in the own branch merged into main' => [$fix . ' && ' . $own . ' && git commit -qam fix && git switch -q main && git merge -q --no-ff --no-edit fix', 'src/Own.php'];
+        // No declared file changed, and the change is on main: neither says that it is the work of somebody else.
+        yield 'the task alone, and then on main' => [$own . ' && git commit -qam own && git switch -q main && git merge -q --ff-only fix', 'src/Own.php'];
+        yield 'the task alone, and back from main' => [$own . ' && git commit -qam own && git switch -q main && git merge -q --no-ff --no-edit fix && git switch -q fix && git merge -q --ff-only main && ' . $fix, 'src/Own.php'];
     }
 
-    #[DataProvider('otherWaysToAnotherBranch')]
-    public function testQuickFinishTellsTheWorkOfAnotherBranchFromItsOwn(string $commands, string $expected, string $unexpected): void
+    /** It said to undo the files of a merge, which takes the work of the other branch out of the result. */
+    #[DataProvider('undeclaredChanges')]
+    public function testQuickFinishRefusesEveryUndeclaredChangeAndDoesNotGuessWhoseItIs(string $commands, string $files): void
     {
         $git = $this->quickOnABranch();
+        $base = substr($git('git rev-parse HEAD'), 0, 12);
         $git($commands);
 
         $finish = $this->runBinary(['finish', 'QUICK-MERGE', '--format=json']);
 
         self::assertSame(1, $finish['exit']);
-        self::assertStringContainsString($expected, $finish['stdout']);
-        self::assertStringNotContainsString($unexpected, $finish['stdout']);
-    }
-
-    /** No commit holds both what the branch had before the task and what was merged, so the rest has to be named. */
-    public function testQuickFinishNamesWhatElseDiffersFromTheCommitToGoOnFrom(): void
-    {
-        $git = $this->quickOnABranch('echo "// earlier" >> src/Own.php && git commit -qam earlier');
-        $git('echo "// fix" >> src/Target.php && git commit -qam fix && git switch -q main && echo "// theirs" >> src/Other.php && git commit -qam theirs && git switch -q fix && git merge -q --no-edit main');
-
-        $finish = $this->runBinary(['finish', 'QUICK-MERGE', '--format=json']);
-
-        self::assertStringContainsString('--base-commit ' . $git('git rev-parse main') . ' ', $finish['stdout']);
-        self::assertStringContainsString('this branch also has other work in src/Own.php: name each with --file.', $finish['stdout']);
-    }
-
-    /** A quick task on src/Target.php whose branch then merges main. Returns the merged commit of main. */
-    private function quickWithMerge(string $before = 'true', string $after = 'true'): string
-    {
-        $git = $this->quickOnABranch();
-        $git('echo "// fix" >> src/Target.php && git commit -qam fix && ' . $before);
-        $git('git switch -q main && echo "// theirs" >> src/Other.php && git commit -qam theirs && git switch -q fix && git merge -q --no-edit main && ' . $after);
-
-        return $git('git rev-parse main');
+        self::assertStringContainsString('modified undeclared file(s): ' . $files . '. Undo your change there and run finish again, but keep work that came from another branch', $finish['stdout']);
+        self::assertStringContainsString('`git log -p ' . $base . '.. -- <file>` shows where a change comes from', $finish['stdout']);
     }
 
     /**
@@ -895,7 +825,7 @@ final class HostFrontDoorCommandTest extends TestCase
      *
      * @return \Closure(string): string runs shell commands in the project
      */
-    private function quickOnABranch(string $earlier = 'true'): \Closure
+    private function quickOnABranch(): \Closure
     {
         mkdir($this->root . '/src', 0o775, true);
         mkdir($this->root . '/.agent-loop/learning', 0o775, true);
@@ -908,7 +838,7 @@ final class HostFrontDoorCommandTest extends TestCase
 
             return implode("\n", $output);
         };
-        $git('git init -q -b main && git config user.name Test && git config user.email test@example.com && git add src && git commit -qm base && git switch -qc fix && ' . $earlier);
+        $git('git init -q -b main && git config user.name Test && git config user.email test@example.com && git add src && git commit -qm base && git switch -qc fix');
         $quick = $this->runBinary(['quick', 'QUICK-MERGE', 'Change Target', '--file=src/Target.php', '--verify=php -r "exit(0);"', '--format=json']);
         self::assertSame(0, $quick['exit'], $quick['stdout'] . $quick['stderr']);
 
@@ -985,7 +915,7 @@ final class HostFrontDoorCommandTest extends TestCase
         file_put_contents($this->root . '/' . $file, "<?php\n" . str_repeat("// line\n", $lines));
 
         $wayOut = 'agent-loop workflow plan QUICK-OUT-1 --supersede ';
-        $reason .= ' and run finish again, or escalate to standard contract: ' . $wayOut;
+        $escalation = 'escalate to standard contract: ' . $wayOut;
         foreach (['finish', 'enter'] as $command) {
             $result = $this->runBinary([$command, 'QUICK-OUT-1', '--format=json']);
             $payload = $this->json($result['stdout']);
@@ -993,7 +923,9 @@ final class HostFrontDoorCommandTest extends TestCase
             self::assertStringStartsWith($wayOut, $payload['next_action'], $command);
             self::assertSame('command_template', $payload['next_action_kind'], $command);
             self::assertSame($payload['next_action'], implode(' ', ['agent-loop', ...$payload['next_action_invocation']['arguments']]), $command);
-            self::assertStringContainsString($reason, ($payload['blockers'] ?? $payload['warnings'])[0]['message'], $command);
+            $message = ($payload['blockers'] ?? $payload['warnings'])[0]['message'];
+            self::assertStringStartsWith($reason . ' and run finish again', $message, $command);
+            self::assertStringContainsString($escalation, $message, $command);
         }
         $text = $this->runBinary(['enter', 'QUICK-OUT-1'])['stdout'];
         self::assertStringContainsString("\nNext: " . $wayOut, $text);
