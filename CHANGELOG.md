@@ -7,10 +7,11 @@
 ### Changed
 
 - The setup skill is called `agent-loop-setup` and says that it is for projects in every language. Its name was `agent-loop-php-setup`, and an agent told the developer of a Go project that it is not needed there. The next `setup install-assets` replaces the old one. A setup page such as the one of agent-ui does not remove an installed skill: it stops there and names that command.
+- Requires `voku/agent-map` 0.26.39. Existing maps stay valid. Since 0.29.9, `edit refactor` needs `voku/agent-edit` 0.9.1: a project whose `composer.json` names exactly 0.9.0 has to allow 0.9.1 before it updates.
 
 ### Fixed
 
-- The standalone distribution reads TypeScript and JavaScript: the map, `map callers` and `map function-rename-plan` work there too. Before, `map build` stopped with `TypeScript extraction helper is missing from the agent-map package`. Requires `voku/agent-map` 0.26.39.
+- The standalone distribution reads TypeScript and JavaScript: the map, `map callers` and `map function-rename-plan` work there too. Before, `map build` stopped with `TypeScript extraction helper is missing from the agent-map package`.
 
 ## [0.29.9] - 2027-01-02
 
