@@ -179,7 +179,7 @@ scopes, it is not refused: the overlap is printed as "- governed overlap: ..." a
 governed-overlap.json in the bundle, and `edit refactor verify` repeats it.
 Mutation runs under the shared project mutation lock. Every source hash, inclusive byte range, expected token and plan provenance is
 revalidated before publication; all rewritten PHP is staged and syntax-checked, and every source is
-restored on any publication failure.
+restored on any publication failure. A file of another language gets no syntax check: run its compiler.
 
 TXT;
 

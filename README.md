@@ -28,7 +28,8 @@ any command as a check. How much more Agent Loop knows depends on the language:
 [Analyzers](docs/reference/analyzers.md) lists the checkers, and
 [Projects in other languages](docs/reference/non-php-projects.md#a-language-that-is-not-in-the-list)
 says how to add a language. Planned refactorings
-(`agent-loop edit`) are for PHP only. Start with the
+(`agent-loop edit`) are for PHP, and renames of functions also for Blood,
+TypeScript and JavaScript. Start with the
 [PHP task walkthrough](docs/quick-start.md#existing-composer-project-one-governed-task-end-to-end)
 or with [Non-PHP projects](docs/reference/non-php-projects.md).
 

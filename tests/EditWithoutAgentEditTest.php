@@ -120,9 +120,9 @@ final class EditWithoutAgentEditTest extends TestCase
         $composer = json_decode((string) file_get_contents(dirname(__DIR__) . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($composer);
 
-        self::assertSame('^0.9.0', $composer['require-dev']['voku/agent-edit']);
-        self::assertSame('<0.9.0 || >=0.10.0', $composer['conflict']['voku/agent-edit']);
-        self::assertStringContainsString('(^0.9.0)', $composer['suggest']['voku/agent-edit']);
+        self::assertSame('^0.9.1', $composer['require-dev']['voku/agent-edit']);
+        self::assertSame('<0.9.1 || >=0.10.0', $composer['conflict']['voku/agent-edit']);
+        self::assertStringContainsString('(^0.9.1)', $composer['suggest']['voku/agent-edit']);
     }
 
     /**

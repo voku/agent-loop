@@ -99,7 +99,8 @@ final readonly class EditCommand
         target-aware recall, writes one execution bundle, and optionally hands
         the compiled prompt to a generic command runner.
 
-        For PHP only. Needs the package voku/agent-edit: composer require --dev voku/agent-edit
+        For PHP; `edit refactor` also renames a function in Blood, TypeScript and JavaScript.
+        Needs the package voku/agent-edit: composer require --dev voku/agent-edit
 
         `edit refactor` is the separate governed boundary for consuming an already-produced
         versioned agent-map rename, move or removal plan. It does not reinterpret those targets as
