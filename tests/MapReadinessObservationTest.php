@@ -4,16 +4,19 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use DateTimeImmutable;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\Run\MapReadinessObservation;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\WorkflowCoordinationProjector;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 
 /**
  * agent-map#257: one closing `finish` compared every indexed file with the map 11 times, one `enter` 6 times.
+ * `workflow status --all` did so twice more for each open decision.
  */
 final class MapReadinessObservationTest extends TestCase
 {
@@ -68,6 +71,42 @@ final class MapReadinessObservationTest extends TestCase
         self::assertLessThanOrEqual(3, $finished, 'finish');
     }
 
+    /** Each open decision asks for the state of its task twice more: for what is allowed now and for its card. */
+    public function testTheOverviewReadsTheIndexedFilesAndTheMapAsOftenForManyOpenDecisionsAsForNone(): void
+    {
+        if (!is_readable('/proc/self/io')) {
+            self::markTestSkipped('The host does not report the bytes a process read.');
+        }
+        mkdir($this->root . '/src/Other');
+        file_put_contents($this->root . '/src/Other/Large.php', "<?php\n\nfinal class Large\n{\n}\n// " . str_repeat('x', self::LARGE_FILE_BYTES) . "\n");
+        file_put_contents($this->root . '/.gitignore', "/.agent-loop/*\n!/.agent-loop/init.json\n");
+        file_put_contents($this->root . '/.agent-loop/init.json', "{}\n");
+        exec('cd ' . escapeshellarg($this->root) . ' && git init -q && git add -A && git -c user.name=f -c user.email=f@e.invalid commit -qm base 2>&1', $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+        $this->buildMapAndApprove();
+        foreach (['first', 'second'] as $goal) {
+            self::assertSame(0, $this->dispatch(['agent-loop', 'quick', 'Greet ' . $goal . '.', '--file=src/Greeter.php', '--verify=php -l src/Greeter.php']), 'quick');
+        }
+        // White space at its end leaves the map as it is, and makes each reading of it count.
+        $mapFile = $this->root . '/.agent-loop/map/php-symbols.json';
+        $map = (string) file_get_contents($mapFile);
+        file_put_contents($mapFile, $map . str_repeat(' ', self::LARGE_FILE_BYTES));
+
+        $view = [];
+        $overview = function () use (&$view): void {
+            $view = (new WorkflowCoordinationProjector($this->root))->project(new DateTimeImmutable());
+        };
+        $overview(); // agent-map keeps a map that this process has read.
+        $withoutDecision = $this->comparisons($overview);
+        self::assertSame(0, $view['counts'][WorkflowCoordinationProjector::HUMAN_DECISION]);
+        self::assertGreaterThanOrEqual(2, $withoutDecision, 'the measurement sees the comparison and the map');
+
+        file_put_contents($this->root . '/.agent-loop/init.json', "{\"review\": {}}\n");
+        $withDecisions = $this->comparisons($overview);
+        self::assertSame(2, $view['counts'][WorkflowCoordinationProjector::HUMAN_DECISION]);
+        self::assertSame($withoutDecision, $withDecisions);
+    }
+
     public function testFinishReportsTheMapItRebuilt(): void
     {
         $this->buildMapAndApprove();
@@ -108,6 +147,34 @@ final class MapReadinessObservationTest extends TestCase
 
         $this->writeImplementation('Hello ', '!');
         self::assertSame('stale', $state(), 'a later call compares again');
+    }
+
+    public function testTheDigestOfTheMapFileIsSharedAsLongAsItsReading(): void
+    {
+        $this->buildMapAndApprove();
+        $mapFile = $this->root . '/.agent-loop/map/php-symbols.json';
+        $digest = fn (): ?string => MapReadinessObservation::mapFileDigest($this->root, MapReadinessObservation::current($this->root));
+        $first = hash_file('sha256', $mapFile);
+
+        $digests = [];
+        MapReadinessObservation::during($this->root, function () use (&$digests, $digest, $mapFile): void {
+            $digests[] = $digest();
+            file_put_contents($mapFile, "\n", FILE_APPEND);
+            $digests[] = $digest();
+            MapReadinessObservation::forget($this->root);
+            $digests[] = $digest();
+            file_put_contents($mapFile, "\n", FILE_APPEND);
+            MapReadinessObservation::observe($this->root);
+            $digests[] = $digest();
+        });
+        $last = hash_file('sha256', $mapFile);
+        self::assertSame([$first, $first, $digests[2], $last], $digests);
+        self::assertNotSame($first, $digests[2]);
+
+        file_put_contents($mapFile, "\n", FILE_APPEND);
+        self::assertSame(hash_file('sha256', $mapFile), $digest(), 'a later call reads the file again');
+        unlink($mapFile);
+        self::assertNull($digest());
     }
 
     private function buildMapAndApprove(): void

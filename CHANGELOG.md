@@ -42,6 +42,7 @@
   `setup host-status` asked for that again and again.
 - An unknown agent is answered with the names there are, and a missing agent-edit with the command that fits the install.
 - A file or folder that cannot be written is one sentence, and no PHP stack trace.
+- `workflow status --all` no longer compares every file of the project with the map again for each task that waits for a decision. In a project with 20 tasks, four of them waiting, it takes 0.4 seconds instead of 0.8.
 
 ## [0.29.13] - 2027-01-02
 
