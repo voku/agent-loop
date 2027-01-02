@@ -2,6 +2,8 @@
 
 ### Fixed
 
+- `finish` of a `quick` task after another branch was merged in no longer asks to undo the files of that merge. Undoing them
+  takes the other branch's work out of the result. It names the step that goes on from the merged commit.
 - `--help` and `-h` show the help of a `workflow`, `repair` or `pipeline` command also after a task id. Before, `workflow plan <task-id> --help` failed with `Unknown option: --help`, and `repair <task-id> --help` and `pipeline run <task-id> --help` did their work instead.
 
 ## [0.29.12] - 2027-01-02

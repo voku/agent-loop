@@ -182,6 +182,13 @@ final readonly class GitWorkTree
         return self::ask($rootPath, ['git', '--no-replace-objects', 'merge-base', '--is-ancestor', $ancestor, $descendant]) !== null;
     }
 
+    /** Whether another branch was merged after $commit. Counts every merge commit that HEAD has and $commit does not. */
+    public static function mergedSince(string $rootPath, string $commit): bool
+    {
+        return preg_match('/^[0-9a-f]{40,64}$/D', $commit) === 1
+            && trim(self::ask($rootPath, ['git', '--no-replace-objects', 'rev-list', '--merges', '--max-count=1', $commit . '..HEAD']) ?? '') !== '';
+    }
+
     /**
      * Whether no repository-relative path in $paths (a file or a directory, relative to $rootPath) differs between the
      * commits $from and $to. False when any differs, and also when a commit is not a full commit id, a path is not

@@ -1928,6 +1928,17 @@ final readonly class HostFrontDoorCommand
             );
         }
         $unexpected = $this->unexpectedFastPathTouchedFiles($contract, $diff);
+        if ($contract->baseCommit !== null && GitWorkTree::mergedSince($this->rootPath, $contract->baseCommit)
+            && ($unexpected !== [] || array_sum($diff->lineCounts) > 60)) {
+            // Undoing a file that the merge brought takes the other branch's work out of the result, and no later merge
+            // brings it back.
+            return sprintf(
+                'The fast path compares with the commit before another branch was merged into this one, so it counts what the merge brought%s. Do not undo that. Escalate to standard contract on the merged commit: %s --base-commit %s drops the fast-path tags; then approve the new revision.',
+                $unexpected === [] ? '' : ' (undeclared: ' . implode(', ', $unexpected) . ')',
+                implode(' ', ['agent-loop', ...self::fastPathEscalation($contract->taskId)]),
+                GitWorkTree::headCommit($this->rootPath) ?? 'HEAD',
+            );
+        }
         if ($unexpected !== []) {
             return sprintf('Fast-path scope violated: modified undeclared file(s): %s. Undo your change there and run finish again, or escalate %s', implode(', ', $unexpected), $escalation);
         }
